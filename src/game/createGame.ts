@@ -1,0 +1,43 @@
+import Phaser from 'phaser';
+import type { MapDocument } from '@/data/mapCatalog';
+import type { EquipmentLoadout } from '@/data/types';
+import { BootScene } from './scenes/BootScene';
+import { RaidScene } from './scenes/RaidScene';
+
+export function createPhaserGame(
+  parent: HTMLElement,
+  loadout: EquipmentLoadout,
+  ammoLevel = 1,
+  ammoName = 'Lv1弹',
+  customMapDoc: MapDocument | null = null,
+  reserveAmmo = 0
+): Phaser.Game {
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent,
+    width: parent.clientWidth || window.innerWidth,
+    height: parent.clientHeight || window.innerHeight,
+    backgroundColor: '#181c20',
+    pixelArt: true,
+    roundPixels: true,
+    antialias: false,
+    physics: {
+      default: 'arcade',
+      arcade: {
+        gravity: { x: 0, y: 0 },
+        debug: false,
+      },
+    },
+    scale: {
+      mode: Phaser.Scale.RESIZE,
+    },
+    scene: [BootScene, RaidScene],
+  });
+
+  game.registry.set('initialLoadout', loadout);
+  game.registry.set('initialAmmoLevel', ammoLevel);
+  game.registry.set('initialAmmoName', ammoName);
+  game.registry.set('customMapDocument', customMapDoc);
+  game.registry.set('initialReserveAmmo', reserveAmmo);
+  return game;
+}

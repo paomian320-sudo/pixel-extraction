@@ -1,0 +1,1402 @@
+import { defineStore } from 'pinia';
+import { computed, ref } from 'vue';
+import {
+  ECONOMY_AND_STORAGE_CONFIG,
+  WEAPON_AFFIX_CONFIG,
+  WEAPON_BALLISTICS,
+} from '@/config/gameConfig';
+import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
+import { getItemDef } from '@/data/items';
+import type {
+  EquipSlot,
+  EquipmentLoadout,
+  HudSnapshot,
+  InventoryItem,
+  LootContainerData,
+  QuestProgress,
+  RaidSummary,
+  UpgradeDimension,
+  WeaponAffixInstance,
+  WeaponUpgradeState,
+} from '@/data/types';
+import { normalizeWeaponAffixes, rollWeaponAffixes } from '@/data/weaponAffixes';
+import { repairArmorState } from '@/systems/ArmorRepairSystem';
+import { aggregateWeaponAffixes } from '@/systems/WeaponAffixSystem';
+import {
+  applyUpgradesToBallistics,
+  normalizeWeaponUpgrade,
+  performWeaponUpgrade,
+} from '@/systems/WeaponUpgradeSystem';
+import { eventBus } from './eventBus';
+
+const SAVE_KEY = 'zero_sector_save_v6';
+export const STASH_COLS = ECONOMY_AND_STORAGE_CONFIG.stashCols;
+export const STASH_ROWS = ECONOMY_AND_STORAGE_CONFIG.stashRows;
+export const POCKET_COLS = ECONOMY_AND_STORAGE_CONFIG.pocketCols;
+export const POCKET_ROWS = ECONOMY_AND_STORAGE_CONFIG.pocketRows;
+export const SAFE_COLS = ECONOMY_AND_STORAGE_CONFIG.safeCols;
+export const SAFE_ROWS = ECONOMY_AND_STORAGE_CONFIG.safeRows;
+
+export type GridContainerKind = 'stash' | 'pocket' | 'safe' | 'bag' | 'container';
+
+interface SavedProfile {
+  roubles: number;
+  loadout: EquipmentLoadout;
+  stash: InventoryItem[];
+  pocketItems: InventoryItem[];
+  safeItems: InventoryItem[];
+  backpackItems: InventoryItem[];
+  quests: QuestProgress[];
+  showcase: string[];
+}
+
+function makeUid(): string {
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function getEffSize(defId: string, rotated = false): { w: number; h: number } {
+  const def = getItemDef(defId);
+  return rotated ? { w: def.gridH, h: def.gridW } : { w: def.gridW, h: def.gridH };
+}
+
+function canPlaceInGrid(
+  items: InventoryItem[],
+  cols: number,
+  rows: number,
+  defId: string,
+  gx: number,
+  gy: number,
+  rotated = false,
+  ignoreUid?: string
+): boolean {
+  const { w, h } = getEffSize(defId, rotated);
+  if (gx < 0 || gy < 0 || gx + w > cols || gy + h > rows) {
+    return false;
+  }
+  for (const other of items) {
+    if (other.uid === ignoreUid) continue;
+    if (other.gridX === undefined || other.gridY === undefined) continue;
+    const oSize = getEffSize(other.defId, Boolean(other.rotated));
+    const overlapX = gx < other.gridX + oSize.w && gx + w > other.gridX;
+    const overlapY = gy < other.gridY + oSize.h && gy + h > other.gridY;
+    if (overlapX && overlapY) return false;
+  }
+  return true;
+}
+
+function findFreeCellInGrid(
+  items: InventoryItem[],
+  cols: number,
+  rows: number,
+  defId: string,
+  rotated = false
+): { x: number; y: number } | null {
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (canPlaceInGrid(items, cols, rows, defId, x, y, rotated)) {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+function assignGridLayout(rawItems: InventoryItem[], cols: number, rows: number): InventoryItem[] {
+  const placed: InventoryItem[] = [];
+  for (const item of rawItems) {
+    if (
+      item.gridX !== undefined &&
+      item.gridY !== undefined &&
+      canPlaceInGrid(placed, cols, rows, item.defId, item.gridX, item.gridY, Boolean(item.rotated))
+    ) {
+      placed.push(item);
+    } else {
+      const cell = findFreeCellInGrid(placed, cols, rows, item.defId, Boolean(item.rotated));
+      if (cell) {
+        placed.push({ ...item, gridX: cell.x, gridY: cell.y });
+      }
+    }
+  }
+  return placed;
+}
+
+function defaultQuests(): QuestProgress[] {
+  return [
+    {
+      id: 'q_kills_1',
+      title: '清道夫行动',
+      description: '在战区中累计击倒 3 名敌对武装人员',
+      type: 'kills',
+      target: 3,
+      progress: 0,
+      rewardRoubles: 15000,
+      claimed: false,
+    },
+    {
+      id: 'q_extract_1',
+      title: '安全归来',
+      description: '携带战利品成功从撤离点撤离 1 次',
+      type: 'extracts',
+      target: 1,
+      progress: 0,
+      rewardRoubles: 12000,
+      claimed: false,
+    },
+    {
+      id: 'q_rare_1',
+      title: '高价值目标',
+      description: '成功带出 2 件蓝色（3级）以上稀有藏品',
+      type: 'rare_loot',
+      target: 2,
+      progress: 0,
+      rewardRoubles: 28000,
+      claimed: false,
+    },
+  ];
+}
+
+function loadProfile(): SavedProfile {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as SavedProfile;
+      parsed.stash = assignGridLayout(parsed.stash, STASH_COLS, STASH_ROWS);
+      parsed.pocketItems = assignGridLayout(parsed.pocketItems ?? [], POCKET_COLS, POCKET_ROWS);
+      parsed.safeItems = assignGridLayout(parsed.safeItems ?? [], SAFE_COLS, SAFE_ROWS);
+      const bagDef = parsed.loadout.backpack ? getItemDef(parsed.loadout.backpack) : null;
+      const bCols = bagDef?.bagCols ?? 0;
+      const bRows = bagDef?.bagRows ?? 0;
+      parsed.backpackItems =
+        bCols > 0 ? assignGridLayout(parsed.backpackItems ?? [], bCols, bRows) : [];
+      parsed.quests = parsed.quests?.length ? parsed.quests : defaultQuests();
+      parsed.showcase = parsed.showcase ?? [];
+      return parsed;
+    }
+  } catch {
+    // ignore corrupted save
+  }
+  return {
+    roubles: ECONOMY_AND_STORAGE_CONFIG.initialRoubles,
+    loadout: { ...ECONOMY_AND_STORAGE_CONFIG.initialLoadout },
+    stash: assignGridLayout(
+      [
+        { uid: makeUid(), defId: 'weapon_ar', quantity: 1 },
+        { uid: makeUid(), defId: 'weapon_shotgun', quantity: 1 },
+        { uid: makeUid(), defId: 'helmet_tactical', quantity: 1 },
+        { uid: makeUid(), defId: 'armor_kevlar', quantity: 1 },
+        { uid: makeUid(), defId: 'bag_heavy', quantity: 1 },
+        { uid: makeUid(), defId: 'ammo_rifle_lv3', quantity: 30 },
+      ],
+      STASH_COLS,
+      STASH_ROWS
+    ),
+    pocketItems: assignGridLayout(
+      [
+        { uid: makeUid(), defId: 'med_ifak', quantity: 1 },
+        { uid: makeUid(), defId: 'med_bandage', quantity: 2 },
+        { uid: makeUid(), defId: 'ammo_pistol_lv2', quantity: 30 },
+      ],
+      POCKET_COLS,
+      POCKET_ROWS
+    ),
+    safeItems: [],
+    backpackItems: [],
+    quests: defaultQuests(),
+    showcase: [],
+  };
+}
+
+export const useGameStore = defineStore('game', () => {
+  const initial = loadProfile();
+
+  const roubles = ref(initial.roubles);
+  const loadout = ref<EquipmentLoadout>(initial.loadout);
+  const stash = ref<InventoryItem[]>(initial.stash);
+  const pockets = ref<InventoryItem[]>(initial.pocketItems);
+  const safeBox = ref<InventoryItem[]>(initial.safeItems);
+  const raidBackpack = ref<InventoryItem[]>(initial.backpackItems);
+  const quests = ref<QuestProgress[]>(initial.quests);
+  const showcase = ref<string[]>(initial.showcase);
+
+  const inRaid = ref(false);
+  const inventoryOpen = ref(false);
+  const activeContainer = ref<LootContainerData | null>(null);
+  const raidSummary = ref<RaidSummary | null>(null);
+  const raidLogs = ref<{ id: number; text: string; tone: string }[]>([]);
+
+  const bagCols = computed(() => {
+    if (!loadout.value.backpack) return 0;
+    return getItemDef(loadout.value.backpack).bagCols ?? 4;
+  });
+
+  const bagRows = computed(() => {
+    if (!loadout.value.backpack) return 0;
+    return getItemDef(loadout.value.backpack).bagRows ?? 3;
+  });
+
+  const carriedItems = computed(() => [...pockets.value, ...raidBackpack.value, ...safeBox.value]);
+
+  const totalArmorBonus = computed(() => {
+    const h = loadout.value.head
+      ? loadout.value.headArmor?.currentDurability ?? getItemDef(loadout.value.head).armorBonus ?? 0
+      : 0;
+    const b = loadout.value.body
+      ? loadout.value.bodyArmor?.currentDurability ?? getItemDef(loadout.value.body).armorBonus ?? 0
+      : 0;
+    return h + b;
+  });
+
+  const totalMaxArmorBonus = computed(() => {
+    const h = loadout.value.head
+      ? loadout.value.headArmor?.maxDurability ?? getItemDef(loadout.value.head).armorBonus ?? 0
+      : 0;
+    const b = loadout.value.body
+      ? loadout.value.bodyArmor?.maxDurability ?? getItemDef(loadout.value.body).armorBonus ?? 0
+      : 0;
+    return h + b;
+  });
+
+  const maxArmorLevel = computed(() => {
+    const headLv = loadout.value.head ? getItemDef(loadout.value.head).armorLevel ?? 0 : 0;
+    const bodyLv = loadout.value.body ? getItemDef(loadout.value.body).armorLevel ?? 0 : 0;
+    return Math.max(headLv, bodyLv);
+  });
+
+  const selectedAmmoId = ref<string>('ammo_pistol_lv2');
+
+  const activeWeaponCaliber = computed(() =>
+    loadout.value.weapon ? getItemDef(loadout.value.weapon).ammoCaliber ?? null : null
+  );
+
+  const activeAmmoDef = computed(() => {
+    const cal = activeWeaponCaliber.value;
+    const carriedAmmo = carriedItems.value.filter((i) => {
+      const def = getItemDef(i.defId);
+      return def.category === 'ammo' && (!cal || def.ammoCaliber === cal);
+    });
+    const chosen = carriedAmmo.find((i) => i.defId === selectedAmmoId.value);
+    if (chosen) return getItemDef(chosen.defId);
+    if (carriedAmmo.length > 0) {
+      carriedAmmo.sort(
+        (a, b) => (getItemDef(b.defId).ammoLevel ?? 1) - (getItemDef(a.defId).ammoLevel ?? 1)
+      );
+      return getItemDef(carriedAmmo[0].defId);
+    }
+    return getItemDef(cal ? `ammo_${cal}_lv${cal === 'sniper' ? 3 : cal === 'shotgun' ? 2 : 1}` : 'ammo_pistol_lv1');
+  });
+
+  const realReserveAmmo = computed(() => {
+    const cal = activeWeaponCaliber.value;
+    if (!cal) return 0;
+    const targetId = activeAmmoDef.value.id;
+    return carriedItems.value
+      .filter((i) => getItemDef(i.defId).id === targetId)
+      .reduce((sum, i) => sum + i.quantity, 0);
+  });
+
+  const activeWeaponId = computed(() => loadout.value.weapon);
+
+  const hud = ref<HudSnapshot>({
+    hp: 100,
+    maxHp: 100,
+    armor: totalArmorBonus.value,
+    maxArmor: totalArmorBonus.value,
+    armorLevel: maxArmorLevel.value,
+    ammoLevel: activeAmmoDef.value.ammoLevel ?? 1,
+    ammoName: activeAmmoDef.value.shortName,
+    stamina: 100,
+    maxStamina: 100,
+    weaponName: activeWeaponId.value ? getItemDef(activeWeaponId.value).shortName : '战术匕首',
+    usingKnife: !activeWeaponId.value,
+    ammoInMag: activeWeaponId.value
+      ? getItemDef(activeWeaponId.value).weaponStats?.magSize ?? 15
+      : 0,
+    magSize: activeWeaponId.value
+      ? getItemDef(activeWeaponId.value).weaponStats?.magSize ?? 15
+      : 0,
+    reserveAmmo: realReserveAmmo.value,
+    isReloading: false,
+    interactPrompt: null,
+    extractProgress: 0,
+    isExtracting: false,
+    extractSecondsLeft: 0,
+    playerX: 220,
+    playerY: 800,
+    worldW: 2400,
+    worldH: 1600,
+    extractZones: [],
+    shotPings: [],
+  });
+
+  const backpackValue = computed(() =>
+    carriedItems.value.reduce((sum, item) => sum + getItemDef(item.defId).baseValue * item.quantity, 0)
+  );
+  const medIfakCount = computed(() =>
+    carriedItems.value
+      .filter((i) => i.defId === 'med_ifak')
+      .reduce((s, i) => s + i.quantity, 0)
+  );
+  const medBandageCount = computed(() =>
+    carriedItems.value
+      .filter((i) => i.defId === 'med_bandage')
+      .reduce((s, i) => s + i.quantity, 0)
+  );
+
+  const backpackWeight = computed(() =>
+    carriedItems.value.reduce((sum, item) => sum + getItemDef(item.defId).weightKg * item.quantity, 0)
+  );
+
+  const stashValue = computed(() =>
+    stash.value.reduce((sum, item) => sum + getItemDef(item.defId).baseValue * item.quantity, 0)
+  );
+
+  function saveProfile(): void {
+    localStorage.setItem(
+      SAVE_KEY,
+      JSON.stringify({
+        roubles: roubles.value,
+        loadout: loadout.value,
+        stash: stash.value,
+        pocketItems: pockets.value,
+        safeItems: safeBox.value,
+        backpackItems: raidBackpack.value,
+        quests: quests.value,
+        showcase: showcase.value,
+      })
+    );
+  }
+
+  function pushLog(text: string, tone: 'info' | 'warn' | 'loot' | 'danger' = 'info'): void {
+    raidLogs.value.unshift({ id: Date.now() + Math.random(), text, tone });
+    if (raidLogs.value.length > 6) {
+      raidLogs.value.length = 6;
+    }
+  }
+
+  function copyInstanceMeta(src: InventoryItem, dst: InventoryItem | undefined): void {
+  if (!dst) return;
+  if (src.durability !== undefined) dst.durability = src.durability;
+  if (src.maxDurability !== undefined) dst.maxDurability = src.maxDurability;
+  if (src.weaponUpgrade) dst.weaponUpgrade = normalizeWeaponUpgrade(src.weaponUpgrade);
+  if (src.weaponAffixes && src.weaponAffixes.length > 0) {
+    dst.weaponAffixes = normalizeWeaponAffixes(src.weaponAffixes);
+  }
+}
+
+function addItemToGrid(
+    targetList: InventoryItem[],
+    cols: number,
+    rows: number,
+    defId: string,
+    quantity: number,
+    preferredX?: number,
+    preferredY?: number,
+    rotated = false,
+    instanceMeta?: InventoryItem
+  ): boolean {
+    if (cols <= 0 || rows <= 0) return false;
+    const def = getItemDef(defId);
+    if (def.maxStack > 1 && preferredX === undefined) {
+      const existing = targetList.find((s) => s.defId === defId && s.quantity < def.maxStack);
+      if (existing) {
+        const space = def.maxStack - existing.quantity;
+        const take = Math.min(space, quantity);
+        existing.quantity += take;
+        quantity -= take;
+        if (quantity <= 0) return true;
+      }
+    }
+
+    if (preferredX !== undefined && preferredY !== undefined) {
+      if (!canPlaceInGrid(targetList, cols, rows, defId, preferredX, preferredY, rotated)) {
+        return false;
+      }
+      const nextItem: InventoryItem = {
+        uid: makeUid(),
+        defId,
+        quantity,
+        gridX: preferredX,
+        gridY: preferredY,
+        rotated,
+      };
+      if (instanceMeta) copyInstanceMeta(instanceMeta, nextItem);
+      targetList.push(nextItem);
+      return true;
+    }
+
+    const cell = findFreeCellInGrid(targetList, cols, rows, defId, rotated);
+    if (!cell) return false;
+    const nextItem: InventoryItem = {
+      uid: makeUid(),
+      defId,
+      quantity,
+      gridX: cell.x,
+      gridY: cell.y,
+      rotated,
+    };
+    if (instanceMeta) copyInstanceMeta(instanceMeta, nextItem);
+    targetList.push(nextItem);
+    return true;
+  }
+
+  function getContainerMeta(container: GridContainerKind) {
+    if (container === 'stash') return { list: stash.value, cols: STASH_COLS, rows: STASH_ROWS };
+    if (container === 'pocket') return { list: pockets.value, cols: POCKET_COLS, rows: POCKET_ROWS };
+    if (container === 'safe') return { list: safeBox.value, cols: SAFE_COLS, rows: SAFE_ROWS };
+    if (container === 'container') {
+      return { list: activeContainer.value?.items ?? [], cols: 6, rows: 6 };
+    }
+    return { list: raidBackpack.value, cols: bagCols.value, rows: bagRows.value };
+  }
+
+  function canPlaceInContainer(
+    container: GridContainerKind,
+    defId: string,
+    gx: number,
+    gy: number,
+    rotated = false,
+    ignoreUid?: string
+  ): boolean {
+    if (container === 'container' && !activeContainer.value) return false;
+    const meta = getContainerMeta(container);
+    return canPlaceInGrid(meta.list, meta.cols, meta.rows, defId, gx, gy, rotated, ignoreUid);
+  }
+
+  function rotateItemInGrid(container: GridContainerKind, uid: string): boolean {
+    if (container === 'container' && !activeContainer.value) return false;
+    const meta = getContainerMeta(container);
+    const item = meta.list.find((i) => i.uid === uid);
+    if (!item || item.gridX === undefined || item.gridY === undefined) return false;
+    if (container === 'container' && item.revealed === false) return false;
+    const def = getItemDef(item.defId);
+    if (def.gridW === def.gridH) return false; // square item doesn't change shape
+    const nextRot = !item.rotated;
+    if (canPlaceInGrid(meta.list, meta.cols, meta.rows, item.defId, item.gridX, item.gridY, nextRot, uid)) {
+      item.rotated = nextRot;
+      saveProfile();
+      return true;
+    }
+    return false;
+  }
+
+  function moveOrTransferGridItem(
+    from: GridContainerKind,
+    to: GridContainerKind,
+    uid: string,
+    gx: number,
+    gy: number,
+    rotated?: boolean
+  ): boolean {
+    if ((from === 'container' || to === 'container') && !activeContainer.value) return false;
+    const src = getContainerMeta(from);
+    const dst = getContainerMeta(to);
+    const idx = src.list.findIndex((i) => i.uid === uid);
+    if (idx === -1) return false;
+    const item = src.list[idx];
+    if (from === 'container' && item.revealed === false) return false;
+    const nextRot = rotated ?? Boolean(item.rotated);
+
+    if (from === to) {
+      if (!canPlaceInGrid(dst.list, dst.cols, dst.rows, item.defId, gx, gy, nextRot, uid)) {
+        return false;
+      }
+      item.gridX = gx;
+      item.gridY = gy;
+      item.rotated = nextRot;
+      saveProfile();
+      return true;
+    }
+
+    if (!addItemToGrid(dst.list, dst.cols, dst.rows, item.defId, item.quantity, gx, gy, nextRot, item)) {
+      return false;
+    }
+    if (to === 'container' && dst.list.length > 0) {
+      dst.list[dst.list.length - 1].revealed = true;
+    }
+    src.list.splice(idx, 1);
+    saveProfile();
+    return true;
+  }
+
+  function equipItemFromContainer(
+    source: GridContainerKind,
+    uid: string,
+    targetSlot?: EquipSlot
+  ): boolean {
+    const src = getContainerMeta(source);
+    const idx = src.list.findIndex((i) => i.uid === uid);
+    if (idx === -1) return false;
+    const item = src.list[idx];
+    const def = getItemDef(item.defId);
+    if (!def.equipSlot) return false;
+    if (targetSlot && def.equipSlot !== targetSlot) return false;
+
+    const slot = def.equipSlot;
+    const prevId = loadout.value[slot];
+    const prevArmorState: ArmorState | null =
+      slot === 'head'
+        ? loadout.value.headArmor ?? null
+        : slot === 'body'
+          ? loadout.value.bodyArmor ?? null
+          : null;
+    const prevWeaponUpgrade: WeaponUpgradeState | null =
+      slot === 'weapon' ? loadout.value.weaponUpgrade ?? null : null;
+    const prevWeaponAffixes: WeaponAffixInstance[] | null =
+      slot === 'weapon' ? loadout.value.weaponAffixes ?? null : null;
+
+    const nextLoadout: EquipmentLoadout = { ...loadout.value, [slot]: item.defId };
+    if (slot === 'head' && def.armorLevel) {
+      nextLoadout.headArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+    } else if (slot === 'body' && def.armorLevel) {
+      nextLoadout.bodyArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+    } else if (slot === 'weapon') {
+      nextLoadout.weaponUpgrade = item.weaponUpgrade
+        ? normalizeWeaponUpgrade(item.weaponUpgrade)
+        : null;
+      nextLoadout.weaponAffixes = item.weaponAffixes?.length
+        ? normalizeWeaponAffixes(item.weaponAffixes)
+        : null;
+    }
+
+    // 先从源容器移除待穿戴物品，再处理旧装备放回，若放回失败则回滚，杜绝丢失或复制
+    const [removedItem] = src.list.splice(idx, 1);
+
+    if (prevId) {
+      let targetList: InventoryItem[] | null = null;
+      if (!inRaid.value && addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, prevId, 1)) {
+        targetList = stash.value;
+      } else if (addItemToGrid(src.list, src.cols, src.rows, prevId, 1)) {
+        targetList = src.list;
+      } else if (inRaid.value && source !== 'pocket' && addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, prevId, 1)) {
+        targetList = pockets.value;
+      } else if (
+        inRaid.value &&
+        source !== 'bag' &&
+        slot !== 'backpack' &&
+        bagCols.value > 0 &&
+        addItemToGrid(raidBackpack.value, bagCols.value, bagRows.value, prevId, 1)
+      ) {
+        targetList = raidBackpack.value;
+      }
+      if (!targetList) {
+        // 回滚：空间不足无法完成替换
+        src.list.splice(idx, 0, removedItem);
+        return false;
+      }
+      const added = targetList[targetList.length - 1];
+      if (prevArmorState && added && added.defId === prevId) {
+        added.durability = prevArmorState.currentDurability;
+        added.maxDurability = prevArmorState.maxDurability;
+      }
+      if (prevWeaponUpgrade && added && added.defId === prevId) {
+        added.weaponUpgrade = normalizeWeaponUpgrade(prevWeaponUpgrade);
+      }
+      if (prevWeaponAffixes && prevWeaponAffixes.length > 0 && added && added.defId === prevId) {
+        added.weaponAffixes = normalizeWeaponAffixes(prevWeaponAffixes);
+      }
+    }
+
+    loadout.value = nextLoadout;
+
+    if (slot === 'backpack') {
+      const newCols = def.bagCols ?? 4;
+      const newRows = def.bagRows ?? 3;
+      const kept: InventoryItem[] = [];
+      const overflow: InventoryItem[] = [];
+      for (const bi of raidBackpack.value) {
+        if (!addItemToGrid(kept, newCols, newRows, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+          overflow.push(bi);
+        }
+      }
+      for (const bi of overflow) {
+        if (
+          inRaid.value ||
+          !addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)
+        ) {
+          addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi);
+        }
+      }
+      raidBackpack.value = kept;
+    }
+    saveProfile();
+    if (inRaid.value) {
+      eventBus.emit('player:loadout-change', { ...loadout.value });
+    }
+    return true;
+  }
+
+  function equipFromLootContainer(uid: string, targetSlot?: EquipSlot): boolean {
+    if (!activeContainer.value) return false;
+    const idx = activeContainer.value.items.findIndex((i) => i.uid === uid);
+    if (idx === -1) return false;
+    const item = activeContainer.value.items[idx];
+    if (item.revealed === false) return false;
+    const def = getItemDef(item.defId);
+    if (!def.equipSlot) return false;
+    if (targetSlot && def.equipSlot !== targetSlot) return false;
+
+    const slot = def.equipSlot;
+    const prevId = loadout.value[slot];
+    const prevArmorState: ArmorState | null =
+      slot === 'head'
+        ? loadout.value.headArmor ?? null
+        : slot === 'body'
+          ? loadout.value.bodyArmor ?? null
+          : null;
+    const prevWeaponUpgrade: WeaponUpgradeState | null =
+      slot === 'weapon' ? loadout.value.weaponUpgrade ?? null : null;
+    const prevWeaponAffixes: WeaponAffixInstance[] | null =
+      slot === 'weapon' ? loadout.value.weaponAffixes ?? null : null;
+
+    const nextLoadout: EquipmentLoadout = { ...loadout.value, [slot]: item.defId };
+    if (slot === 'head' && def.armorLevel) {
+      nextLoadout.headArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+    } else if (slot === 'body' && def.armorLevel) {
+      nextLoadout.bodyArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+    } else if (slot === 'weapon') {
+      nextLoadout.weaponUpgrade = item.weaponUpgrade
+        ? normalizeWeaponUpgrade(item.weaponUpgrade)
+        : null;
+      nextLoadout.weaponAffixes = item.weaponAffixes?.length
+        ? normalizeWeaponAffixes(item.weaponAffixes)
+        : null;
+    }
+
+    const [removedItem] = activeContainer.value.items.splice(idx, 1);
+
+    if (prevId) {
+      let targetList: InventoryItem[] | null = null;
+      if (addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, prevId, 1)) {
+        targetList = pockets.value;
+      } else if (
+        slot !== 'backpack' &&
+        bagCols.value > 0 &&
+        addItemToGrid(raidBackpack.value, bagCols.value, bagRows.value, prevId, 1)
+      ) {
+        targetList = raidBackpack.value;
+      } else if (addItemToGrid(activeContainer.value.items, 6, 6, prevId, 1)) {
+        targetList = activeContainer.value.items;
+      }
+      if (!targetList) {
+        activeContainer.value.items.splice(idx, 0, removedItem);
+        pushLog('空间不足，无法替换当前装备', 'warn');
+        return false;
+      }
+      const added = targetList[targetList.length - 1];
+      if (added) {
+        added.revealed = true;
+        if (prevArmorState && added.defId === prevId) {
+          added.durability = prevArmorState.currentDurability;
+          added.maxDurability = prevArmorState.maxDurability;
+        }
+        if (prevWeaponUpgrade && added.defId === prevId) {
+          added.weaponUpgrade = normalizeWeaponUpgrade(prevWeaponUpgrade);
+        }
+        if (prevWeaponAffixes && prevWeaponAffixes.length > 0 && added.defId === prevId) {
+          added.weaponAffixes = normalizeWeaponAffixes(prevWeaponAffixes);
+        }
+      }
+    }
+
+    loadout.value = nextLoadout;
+
+    if (slot === 'backpack') {
+      const newCols = def.bagCols ?? 4;
+      const newRows = def.bagRows ?? 3;
+      const kept: InventoryItem[] = [];
+      for (const bi of raidBackpack.value) {
+        if (!addItemToGrid(kept, newCols, newRows, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+          if (!addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+            if (addItemToGrid(activeContainer.value.items, 6, 6, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+              activeContainer.value.items[activeContainer.value.items.length - 1].revealed = true;
+            }
+          }
+        }
+      }
+      raidBackpack.value = kept;
+    }
+
+    saveProfile();
+    eventBus.emit('player:loadout-change', { ...loadout.value });
+    pushLog(`战局中穿戴: ${def.name}`, 'loot');
+    return true;
+  }
+
+  function unequipSlot(
+    slot: EquipSlot,
+    targetContainer: GridContainerKind = 'stash',
+    targetX?: number,
+    targetY?: number
+  ): boolean {
+    const prevId = loadout.value[slot];
+    if (!prevId) return false;
+    if (inRaid.value && targetContainer === 'stash') {
+      targetContainer = 'pocket';
+    }
+    let movedToStash: InventoryItem[] | null = null;
+    let movedToPockets: InventoryItem[] | null = null;
+    let remainingBag: InventoryItem[] | null = null;
+    if (slot === 'backpack') {
+      if (inRaid.value) {
+        const pocketCopy = pockets.value.map((i) => ({ ...i }));
+        for (const bi of raidBackpack.value) {
+          if (!addItemToGrid(pocketCopy, POCKET_COLS, POCKET_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+            pushLog('请先清空或转移背包内物品再卸下背包', 'warn');
+            return false;
+          }
+        }
+        movedToPockets = pocketCopy;
+        remainingBag = [];
+        if (targetContainer === 'bag') targetContainer = 'pocket';
+      } else {
+        const stashCopy = stash.value.map((i) => ({ ...i }));
+        const remaining: InventoryItem[] = [];
+        for (const bi of raidBackpack.value) {
+          if (!addItemToGrid(stashCopy, STASH_COLS, STASH_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+            remaining.push(bi);
+          }
+        }
+        movedToStash = stashCopy;
+        remainingBag = remaining;
+        if (targetContainer === 'bag') targetContainer = 'stash';
+      }
+    }
+    const dstList =
+      slot === 'backpack' && targetContainer === 'stash' && movedToStash
+        ? movedToStash
+        : slot === 'backpack' && targetContainer === 'pocket' && movedToPockets
+          ? movedToPockets
+          : getContainerMeta(targetContainer).list;
+    const dstMeta = getContainerMeta(targetContainer);
+    if (!addItemToGrid(dstList, dstMeta.cols, dstMeta.rows, prevId, 1, targetX, targetY)) {
+      return false;
+    }
+    if (slot === 'backpack' && movedToStash && remainingBag) {
+      stash.value = movedToStash;
+      raidBackpack.value = remainingBag;
+    } else if (slot === 'backpack' && movedToPockets && remainingBag) {
+      pockets.value = movedToPockets;
+      raidBackpack.value = remainingBag;
+    }
+    const finalDst = getContainerMeta(targetContainer).list;
+    const added = finalDst[finalDst.length - 1];
+    if (targetContainer === 'container' && added) {
+      added.revealed = true;
+    }
+    if (slot === 'head' && loadout.value.headArmor && added) {
+      added.durability = loadout.value.headArmor.currentDurability;
+      added.maxDurability = loadout.value.headArmor.maxDurability;
+      loadout.value = { ...loadout.value, head: null, headArmor: null };
+    } else if (slot === 'body' && loadout.value.bodyArmor && added) {
+      added.durability = loadout.value.bodyArmor.currentDurability;
+      added.maxDurability = loadout.value.bodyArmor.maxDurability;
+      loadout.value = { ...loadout.value, body: null, bodyArmor: null };
+    } else if (slot === 'weapon') {
+      if (loadout.value.weaponUpgrade && added) {
+        added.weaponUpgrade = normalizeWeaponUpgrade(loadout.value.weaponUpgrade);
+      }
+      if (loadout.value.weaponAffixes && loadout.value.weaponAffixes.length > 0 && added) {
+        added.weaponAffixes = normalizeWeaponAffixes(loadout.value.weaponAffixes);
+      }
+      loadout.value = { ...loadout.value, weapon: null, weaponUpgrade: null, weaponAffixes: null };
+    } else {
+      loadout.value = { ...loadout.value, [slot]: null };
+    }
+    saveProfile();
+    if (inRaid.value) {
+      eventBus.emit('player:loadout-change', { ...loadout.value });
+    }
+    return true;
+  }
+
+  function repairEquippedWithKit(source: GridContainerKind, kitUid: string): boolean {
+    const src = getContainerMeta(source);
+    const idx = src.list.findIndex((i) => i.uid === kitUid);
+    if (idx === -1) return false;
+    const kit = src.list[idx];
+    const def = getItemDef(kit.defId);
+    if (def.category !== 'repair' || !def.repairTier) return false;
+
+    // Prefer repairing body armor first, then helmet
+    const targets: ('body' | 'head')[] = ['body', 'head'];
+    for (const slot of targets) {
+      const armorId = loadout.value[slot];
+      if (!armorId) continue;
+      const armorDef = getItemDef(armorId);
+      const key = slot === 'body' ? 'bodyArmor' : 'headArmor';
+      const armorState =
+        loadout.value[key] ??
+        (armorDef.armorLevel ? createArmorState(armorDef.armorLevel) : null);
+      if (!armorState) continue;
+
+      const res = repairArmorState(armorState, def.repairTier as GearTier, kit.quantity);
+      if (res.repaired) {
+        loadout.value = { ...loadout.value, [key]: { ...armorState } };
+        kit.quantity -= res.usedStock;
+        if (kit.quantity <= 0) src.list.splice(idx, 1);
+        saveProfile();
+        if (inRaid.value) {
+          eventBus.emit('player:loadout-change', { ...loadout.value });
+          pushLog(
+            `维修${slot === 'body' ? '防弹衣' : '头盔'} +${res.effectiveRestore} 耐久 (上限 ${res.newMaxDurability})`,
+            'info'
+          );
+        }
+        return true;
+      }
+    }
+    if (inRaid.value) pushLog('当前护甲无需维修或已达维修下限', 'warn');
+    return false;
+  }
+
+  function sellStashItem(uid: string): void {
+    sellContainerItem('stash', uid);
+  }
+
+  function sellContainerItem(container: GridContainerKind, uid: string): boolean {
+    const meta = getContainerMeta(container);
+    const idx = meta.list.findIndex((i) => i.uid === uid);
+    if (idx === -1) return false;
+    const item = meta.list[idx];
+    const def = getItemDef(item.defId);
+    const sellMult =
+      def.category === 'weapon' && item.weaponAffixes?.length
+        ? aggregateWeaponAffixes(item.weaponAffixes).sellValueMult
+        : 1;
+    roubles.value += Math.round(def.baseValue * sellMult) * item.quantity;
+    meta.list.splice(idx, 1);
+    saveProfile();
+    return true;
+  }
+
+  function quickTransferItem(
+    from: GridContainerKind,
+    to: GridContainerKind,
+    uid: string
+  ): boolean {
+    if (from === to) return false;
+    const src = getContainerMeta(from);
+    const dst = getContainerMeta(to);
+    const idx = src.list.findIndex((i) => i.uid === uid);
+    if (idx === -1) return false;
+    const item = src.list[idx];
+    if (!addItemToGrid(dst.list, dst.cols, dst.rows, item.defId, item.quantity)) {
+      return false;
+    }
+    copyInstanceMeta(item, dst.list[dst.list.length - 1]);
+    src.list.splice(idx, 1);
+    saveProfile();
+    return true;
+  }
+
+  function upgradeWeaponInstance(
+    location: GridContainerKind | 'equipped',
+    uidOrSlot: string,
+    target: UpgradeDimension | 'special'
+  ): { ok: boolean; message: string } {
+    let defId: string | null = null;
+    let currentUpgrade: WeaponUpgradeState = normalizeWeaponUpgrade(undefined);
+    let stashItem: InventoryItem | undefined;
+
+    if (location === 'equipped') {
+      defId = loadout.value.weapon;
+      currentUpgrade = normalizeWeaponUpgrade(loadout.value.weaponUpgrade);
+    } else {
+      const meta = getContainerMeta(location);
+      stashItem = meta.list.find((i) => i.uid === uidOrSlot);
+      if (stashItem) {
+        defId = stashItem.defId;
+        currentUpgrade = normalizeWeaponUpgrade(stashItem.weaponUpgrade);
+      }
+    }
+
+    if (!defId) {
+      return { ok: false, message: '未找到目标武器个体' };
+    }
+    const def = getItemDef(defId);
+    if (def.category !== 'weapon' || !def.weaponStats?.ballisticsKey) {
+      return { ok: false, message: '该物品不支持改装升级' };
+    }
+
+    const res = performWeaponUpgrade(def.weaponStats.ballisticsKey, currentUpgrade, target);
+    if (!res.ok) {
+      return { ok: false, message: res.message };
+    }
+    if (roubles.value < res.cost) {
+      return { ok: false, message: `金币不足（需要 🪙${res.cost.toLocaleString()}）` };
+    }
+
+    roubles.value -= res.cost;
+    if (location === 'equipped') {
+      loadout.value = { ...loadout.value, weaponUpgrade: res.upgrade };
+    } else if (stashItem) {
+      stashItem.weaponUpgrade = res.upgrade;
+    }
+    saveProfile();
+    return { ok: true, message: res.message };
+  }
+
+  function rerollWeaponAffixesInstance(
+    location: GridContainerKind | 'equipped',
+    uidOrSlot: string
+  ): { ok: boolean; message: string } {
+    const cost = WEAPON_AFFIX_CONFIG.rerollCostRoubles;
+    if (roubles.value < cost) {
+      return { ok: false, message: `金币不足（需要 🪙${cost.toLocaleString()}）` };
+    }
+    let defId: string | null = null;
+    let stashItem: InventoryItem | undefined;
+    if (location === 'equipped') {
+      defId = loadout.value.weapon;
+    } else {
+      const meta = getContainerMeta(location);
+      stashItem = meta.list.find((i) => i.uid === uidOrSlot);
+      defId = stashItem?.defId ?? null;
+    }
+    if (!defId || getItemDef(defId).category !== 'weapon') {
+      return { ok: false, message: '未找到可洗练的武器' };
+    }
+    const rolled = rollWeaponAffixes({
+      countRange: WEAPON_AFFIX_CONFIG.lootAffixCountRange,
+      mechanismChance: WEAPON_AFFIX_CONFIG.lootMechanismChance,
+      negativeChance: WEAPON_AFFIX_CONFIG.lootNegativeChance,
+      tierWeights: WEAPON_AFFIX_CONFIG.tierWeights,
+    });
+    roubles.value -= cost;
+    if (location === 'equipped') {
+      loadout.value = { ...loadout.value, weaponAffixes: rolled };
+    } else if (stashItem) {
+      stashItem.weaponAffixes = rolled;
+    }
+    saveProfile();
+    return { ok: true, message: `已重随 ${rolled.length} 条武器词条` };
+  }
+
+  function buyItem(defId: string): boolean {
+    const def = getItemDef(defId);
+    if (roubles.value < def.baseValue) return false;
+    const qty = def.category === 'ammo' ? 30 : def.category === 'repair' ? (def.repairStock ?? 60) : 1;
+    if (!addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, defId, qty)) return false;
+    if (!WEAPON_AFFIX_CONFIG.shopWeaponsClean && def.category === 'weapon') {
+      const added = stash.value[stash.value.length - 1];
+      if (added) {
+        added.weaponAffixes = rollWeaponAffixes({
+          countRange: WEAPON_AFFIX_CONFIG.lootAffixCountRange,
+          mechanismChance: WEAPON_AFFIX_CONFIG.lootMechanismChance,
+          negativeChance: WEAPON_AFFIX_CONFIG.lootNegativeChance,
+          tierWeights: WEAPON_AFFIX_CONFIG.tierWeights,
+        });
+      }
+    }
+    roubles.value -= def.baseValue;
+    saveProfile();
+    return true;
+  }
+
+  function claimQuest(questId: string): void {
+    const q = quests.value.find((item) => item.id === questId);
+    if (!q || q.claimed || q.progress < q.target) return;
+    q.claimed = true;
+    roubles.value += q.rewardRoubles;
+    saveProfile();
+  }
+
+  function consumeReserveAmmo(needed: number): number {
+    const targetId = activeAmmoDef.value.id;
+    let loaded = 0;
+    const lists = [pockets.value, raidBackpack.value, safeBox.value];
+    for (const list of lists) {
+      for (let i = list.length - 1; i >= 0 && loaded < needed; i--) {
+        if (list[i].defId === targetId) {
+          const take = Math.min(needed - loaded, list[i].quantity);
+          list[i].quantity -= take;
+          loaded += take;
+          if (list[i].quantity <= 0) {
+            list.splice(i, 1);
+          }
+        }
+      }
+    }
+    return loaded;
+  }
+
+  function useQuickMed(defId: string): boolean {
+    const lists = [pockets.value, raidBackpack.value, safeBox.value];
+    for (const list of lists) {
+      const idx = list.findIndex((i) => i.defId === defId);
+      if (idx !== -1) {
+        const def = getItemDef(defId);
+        if (def.healAmount) {
+          eventBus.emit('player:use-med', { uid: list[idx].uid, healAmount: def.healAmount });
+          list[idx].quantity -= 1;
+          if (list[idx].quantity <= 0) list.splice(idx, 1);
+          pushLog(`快捷使用 ${def.name}`, 'info');
+          return true;
+        }
+      }
+    }
+    pushLog(`未携带 ${getItemDef(defId).shortName}`, 'warn');
+    return false;
+  }
+
+  function startRaid(): void {
+    raidSummary.value = null;
+    activeContainer.value = null;
+    inventoryOpen.value = false;
+    raidLogs.value = [];
+    const weaponDef = activeWeaponId.value ? getItemDef(activeWeaponId.value) : null;
+    const bKey = weaponDef?.weaponStats?.ballisticsKey;
+    const baseBallistics = bKey ? WEAPON_BALLISTICS[bKey] : null;
+    const effectiveMagSize = baseBallistics
+      ? applyUpgradesToBallistics(bKey, baseBallistics, loadout.value.weaponUpgrade, loadout.value.weaponAffixes).magSize
+      : weaponDef?.weaponStats?.magSize ?? 0;
+    hud.value = {
+      hp: 100,
+      maxHp: 100,
+      armor: totalArmorBonus.value,
+      maxArmor: totalArmorBonus.value,
+      armorLevel: maxArmorLevel.value,
+      ammoLevel: activeAmmoDef.value.ammoLevel ?? 1,
+      ammoName: activeAmmoDef.value.shortName,
+      stamina: 100,
+      maxStamina: 100,
+      weaponName: weaponDef ? weaponDef.shortName : '战术匕首',
+      usingKnife: !weaponDef,
+      ammoInMag: effectiveMagSize,
+      magSize: effectiveMagSize,
+      reserveAmmo: realReserveAmmo.value,
+      isReloading: false,
+      interactPrompt: null,
+      extractProgress: 0,
+      isExtracting: false,
+      extractSecondsLeft: 0,
+      playerX: 220,
+      playerY: 800,
+      worldW: 2400,
+      worldH: 1600,
+      extractZones: [],
+      shotPings: [],
+    };
+    inRaid.value = true;
+    pushLog(
+      weaponDef
+        ? '已空降工业前哨战区，按 [1/2] 切枪刀，[4/5] 快捷打药，前往绿色撤离点！'
+        : '轻装入场（战术匕首），搜刮物资后前往绿色撤离点！',
+      'info'
+    );
+  }
+
+  function addItemToCarry(item: InventoryItem): boolean {
+    if (
+      addItemToGrid(
+        pockets.value,
+        POCKET_COLS,
+        POCKET_ROWS,
+        item.defId,
+        item.quantity,
+        undefined,
+        undefined,
+        Boolean(item.rotated),
+        item
+      )
+    ) {
+      return true;
+    }
+    if (
+      bagCols.value > 0 &&
+      addItemToGrid(
+        raidBackpack.value,
+        bagCols.value,
+        bagRows.value,
+        item.defId,
+        item.quantity,
+        undefined,
+        undefined,
+        Boolean(item.rotated),
+        item
+      )
+    ) {
+      return true;
+    }
+    pushLog('口袋与背包格子空间不足！可手动拖入 2×2 安全箱', 'warn');
+    return false;
+  }
+
+  function transferFromContainer(
+    uid: string,
+    targetContainer?: 'pocket' | 'safe' | 'bag',
+    gx?: number,
+    gy?: number,
+    rotated?: boolean
+  ): void {
+    if (!activeContainer.value) return;
+    const idx = activeContainer.value.items.findIndex((i) => i.uid === uid);
+    if (idx === -1) return;
+    const item = activeContainer.value.items[idx];
+    if (item.revealed === false) return;
+    const def = getItemDef(item.defId);
+    const nextRot = rotated ?? Boolean(item.rotated);
+
+    let placed = false;
+    if (targetContainer === 'pocket') {
+      placed = addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, item.defId, item.quantity, gx, gy, nextRot, item);
+    } else if (targetContainer === 'safe') {
+      placed = addItemToGrid(safeBox.value, SAFE_COLS, SAFE_ROWS, item.defId, item.quantity, gx, gy, nextRot, item);
+    } else if (targetContainer === 'bag' && bagCols.value > 0) {
+      placed = addItemToGrid(raidBackpack.value, bagCols.value, bagRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
+    } else {
+      placed = addItemToCarry({ ...item });
+    }
+
+    if (placed) {
+      activeContainer.value.items.splice(idx, 1);
+      pushLog(`获得战利品: ${def.name}`, 'loot');
+    } else {
+      pushLog('目标格子空间不足！', 'warn');
+    }
+  }
+
+  function transferAllFromContainer(): void {
+    if (!activeContainer.value) return;
+    const revealedCopy = activeContainer.value.items.filter((i) => i.revealed !== false);
+    for (const item of revealedCopy) {
+      transferFromContainer(item.uid);
+    }
+  }
+
+  function useCarriedItem(uid: string): void {
+    const containers: { kind: GridContainerKind; list: InventoryItem[]; cols: number; rows: number }[] = [
+      { kind: 'pocket', list: pockets.value, cols: POCKET_COLS, rows: POCKET_ROWS },
+      { kind: 'bag', list: raidBackpack.value, cols: bagCols.value, rows: bagRows.value },
+      { kind: 'safe', list: safeBox.value, cols: SAFE_COLS, rows: SAFE_ROWS },
+    ];
+    for (const c of containers) {
+      const idx = c.list.findIndex((i) => i.uid === uid);
+      if (idx === -1) continue;
+      const item = c.list[idx];
+      const def = getItemDef(item.defId);
+
+      if (def.category === 'med' && def.healAmount) {
+        eventBus.emit('player:use-med', { uid: item.uid, healAmount: def.healAmount });
+        item.quantity -= 1;
+        if (item.quantity <= 0) c.list.splice(idx, 1);
+        pushLog(`使用 ${def.name} 恢复生命值`, 'info');
+      } else if (def.category === 'ammo') {
+        selectedAmmoId.value = def.id;
+        eventBus.emit('player:ammo-change', {
+          ammoLevel: def.ammoLevel ?? 1,
+          ammoName: def.shortName,
+          reserveAmmo: realReserveAmmo.value,
+        });
+        pushLog(`切换装填弹药: ${def.name} (备弹 ${realReserveAmmo.value})`, 'info');
+      } else if (def.category === 'repair') {
+        repairEquippedWithKit(c.kind, item.uid);
+      } else if (def.equipSlot) {
+        if (equipItemFromContainer(c.kind, item.uid, def.equipSlot)) {
+          eventBus.emit('player:loadout-change', { ...loadout.value });
+          pushLog(`战局中换装: ${def.name}`, 'info');
+        } else {
+          pushLog('空间不足，无法替换当前装备', 'warn');
+        }
+      }
+      return;
+    }
+  }
+
+  function dropCarriedItem(uid: string): void {
+    for (const list of [pockets.value, raidBackpack.value, safeBox.value]) {
+      const idx = list.findIndex((i) => i.uid === uid);
+      if (idx !== -1) {
+        list.splice(idx, 1);
+        return;
+      }
+    }
+  }
+
+  function closeInventory(): void {
+    inventoryOpen.value = false;
+    activeContainer.value = null;
+    eventBus.emit('inventory:toggle', false);
+  }
+
+  function completeRaid(summary: RaidSummary): void {
+    inventoryOpen.value = false;
+    activeContainer.value = null;
+
+    // Safe Box items NEVER lost on KIA!
+    const keptItems =
+      summary.status === 'extracted'
+        ? [...pockets.value, ...raidBackpack.value, ...safeBox.value]
+        : [...safeBox.value];
+
+    let rareCount = 0;
+    for (const item of keptItems) {
+      const def = getItemDef(item.defId);
+      if (
+        def.category === 'valuable' &&
+        (def.rarity === 'rare' ||
+          def.rarity === 'epic' ||
+          def.rarity === 'legendary' ||
+          def.rarity === 'mythic')
+      ) {
+        rareCount += item.quantity;
+      }
+      if (
+        def.category === 'valuable' &&
+        (def.rarity === 'legendary' || def.rarity === 'mythic') &&
+        !showcase.value.includes(def.id)
+      ) {
+        showcase.value.push(def.id);
+      }
+    }
+
+    // Quests module temporarily disabled; keep stored quests for backward compatibility.
+
+    const totalVal = keptItems.reduce(
+      (s, i) => s + getItemDef(i.defId).baseValue * i.quantity,
+      0
+    );
+
+    if (summary.status === 'extracted') {
+      const unplacedPockets: InventoryItem[] = [];
+      for (const item of pockets.value) {
+        if (!addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, item.defId, item.quantity, undefined, undefined, Boolean(item.rotated), item)) {
+          unplacedPockets.push(item);
+        }
+      }
+      const unplacedBag: InventoryItem[] = [];
+      for (const item of raidBackpack.value) {
+        if (!addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, item.defId, item.quantity, undefined, undefined, Boolean(item.rotated), item)) {
+          unplacedBag.push(item);
+        }
+      }
+      pockets.value = unplacedPockets;
+      raidBackpack.value = unplacedBag;
+    } else {
+      // 阵亡（KIA）：除 2x2 安全箱外，角色身上穿戴的武器（含已升级个体）、头盔、护甲、背包及包内物品全部消失
+      pockets.value = [];
+      raidBackpack.value = [];
+      loadout.value = {
+        head: null,
+        body: null,
+        weapon: null,
+        backpack: null,
+        headArmor: null,
+        bodyArmor: null,
+        weaponUpgrade: null,
+        weaponAffixes: null,
+      };
+    }
+
+    saveProfile();
+    raidSummary.value = {
+      ...summary,
+      lootCount: keptItems.reduce((s, i) => s + i.quantity, 0),
+      totalValue: totalVal,
+      rareLootCount: rareCount,
+    };
+  }
+
+  function exitToHideout(): void {
+    inRaid.value = false;
+    raidSummary.value = null;
+  }
+
+  eventBus.on('hud:update', (snapshot) => {
+    hud.value = { ...snapshot, reserveAmmo: realReserveAmmo.value };
+  });
+
+  eventBus.on('loot:open', (container) => {
+    activeContainer.value = container;
+    inventoryOpen.value = true;
+    eventBus.emit('inventory:toggle', true);
+  });
+
+  eventBus.on('raid:end', (summary) => {
+    completeRaid(summary);
+  });
+
+  eventBus.on('raid:log', ({ text, tone }) => {
+    pushLog(text, tone ?? 'info');
+  });
+
+  eventBus.on('player:consume-ammo', ({ amount, callback }) => {
+    if (amount <= 0) {
+      callback(realReserveAmmo.value);
+      return;
+    }
+    const loaded = consumeReserveAmmo(amount);
+    callback(loaded);
+    eventBus.emit('player:ammo-change', {
+      ammoLevel: activeAmmoDef.value.ammoLevel ?? 1,
+      ammoName: activeAmmoDef.value.shortName,
+      reserveAmmo: realReserveAmmo.value,
+    });
+  });
+
+  eventBus.on('player:quick-med', ({ defId }) => {
+    useQuickMed(defId);
+  });
+
+  eventBus.on('player:armor-sync', ({ headCurrent, bodyCurrent }) => {
+    if (loadout.value.headArmor) {
+      loadout.value.headArmor.currentDurability = headCurrent;
+    }
+    if (loadout.value.bodyArmor) {
+      loadout.value.bodyArmor.currentDurability = bodyCurrent;
+    }
+  });
+
+  return {
+    roubles,
+    loadout,
+    activeWeaponId,
+    totalArmorBonus,
+    totalMaxArmorBonus,
+    maxArmorLevel,
+    activeAmmoDef,
+    realReserveAmmo,
+    stash,
+    pockets,
+    safeBox,
+    raidBackpack,
+    carriedItems,
+    bagCols,
+    bagRows,
+    quests,
+    showcase,
+    inRaid,
+    inventoryOpen,
+    activeContainer,
+    raidSummary,
+    raidLogs,
+    hud,
+    backpackValue,
+    medIfakCount,
+    medBandageCount,
+    backpackWeight,
+    stashValue,
+    canPlaceInContainer,
+    rotateItemInGrid,
+    moveOrTransferGridItem,
+    equipItemFromContainer,
+    equipFromLootContainer,
+    equipItemFromStash: (uid: string, slot?: EquipSlot) => equipItemFromContainer('stash', uid, slot),
+    unequipSlot,
+    repairEquippedWithKit,
+    sellStashItem,
+    sellContainerItem,
+    quickTransferItem,
+    upgradeWeaponInstance,
+    rerollWeaponAffixesInstance,
+    buyItem,
+    claimQuest,
+    startRaid,
+    transferFromContainer,
+    transferAllFromContainer,
+    useBackpackItem: useCarriedItem,
+    dropBackpackItem: dropCarriedItem,
+    closeInventory,
+    exitToHideout,
+  };
+});

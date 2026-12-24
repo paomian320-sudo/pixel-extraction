@@ -1,0 +1,734 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { soundEngine } from '@/audio/soundEngine';
+import { eventBus, type CrosshairUpdatePayload } from '@/core/eventBus';
+import { useGameStore } from '@/core/gameStore';
+
+const store = useGameStore();
+const muted = ref(soundEngine.muted);
+const crosshairCanvas = ref<HTMLCanvasElement | null>(null);
+
+const isTouchOnly =
+  typeof window !== 'undefined' &&
+  'ontouchstart' in window &&
+  navigator.maxTouchPoints > 0 &&
+  !window.matchMedia('(pointer: fine)').matches;
+
+let currentSize = 28;
+let targetSize = 28;
+let crosshairX = -100;
+let crosshairY = -100;
+let isAiming = false;
+let isVisible = false;
+let rafId: number | null = null;
+let unbindCrosshair: (() => void) | null = null;
+
+const hpRatio = computed(() =>
+  store.hud.maxHp > 0 ? Math.max(0, Math.min(1, store.hud.hp / store.hud.maxHp)) : 0
+);
+const isLowHp = computed(() => hpRatio.value <= 0.33);
+const armorRatio = computed(() =>
+  store.hud.maxArmor > 0 ? Math.max(0, Math.min(1, store.hud.armor / store.hud.maxArmor)) : 0
+);
+const latestLog = computed(() => store.raidLogs[0] ?? null);
+
+/** 生成 3 段式生命条每段填充百分比（0~100） */
+function segmentFill(ratio: number, segIndex: number, totalSegs: number): number {
+  const segSpan = 1 / totalSegs;
+  const start = segIndex * segSpan;
+  if (ratio <= start) return 0;
+  if (ratio >= start + segSpan) return 100;
+  return Math.round(((ratio - start) / segSpan) * 100);
+}
+
+/** 计算全境封锁威胁雷达的红色扇形路径 */
+function threatWedgePath(cx: number, cy: number, angleRad: number, radius = 30): string {
+  const halfSpread = 0.36; // ~41° 扇形警告区
+  const a1 = angleRad - halfSpread;
+  const a2 = angleRad + halfSpread;
+  const x1 = cx + Math.cos(a1) * radius;
+  const y1 = cy + Math.sin(a1) * radius;
+  const x2 = cx + Math.cos(a2) * radius;
+  const y2 = cy + Math.sin(a2) * radius;
+  return `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${radius} ${radius} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+}
+
+function drawCrosshairFrame(): void {
+  const canvas = crosshairCanvas.value;
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!isVisible || isTouchOnly) {
+    rafId = null;
+    return;
+  }
+
+  currentSize += (targetSize - currentSize) * 0.2;
+  const gap = currentSize * 0.35;
+  const len = currentSize * 0.5;
+  const color = isAiming ? '#10b981' : '#f59e0b';
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(crosshairX, crosshairY - gap);
+  ctx.lineTo(crosshairX, crosshairY - gap - len);
+  ctx.moveTo(crosshairX, crosshairY + gap);
+  ctx.lineTo(crosshairX, crosshairY + gap + len);
+  ctx.moveTo(crosshairX - gap, crosshairY);
+  ctx.lineTo(crosshairX - gap - len, crosshairY);
+  ctx.moveTo(crosshairX + gap, crosshairY);
+  ctx.lineTo(crosshairX + gap + len, crosshairY);
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.8;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(crosshairX, crosshairY, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  if (Math.abs(targetSize - currentSize) >= 0.05) {
+    rafId = requestAnimationFrame(drawCrosshairFrame);
+  } else {
+    currentSize = targetSize;
+    rafId = null;
+  }
+}
+
+function scheduleDraw(): void {
+  if (rafId === null) {
+    rafId = requestAnimationFrame(drawCrosshairFrame);
+  }
+}
+
+function handleCrosshairEvent(payload: CrosshairUpdatePayload): void {
+  if (isTouchOnly) return;
+  isVisible = payload.visible;
+  document.body.style.cursor = isVisible ? 'none' : '';
+
+  if (!payload.visible) {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    const canvas = crosshairCanvas.value;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
+
+  crosshairX = payload.screenX;
+  crosshairY = payload.screenY;
+  isAiming = payload.isAiming;
+  targetSize = payload.targetSize ?? (payload.isAiming ? 14 : 28);
+  scheduleDraw();
+}
+
+onMounted(() => {
+  unbindCrosshair = eventBus.on('crosshair:update', handleCrosshairEvent);
+});
+
+onUnmounted(() => {
+  unbindCrosshair?.();
+  if (rafId !== null) cancelAnimationFrame(rafId);
+  document.body.style.cursor = '';
+});
+
+function openBag(): void {
+  store.inventoryOpen = true;
+  eventBus.emit('inventory:toggle', true);
+}
+
+function toggleMute(): void {
+  soundEngine.muted = !soundEngine.muted;
+  muted.value = soundEngine.muted;
+}
+</script>
+
+<template>
+  <div class="hud-overlay">
+    <div v-if="isLowHp" class="low-hp-vignette"></div>
+    <canvas ref="crosshairCanvas" class="crosshair-canvas"></canvas>
+
+    <!-- 左上：全境封锁风 ISAC 威胁雷达 -->
+    <div class="radar-panel">
+      <div class="radar-head">
+        <span class="isac-dot"></span>
+        <span>ISAC 威胁雷达</span>
+        <span v-if="(store.hud.alertEnemyCount ?? 0) > 0" class="threat-count">
+          敌情 {{ store.hud.alertEnemyCount }}
+        </span>
+      </div>
+      <div class="radar-wrap">
+        <svg class="mm-svg" viewBox="0 0 240 160">
+          <rect x="0" y="0" width="240" height="160" fill="#090d11" />
+          <!-- 雷达网格 -->
+          <line x1="120" y1="0" x2="120" y2="160" stroke="#16202a" stroke-width="1" />
+          <line x1="0" y1="80" x2="240" y2="80" stroke="#16202a" stroke-width="1" />
+          <!-- 建筑物 -->
+          <rect
+            v-for="(b, idx) in store.hud.buildings || []"
+            :key="`b_${idx}`"
+            :x="(b.x / store.hud.worldW) * 240"
+            :y="(b.y / store.hud.worldH) * 160"
+            :width="Math.max(4, (b.w / store.hud.worldW) * 240)"
+            :height="Math.max(4, (b.h / store.hud.worldH) * 160)"
+            fill="#1e2730"
+            stroke="#33414f"
+          />
+          <!-- 红色威胁扇区（全境封锁经典 Threat Wedge） -->
+          <path
+            v-for="(ang, idx) in store.hud.threatAngles || []"
+            :key="`tw_${idx}`"
+            :d="
+              threatWedgePath(
+                (store.hud.playerX / store.hud.worldW) * 240,
+                (store.hud.playerY / store.hud.worldH) * 160,
+                ang,
+                28
+              )
+            "
+            fill="rgba(255, 59, 48, 0.34)"
+            stroke="rgba(255, 82, 72, 0.7)"
+            stroke-width="1"
+          />
+          <!-- 撤离信标 -->
+          <circle
+            v-for="(ez, idx) in store.hud.extractZones"
+            :key="idx"
+            :cx="(ez.x / store.hud.worldW) * 240"
+            :cy="(ez.y / store.hud.worldH) * 160"
+            r="7"
+            fill="rgba(46, 204, 113, 0.3)"
+            stroke="#2ecc71"
+            stroke-width="1.5"
+          />
+          <!-- 枪声红点 -->
+          <circle
+            v-for="(p, idx) in store.hud.shotPings"
+            :key="`p_${idx}`"
+            :cx="(p.x / store.hud.worldW) * 240"
+            :cy="(p.y / store.hud.worldH) * 160"
+            r="3.2"
+            fill="#ff595e"
+          />
+          <!-- 玩家全境橙坐标点 -->
+          <circle
+            :cx="(store.hud.playerX / store.hud.worldW) * 240"
+            :cy="(store.hud.playerY / store.hud.worldH) * 160"
+            r="4.2"
+            fill="#ff8c1a"
+            stroke="#fff"
+            stroke-width="1.2"
+          />
+        </svg>
+      </div>
+    </div>
+
+    <!-- 中上：ISAC 战术播报条 & 撤离连接进度 -->
+    <div class="top-center-stack">
+      <div v-if="store.hud.isExtracting" class="extract-banner">
+        <div class="ex-row">
+          <span class="isac-ring"></span>
+          <span class="ex-title">ISAC // 正在连接撤离信标</span>
+          <span class="ex-timer">{{ store.hud.extractSecondsLeft }}s</span>
+        </div>
+        <div class="ex-track">
+          <div class="ex-fill" :style="{ width: `${store.hud.extractProgress * 100}%` }"></div>
+        </div>
+      </div>
+
+      <div v-else-if="latestLog" class="isac-ticker" :class="latestLog.tone">
+        <span class="isac-ring"></span>
+        <span class="isac-prefix">ISAC //</span>
+        <span class="isac-msg">{{ latestLog.text }}</span>
+      </div>
+    </div>
+
+    <!-- 右上：背包 / 音效按钮 -->
+    <div class="top-right">
+      <div class="top-btns">
+        <button class="mute-btn" @click="toggleMute">
+          {{ muted ? '🔇 静音' : '🔊 音效' }}
+        </button>
+        <button class="bag-btn" @click="openBag">
+          [TAB] 随身物资 ({{ store.carriedItems.length }}件) · 🪙
+          {{ store.backpackValue.toLocaleString() }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 交互提示：全境橙斜角框 -->
+    <div v-if="store.hud.interactPrompt && !store.inventoryOpen" class="interact-prompt">
+      {{ store.hud.interactPrompt }}
+    </div>
+
+    <!-- 中下：全境封锁1经典 分段护甲 + 三段生命条 + 耐力 + 斜角快捷栏 -->
+    <div class="bottom-center-hud">
+      <div class="div-vitals">
+        <!-- 5段冰蓝护甲条 -->
+        <div class="vital-line">
+          <span class="v-tag arm">{{ store.hud.armorLevel > 0 ? `LV${store.hud.armorLevel}` : 'ARM' }}</span>
+          <div class="seg-row">
+            <div v-for="idx in 5" :key="`a_${idx}`" class="seg-cell">
+              <div
+                class="seg-fill arm"
+                :style="{ width: `${segmentFill(armorRatio, idx - 1, 5)}%` }"
+              ></div>
+            </div>
+          </div>
+          <span class="v-num">{{ store.hud.armor }}</span>
+        </div>
+
+        <!-- 3段生命条（全境封锁标志性3格） -->
+        <div class="vital-line">
+          <span class="v-tag hp" :class="{ critical: isLowHp }">HP</span>
+          <div class="seg-row">
+            <div v-for="idx in 3" :key="`h_${idx}`" class="seg-cell hp-cell">
+              <div
+                class="seg-fill hp"
+                :class="{ critical: isLowHp }"
+                :style="{ width: `${segmentFill(hpRatio, idx - 1, 3)}%` }"
+              ></div>
+            </div>
+          </div>
+          <span class="v-num" :class="{ critical: isLowHp }">{{ store.hud.hp }}</span>
+        </div>
+
+        <!-- 耐力细条 -->
+        <div class="vital-line stm-line">
+          <span class="v-tag stm">STM</span>
+          <div class="stm-track">
+            <div
+              class="stm-fill"
+              :style="{ width: `${(store.hud.stamina / store.hud.maxStamina) * 100}%` }"
+            ></div>
+          </div>
+          <span class="v-num">{{ store.hud.stamina }}</span>
+        </div>
+      </div>
+
+      <div class="quickbar">
+        <div class="q-slot" :class="{ active: !store.hud.usingKnife && store.loadout.weapon }">
+          <span class="q-key">1</span>
+          <span class="q-lbl">主武器</span>
+        </div>
+        <div class="q-slot" :class="{ active: store.hud.usingKnife }">
+          <span class="q-key">2</span>
+          <span class="q-lbl">匕首</span>
+        </div>
+        <div class="q-slot" :class="{ empty: store.medIfakCount === 0 }">
+          <span class="q-key">4</span>
+          <span class="q-lbl">IFAK</span>
+          <span class="q-count">×{{ store.medIfakCount }}</span>
+        </div>
+        <div class="q-slot" :class="{ empty: store.medBandageCount === 0 }">
+          <span class="q-key">5</span>
+          <span class="q-lbl">绷带</span>
+          <span class="q-count">×{{ store.medBandageCount }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右下：全境封锁风武器弹药模块 -->
+    <div class="ammo-box">
+      <div class="w-name">
+        {{ store.hud.weaponName }}
+        <span v-if="store.hud.magSize > 0" class="ammo-lv">{{ store.hud.ammoName }}</span>
+      </div>
+      <div class="ammo-count">
+        <span v-if="store.hud.usingKnife" class="melee">近战 // 无限</span>
+        <span v-else-if="store.hud.magSize === 0" class="melee">无限弹药</span>
+        <span v-else-if="store.hud.isReloading" class="reloading">RELOADING...</span>
+        <template v-else>
+          <span class="mag" :class="{ low: store.hud.ammoInMag === 0 }">{{ store.hud.ammoInMag }}</span>
+          <span class="sep">/</span>
+          <span class="res">{{ store.hud.reserveAmmo }}</span>
+        </template>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.hud-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  padding: 16px;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+.low-hp-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 95px rgba(255, 45, 45, 0.55);
+  animation: hpPulse 1.1s ease-in-out infinite;
+  z-index: 20;
+}
+@keyframes hpPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.92; }
+}
+.crosshair-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 25;
+}
+
+/* 左上：ISAC 威胁雷达 */
+.radar-panel {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  background: rgba(10, 14, 18, 0.84);
+  border: 1px solid rgba(255, 140, 26, 0.45);
+  border-left: 3px solid #ff8c1a;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  padding: 6px 8px 8px;
+}
+.radar-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ff9f40;
+  margin-bottom: 5px;
+}
+.isac-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff8c1a;
+  box-shadow: 0 0 8px #ff8c1a;
+}
+.threat-count {
+  margin-left: auto;
+  padding: 1px 5px;
+  background: rgba(255, 59, 48, 0.25);
+  border: 1px solid rgba(255, 59, 48, 0.65);
+  color: #ff6b6b;
+  border-radius: 2px;
+}
+.radar-wrap {
+  border: 1px solid #24303c;
+}
+.mm-svg {
+  width: 192px;
+  height: 128px;
+  display: block;
+}
+
+/* 中上：ISAC 播报条 */
+.top-center-stack {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.isac-ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(11, 15, 20, 0.84);
+  border: 1px solid rgba(255, 140, 26, 0.4);
+  border-left: 3px solid #ff8c1a;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  font-size: 12px;
+  color: #dce4ee;
+  max-width: min(400px, calc(100vw - 560px));
+}
+.isac-msg {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.isac-ticker.danger {
+  border-color: rgba(255, 59, 48, 0.7);
+  border-left-color: #ff3b30;
+  color: #ffb3ae;
+}
+.isac-ticker.loot {
+  border-color: rgba(94, 242, 157, 0.55);
+  border-left-color: #5ef29d;
+  color: #b9f7d2;
+}
+.isac-ring {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid #ff8c1a;
+  box-shadow: 0 0 8px rgba(255, 140, 26, 0.7);
+  flex-shrink: 0;
+}
+.isac-prefix {
+  font-family: monospace;
+  font-weight: 800;
+  color: #ff8c1a;
+  letter-spacing: 0.06em;
+}
+.extract-banner {
+  width: 300px;
+  background: rgba(10, 22, 16, 0.92);
+  border: 1px solid #ff8c1a;
+  border-left: 3px solid #2ecc71;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  padding: 8px 14px;
+}
+.ex-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ex-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #5ef29d;
+}
+.ex-timer {
+  margin-left: auto;
+  font-size: 18px;
+  font-weight: 900;
+  color: #fff;
+}
+.ex-track {
+  height: 5px;
+  background: #173323;
+  overflow: hidden;
+}
+.ex-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ff8c1a, #5ef29d);
+}
+
+/* 右上 */
+.top-right {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.top-btns { display: flex; gap: 8px; }
+.mute-btn,
+.bag-btn {
+  pointer-events: auto;
+  background: rgba(12, 16, 21, 0.88);
+  border: 1px solid rgba(255, 140, 26, 0.4);
+  color: #dce4ee;
+  padding: 7px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+}
+.bag-btn {
+  color: #ff9f40;
+}
+.log-feed { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.log-item {
+  background: rgba(10, 14, 18, 0.78);
+  border-right: 2px solid #3c4856;
+  padding: 3px 8px;
+  font-size: 11px;
+  color: #b7c3d0;
+}
+.log-item.loot { color: #5ef29d; border-right-color: #5ef29d; }
+.log-item.warn { color: #ff9f40; border-right-color: #ff8c1a; }
+.log-item.danger { color: #ff6b6b; border-right-color: #ff3b30; }
+
+.interact-prompt {
+  position: absolute;
+  bottom: 148px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(12, 16, 20, 0.92);
+  border: 1px solid #ff8c1a;
+  border-left: 3px solid #ff8c1a;
+  color: #ff9f40;
+  padding: 6px 16px;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+/* 中下：分段血甲条 + 快捷栏 */
+.bottom-center-hud {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.div-vitals {
+  width: 310px;
+  background: rgba(10, 14, 18, 0.84);
+  border: 1px solid rgba(255, 140, 26, 0.38);
+  border-left: 3px solid #ff8c1a;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+.vital-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.v-tag {
+  width: 28px;
+  font-family: monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #9bb0c4;
+}
+.v-tag.arm { color: #38bdf8; }
+.v-tag.hp { color: #ff9f40; }
+.v-tag.hp.critical,
+.v-num.critical {
+  color: #ff4d4f;
+}
+.seg-row {
+  flex: 1;
+  display: flex;
+  gap: 3px;
+}
+.seg-cell {
+  flex: 1;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.seg-cell.hp-cell {
+  height: 10px;
+}
+.seg-fill {
+  height: 100%;
+  transition: width 0.1s linear;
+}
+.seg-fill.arm {
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.5);
+}
+.seg-fill.hp {
+  background: linear-gradient(90deg, #f3f6fa, #ff9f40);
+}
+.seg-fill.hp.critical {
+  background: #ff3b30;
+  box-shadow: 0 0 8px rgba(255, 59, 48, 0.75);
+}
+.stm-track {
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.stm-fill {
+  height: 100%;
+  background: #5ef29d;
+  transition: width 0.1s linear;
+}
+.v-num {
+  width: 30px;
+  text-align: right;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #e4ebf2;
+}
+
+.quickbar {
+  display: flex;
+  gap: 7px;
+}
+.q-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(11, 15, 20, 0.86);
+  border: 1px solid #2b3642;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: #aeb8c4;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+}
+.q-slot.active {
+  border-color: #ff8c1a;
+  border-bottom: 3px solid #ff8c1a;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 0 12px rgba(255, 140, 26, 0.28);
+}
+.q-slot.empty {
+  opacity: 0.45;
+}
+.q-key {
+  background: #1f2833;
+  border: 1px solid #354454;
+  padding: 1px 5px;
+  font-family: monospace;
+  font-size: 10px;
+  color: #ff9f40;
+}
+.q-count {
+  font-family: monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #5ef29d;
+}
+
+/* 右下：武器弹药模块 */
+.ammo-box {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  background: rgba(10, 14, 18, 0.86);
+  border: 1px solid rgba(255, 140, 26, 0.45);
+  border-right: 3px solid #ff8c1a;
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+  padding: 10px 18px;
+  text-align: right;
+}
+.w-name { font-size: 12px; color: #9ba5b4; font-weight: 700; }
+.ammo-count { font-size: 26px; font-weight: 900; color: #f3f6fa; font-family: monospace; }
+.ammo-count .mag.low { color: #ff4d4f; }
+.ammo-count .sep { color: #5f6b7a; margin: 0 3px; }
+.ammo-count .res { font-size: 16px; color: #9ba5b4; }
+.reloading { font-size: 14px; color: #ff8c1a; letter-spacing: 0.08em; }
+.melee { font-size: 14px; color: #5ef29d; }
+.ammo-lv {
+  margin-left: 6px;
+  padding: 1px 6px;
+  background: rgba(255, 140, 26, 0.16);
+  border: 1px solid rgba(255, 140, 26, 0.45);
+  color: #ff9f40;
+  font-size: 11px;
+}
+</style>

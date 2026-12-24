@@ -1,0 +1,60 @@
+:root {
+  --shd-orange: #ff7a00;
+  --shd-orange-bright: #ff9a2e;
+  --shd-orange-dim: rgba(255, 122, 0, 0.22);
+  --shd-orange-glow: rgba(255, 122, 0, 0.36);
+  --shd-bg: rgba(10, 12, 16, 0.82);
+  --shd-bg-deep: rgba(7, 9, 12, 0.92);
+  --shd-bg-elevated: rgba(16, 20, 27, 0.88);
+  --shd-border: rgba(175, 192, 212, 0.18);
+  --shd-border-bright: rgba(175, 192, 212, 0.34);
+  --shd-cyan: #4cc9f0;
+  --shd-teal: #39e5b6;
+  --shd-danger: #ff3b30;
+  --shd-text: #e8eef5;
+  --shd-muted: #8c9bae;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #090b0e;
+  color: var(--shd-text);
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
+
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* SHD Tactical Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(8, 10, 14, 0.85);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 122, 0, 0.45);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--shd-orange);
+}
