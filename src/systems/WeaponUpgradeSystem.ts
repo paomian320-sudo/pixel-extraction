@@ -11,6 +11,7 @@ import {
   MAX_UPGRADE_LEVEL,
   UPGRADE_DIMENSIONS,
   type SpecialUpgradeEffect,
+  type UpgradeMaterialReq,
 } from '@/data/weaponUpgrade';
 import {
   applyAffixesToBallistics,
@@ -117,41 +118,60 @@ export function getNextUpgradeCost(
   return config.dimensions[target]?.costs[cur === 0 ? 0 : 1] ?? 0;
 }
 
-/** 执行一次升级并返回新状态与花费（纯函数，不直接扣款） */
+/** 获取指定维度下一级所需收藏品材料列表 */
+export function getNextUpgradeMaterials(
+  ballisticsKey: string | undefined,
+  upgrade: WeaponUpgradeState,
+  target: UpgradeDimension | 'special'
+): UpgradeMaterialReq[] {
+  const config = getUpgradeConfig(ballisticsKey);
+  if (!config) return [];
+  if (target === 'special') {
+    return upgrade.special ? [] : config.special.materials ?? [];
+  }
+  const cur = upgrade[target];
+  if (cur >= MAX_UPGRADE_LEVEL) return [];
+  return config.dimensions[target]?.materials?.[cur === 0 ? 0 : 1] ?? [];
+}
+
+/** 执行一次升级并返回新状态、花费与所需材料（纯函数，不直接扣款） */
 export function performWeaponUpgrade(
   ballisticsKey: string | undefined,
   upgrade: WeaponUpgradeState,
   target: UpgradeDimension | 'special'
-): { ok: boolean; upgrade: WeaponUpgradeState; cost: number; message: string } {
+): { ok: boolean; upgrade: WeaponUpgradeState; cost: number; materials: UpgradeMaterialReq[]; message: string } {
   const config = getUpgradeConfig(ballisticsKey);
   if (!config) {
-    return { ok: false, upgrade, cost: 0, message: '该武器不支持改装升级' };
+    return { ok: false, upgrade, cost: 0, materials: [], message: '该武器不支持改装升级' };
   }
   const next = { ...upgrade };
   if (target === 'special') {
     if (upgrade.special) {
-      return { ok: false, upgrade, cost: 0, message: '特殊改装已解锁' };
+      return { ok: false, upgrade, cost: 0, materials: [], message: '特殊改装已解锁' };
     }
     next.special = true;
     return {
       ok: true,
       upgrade: next,
       cost: config.special.cost,
+      materials: config.special.materials ?? [],
       message: `已解锁专属改装：${config.special.label}`,
     };
   }
 
   const current = upgrade[target];
   if (current >= MAX_UPGRADE_LEVEL) {
-    return { ok: false, upgrade, cost: 0, message: '该维度已达满级' };
+    return { ok: false, upgrade, cost: 0, materials: [], message: '该维度已达满级' };
   }
   const nextLevel = (current + 1) as 1 | 2;
   const cost = config.dimensions[target]?.costs[nextLevel - 1] ?? 0;
+  const materials = config.dimensions[target]?.materials?.[nextLevel - 1] ?? [];
   next[target] = nextLevel;
   return {
     ok: true,
     upgrade: next,
     cost,
+    materials,
     message: `升级成功 (Lv.${nextLevel})`,
   };
 }

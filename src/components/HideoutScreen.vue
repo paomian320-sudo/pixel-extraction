@@ -3,16 +3,12 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import ModeSelectModal from '@/components/ModeSelectModal.vue';
 import QuestShowcaseModal from '@/components/QuestShowcaseModal.vue';
 import TraderModal from '@/components/TraderModal.vue';
+import ConfigSettingsModal from '@/components/ConfigSettingsModal.vue';
+import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
 import WeaponUpgradeModal from '@/components/WeaponUpgradeModal.vue';
 import {
   getEffSize,
   type GridContainerKind,
-  POCKET_COLS,
-  POCKET_ROWS,
-  SAFE_COLS,
-  SAFE_ROWS,
-  STASH_COLS,
-  STASH_ROWS,
   useGameStore,
 } from '@/core/gameStore';
 import { getItemDef } from '@/data/items';
@@ -28,6 +24,8 @@ const store = useGameStore();
 const shopOpen = ref(false);
 const questOpen = ref(false);
 const modeSelectOpen = ref(false);
+const configOpen = ref(false);
+const safeBoxModalOpen = ref(false);
 const upgradeTarget = ref<{ location: GridContainerKind | 'equipped'; uid: string } | null>(null);
 
 function onSelectMode(_modeId: 'wasteland_hunt'): void {
@@ -304,6 +302,9 @@ function previewRectStyle(
         <h1>废土余生 // 特勤整备仓库</h1>
       </div>
       <div class="topbar-right">
+        <button class="quest-open-btn" @click="configOpen = true">
+          ⚙️ 配置设置
+        </button>
         <button class="quest-open-btn" @click="emit('open-editor')">
           地图编辑器
         </button>
@@ -526,16 +527,16 @@ function previewRectStyle(
               <div
                 class="bag-grid"
                 :style="{
-                  width: `${POCKET_COLS * CARRY_CELL_PX}px`,
-                  height: `${POCKET_ROWS * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${POCKET_COLS}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${POCKET_ROWS}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.pocketCols * CARRY_CELL_PX}px`,
+                  height: `${store.pocketRows * CARRY_CELL_PX}px`,
+                  gridTemplateColumns: `repeat(${store.pocketCols}, ${CARRY_CELL_PX}px)`,
+                  gridTemplateRows: `repeat(${store.pocketRows}, ${CARRY_CELL_PX}px)`,
                 }"
-                @dragover="onDragOverGrid($event, 'pocket', POCKET_COLS, POCKET_ROWS, CARRY_CELL_PX)"
+                @dragover="onDragOverGrid($event, 'pocket', store.pocketCols, store.pocketRows, CARRY_CELL_PX)"
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropGrid('pocket')"
               >
-                <div v-for="idx in POCKET_COLS * POCKET_ROWS" :key="idx" class="bag-cell"></div>
+                <div v-for="idx in store.pocketCols * store.pocketRows" :key="idx" class="bag-cell"></div>
                 <div
                   v-if="activeDrag && hoverGrid?.container === 'pocket'"
                   class="drop-preview"
@@ -565,22 +566,25 @@ function previewRectStyle(
 
           <div class="bag-section safe-box-panel">
             <div class="bag-head">
-              <span class="safe-lbl">安全箱 (2×2)</span>
+              <span class="safe-lbl">安全箱 ({{ store.safeCols }}×{{ store.safeRows }})</span>
+              <button class="sb-mini-btn" @click="safeBoxModalOpen = true">
+                {{ store.safeBoxLevel < 4 ? `扩容` : 'MAX' }}
+              </button>
             </div>
             <div class="bag-grid-wrap">
               <div
                 class="bag-grid safe-border"
                 :style="{
-                  width: `${SAFE_COLS * CARRY_CELL_PX}px`,
-                  height: `${SAFE_ROWS * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${SAFE_COLS}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${SAFE_ROWS}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.safeCols * CARRY_CELL_PX}px`,
+                  height: `${store.safeRows * CARRY_CELL_PX}px`,
+                  gridTemplateColumns: `repeat(${store.safeCols}, ${CARRY_CELL_PX}px)`,
+                  gridTemplateRows: `repeat(${store.safeRows}, ${CARRY_CELL_PX}px)`,
                 }"
-                @dragover="onDragOverGrid($event, 'safe', SAFE_COLS, SAFE_ROWS, CARRY_CELL_PX)"
+                @dragover="onDragOverGrid($event, 'safe', store.safeCols, store.safeRows, CARRY_CELL_PX)"
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropGrid('safe')"
               >
-                <div v-for="idx in SAFE_COLS * SAFE_ROWS" :key="idx" class="bag-cell"></div>
+                <div v-for="idx in store.safeCols * store.safeRows" :key="idx" class="bag-cell"></div>
                 <div
                   v-if="activeDrag && hoverGrid?.container === 'safe'"
                   class="drop-preview"
@@ -664,22 +668,27 @@ function previewRectStyle(
       <!-- Right: 15x50 Grid Stash -->
       <section class="panel stash-panel">
         <div class="panel-header">
-          <h2>特勤格子仓库 ({{ STASH_COLS }}×{{ STASH_ROWS }})</h2>
-          <span class="sub">悬停或拖拽时按 [R] 键旋转占格 · 拖至人物/槽位穿戴</span>
+          <h2>特勤格子仓库 ({{ store.stashCols }}×{{ store.stashRows }})</h2>
+          <div class="stash-head-right">
+            <span class="sub">悬停或拖拽按 [R] 旋转 · 拖至人物穿戴</span>
+            <button class="sort-btn" title="自动合并堆叠并按类别、品质与占格整理仓库" @click="store.sortStash()">
+              ⇅ 一键整理
+            </button>
+          </div>
         </div>
 
         <div class="stash-grid-scroll">
           <div
             class="stash-grid"
             :style="{
-              width: `${STASH_COLS * STASH_CELL_PX}px`,
-              height: `${STASH_ROWS * STASH_CELL_PX}px`,
+              width: `${store.stashCols * STASH_CELL_PX}px`,
+              height: `${store.stashRows * STASH_CELL_PX}px`,
             }"
-            @dragover="onDragOverGrid($event, 'stash', STASH_COLS, STASH_ROWS, STASH_CELL_PX)"
+            @dragover="onDragOverGrid($event, 'stash', store.stashCols, store.stashRows, STASH_CELL_PX)"
             @dragleave="hoverGrid = null"
             @drop.prevent="onDropGrid('stash')"
           >
-            <div v-for="idx in STASH_COLS * STASH_ROWS" :key="idx" class="grid-cell"></div>
+            <div v-for="idx in store.stashCols * store.stashRows" :key="idx" class="grid-cell"></div>
 
             <div
               v-if="activeDrag && hoverGrid?.container === 'stash'"
@@ -758,6 +767,8 @@ function previewRectStyle(
       :uid="upgradeTarget.uid"
       @close="upgradeTarget = null"
     />
+    <ConfigSettingsModal v-if="configOpen" @close="configOpen = false" />
+    <SafeBoxUpgradeModal v-if="safeBoxModalOpen" @close="safeBoxModalOpen = false" />
   </div>
 </template>
 
@@ -1089,5 +1100,53 @@ function previewRectStyle(
   font-weight: 800;
   text-shadow: 0 1px 2px #000;
   pointer-events: none;
+}
+.safe-box-panel {
+  flex-shrink: 0;
+  min-width: 112px;
+}
+.safe-box-panel .bag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+}
+.safe-lbl {
+  white-space: nowrap;
+}
+.sb-mini-btn {
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border-radius: 3px;
+  border: 1px solid rgba(243, 198, 79, 0.55);
+  background: rgba(243, 198, 79, 0.14);
+  color: #f3c64f;
+  cursor: pointer;
+}
+.sb-mini-btn:hover {
+  background: rgba(243, 198, 79, 0.28);
+}
+.stash-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sort-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 4px;
+  border: 1px solid rgba(94, 242, 157, 0.5);
+  background: rgba(46, 204, 113, 0.14);
+  color: #6df5b2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sort-btn:hover {
+  background: rgba(46, 204, 113, 0.28);
 }
 </style>

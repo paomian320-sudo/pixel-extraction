@@ -2,19 +2,53 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   createEmptyMapDocument,
+  DEFAULT_FACTIONS,
+  getDefaultFactionForSpawn,
+  loadGlobalFactions,
   MAP_CONTAINER_PALETTE,
   MAP_DOOR_PALETTE,
+  MAP_PROP_CATEGORIES,
   MAP_PROP_PALETTE,
   MAP_SPAWN_PALETTE,
   MAP_TILE_PALETTE,
   MAP_WALL_MATERIAL_PALETTE,
+  resolveFactionDef,
+  saveGlobalFactions,
   type DoorWidth,
   type EditorToolLayer,
+  type EnemyFaction,
+  type FactionDef,
   type MapDocMode,
   type MapDocument,
+  type PalettePropDef,
+  type PlacedCollider,
+  type PlacedSpawn,
+  type PlaytestOptions,
+  type PropCategory,
   type SpawnKind,
   type WallMaterial,
 } from '@/data/mapCatalog';
+import {
+  ENEMY_AFFIX_DEFS,
+  isAffixCompatibleWithAttackType,
+  type EnemyAffixId,
+} from '@/data/enemyAffixes';
+import {
+  ACID_SAC_BEAST_CONFIG,
+  BURROW_BLACK_BUG_CONFIG,
+  BURROW_NEST_CONFIG,
+  BURROW_RED_BUG_CONFIG,
+  CARRION_CRAWLER_CONFIG,
+  ENEMY_TIER_MULTIPLIERS,
+  HEAVY_GUNNER_CONFIG,
+  MILITIA_ENEMY_CONFIG,
+  RANGED_ENEMY_CONFIG,
+  SMUGGLER_ENEMY_CONFIG,
+  WASTELAND_HOUND_CONFIG,
+} from '@/config/enemyConfig';
+import { RAID_COMBAT_CONFIG } from '@/config/gameConfig';
+import type { GearTier } from '@/data/armor';
+import { ITEM_CATALOG } from '@/data/items';
 import type { ContainerKind } from '@/data/types';
 import {
   bresenhamLine,
@@ -29,6 +63,12 @@ import {
 } from '@/game/map/autoTile';
 import { NavGrid } from '@/game/map/mapGenerator';
 import {
+  DEFAULT_PREFAB_META,
+  getMergedPrefabDatabase,
+  resetBuiltinPrefab,
+  type PrefabDatabaseEntry,
+} from '@/data/prefabDatabase';
+import {
   deleteSavedMap,
   exportToTiledJson,
   importMapJson,
@@ -41,7 +81,7 @@ type WallSubMode = 'line' | 'box' | 'room';
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'playtest', doc: MapDocument): void;
+  (e: 'playtest', doc: MapDocument, opts?: PlaytestOptions): void;
 }>();
 
 const MAX_HISTORY = 40;
@@ -55,12 +95,79 @@ function ensureWallGrid(d: MapDocument): number[] {
 }
 
 const initialDoc = createEmptyMapDocument('prefab', '新据点蓝图');
+initialDoc.prefabMeta = { ...DEFAULT_PREFAB_META };
 ensureWallGrid(initialDoc);
 
 const doc = ref<MapDocument>(initialDoc);
 const savedList = ref<MapDocument[]>(loadSavedMaps());
+const prefabDb = ref<PrefabDatabaseEntry[]>(getMergedPrefabDatabase());
+const dbTab = ref<'prefabs' | 'maps'>('prefabs');
 const showLoadModal = ref(false);
+const showPlaytestModal = ref(false);
+const ptGodMode = ref(false);
+const ptHead = ref<string>('');
+const ptBody = ref<string>('armor_kevlar');
+const ptBackpack = ref<string>('bag_tactical');
+const ptWeapon = ref<string>('weapon_ar');
+const ptAmmoLevel = ref<number>(3);
+const ptReserveAmmo = ref<number>(180);
+
+const ptAllItems = Object.values(ITEM_CATALOG);
+const ptHelmets = ptAllItems.filter((i) => i.equipSlot === 'head');
+const ptArmors = ptAllItems.filter((i) => i.equipSlot === 'body');
+const ptBackpacks = ptAllItems.filter((i) => i.equipSlot === 'backpack');
+const ptWeapons = ptAllItems.filter((i) => i.category === 'weapon');
+const showFactionModal = ref(false);
+const factions = ref<FactionDef[]>(loadGlobalFactions());
 const fileInput = ref<HTMLInputElement | null>(null);
+
+function persistFactions(): void {
+  saveGlobalFactions(factions.value);
+  doc.value.factions = JSON.parse(JSON.stringify(factions.value));
+  draw();
+}
+
+function addFaction(): void {
+  const idx = factions.value.length + 1;
+  const palette = ['#ec4899', '#14b8a6', '#a855f7', '#eab308', '#38bdf8', '#f97316', '#ef4444', '#22c55e'];
+  const color = palette[(idx - 1) % palette.length];
+  factions.value.push({
+    id: `faction_${Date.now().toString(36)}`,
+    name: `新阵营 ${idx}`,
+    shortLabel: `阵${idx}`.slice(0, 2),
+    colorHex: color,
+    hostileToPlayer: true,
+  });
+  persistFactions();
+}
+
+function removeFaction(id: string): void {
+  if (factions.value.length <= 1) {
+    notify('至少保留 1 个阵营分组');
+    return;
+  }
+  const idx = factions.value.findIndex((f) => f.id === id);
+  if (idx < 0) return;
+  factions.value.splice(idx, 1);
+  const fallbackId = factions.value[0].id;
+  for (const sp of doc.value.spawns) {
+    if (sp.faction === id) sp.faction = fallbackId;
+  }
+  persistFactions();
+  notify(`已删除阵营，原单位已归入「${factions.value[0].name}」`);
+}
+
+function resetDefaultFactions(): void {
+  factions.value = DEFAULT_FACTIONS.map((f) => ({ ...f }));
+  persistFactions();
+  notify('已恢复默认 4 个阵营分组');
+}
+
+function factionMemberCount(id: string): number {
+  return doc.value.spawns.filter(
+    (s) => s.kind !== 'player_spawn' && (s.faction ?? getDefaultFactionForSpawn(s.kind)) === id
+  ).length;
+}
 const toastMsg = ref('');
 let toastTimer: number | null = null;
 
@@ -109,9 +216,121 @@ const selectedTile = ref('tile_warehouse_floor');
 const selectedWallType = ref<WallMaterial>(1);
 const selectedDoorKind = ref<'wood' | 'iron'>('wood');
 const selectedDoorWidth = ref<DoorWidth>(2);
+const selectedPropCategory = ref<'all' | PropCategory>('all');
 const selectedPropKey = ref(MAP_PROP_PALETTE[0].key);
+const variantChoiceByGroup = ref<Record<string, string>>({});
+
+interface PropSlotEntry {
+  groupId: string;
+  displayLabel: string;
+  variants: PalettePropDef[];
+  activeDef: PalettePropDef;
+  activeIndex: number;
+}
+
+const buildPropSlots = (items: PalettePropDef[]): PropSlotEntry[] => {
+  const slots: PropSlotEntry[] = [];
+  const seen = new Map<string, PropSlotEntry>();
+  for (const p of items) {
+    const gid = p.variantGroup ?? p.key;
+    const existing = seen.get(gid);
+    if (existing) {
+      existing.variants.push(p);
+    } else {
+      const slot: PropSlotEntry = {
+        groupId: gid,
+        displayLabel: p.baseLabel ?? p.label,
+        variants: [p],
+        activeDef: p,
+        activeIndex: 0,
+      };
+      seen.set(gid, slot);
+      slots.push(slot);
+    }
+  }
+  for (const slot of slots) {
+    if (slot.variants.length > 1) {
+      const savedKey = variantChoiceByGroup.value[slot.groupId];
+      const idx = savedKey ? slot.variants.findIndex((v) => v.key === savedKey) : 0;
+      const validIdx = idx >= 0 ? idx : 0;
+      slot.activeIndex = validIdx;
+      slot.activeDef = slot.variants[validIdx];
+    }
+  }
+  return slots;
+};
+
+const groupedFilteredProps = computed<PropSlotEntry[]>(() => {
+  const raw =
+    selectedPropCategory.value === 'all'
+      ? MAP_PROP_PALETTE
+      : MAP_PROP_PALETTE.filter((p) => p.group === selectedPropCategory.value);
+  return buildPropSlots(raw);
+});
+
+const selectedPropSlot = computed<PropSlotEntry | null>(() => {
+  const all = buildPropSlots(MAP_PROP_PALETTE);
+  return all.find((slot) => slot.variants.some((v) => v.key === selectedPropKey.value)) ?? null;
+});
+
+const selectedPropHasVariants = computed(
+  () => activeTool.value === 'props' && (selectedPropSlot.value?.variants.length ?? 0) > 1
+);
+
+const isPropSlotSelected = (slot: PropSlotEntry): boolean =>
+  slot.variants.some((v) => v.key === selectedPropKey.value);
+
+const propCountByCat = (cat: 'all' | PropCategory) => {
+  const raw =
+    cat === 'all'
+      ? MAP_PROP_PALETTE
+      : MAP_PROP_PALETTE.filter((p) => p.group === cat);
+  return buildPropSlots(raw).length;
+};
+
+function selectPropSlot(slot: PropSlotEntry): void {
+  if (isPropSlotSelected(slot) && slot.variants.length > 1) {
+    cyclePropVariant(1, slot);
+    return;
+  }
+  selectedPropKey.value = slot.activeDef.key;
+  draw();
+}
+
+function setPropVariant(def: PalettePropDef): void {
+  if (def.variantGroup) {
+    variantChoiceByGroup.value = {
+      ...variantChoiceByGroup.value,
+      [def.variantGroup]: def.key,
+    };
+  }
+  selectedPropKey.value = def.key;
+  draw();
+}
+
+function cyclePropVariant(step: 1 | -1, targetSlot?: PropSlotEntry): void {
+  const slot = targetSlot ?? selectedPropSlot.value;
+  if (!slot || slot.variants.length <= 1) return;
+  const curIdx = Math.max(0, slot.variants.findIndex((v) => v.key === selectedPropKey.value));
+  const nextIdx = (curIdx + step + slot.variants.length) % slot.variants.length;
+  const nextDef = slot.variants[nextIdx];
+  variantChoiceByGroup.value = {
+    ...variantChoiceByGroup.value,
+    [slot.groupId]: nextDef.key,
+  };
+  selectedPropKey.value = nextDef.key;
+  notify(`${slot.displayLabel} · ${nextDef.variantLabel ?? nextDef.label} (${nextIdx + 1}/${slot.variants.length})`);
+  draw();
+}
 const selectedContainer = ref<ContainerKind>('military_crate');
 const selectedSpawn = ref<SpawnKind>('scavenger');
+const spawnSubMode = ref<'place' | 'patrol'>('place');
+type ColliderSubMode = 'draw' | 'toggle_prop';
+const colliderSubMode = ref<ColliderSubMode>('draw');
+const colliderBlockBullets = ref(true);
+const showColliders = ref(true);
+let colliderDragStart: { x: number; y: number } | null = null;
+let colliderDragEnd: { x: number; y: number } | null = null;
 
 // Overlays
 const showGrid = ref(true);
@@ -179,12 +398,217 @@ const propDefMap = new Map(MAP_PROP_PALETTE.map((p) => [p.key, p]));
 const containerSrcMap = new Map(MAP_CONTAINER_PALETTE.map((c) => [c.kind, c.src]));
 const spawnColorMap = new Map(MAP_SPAWN_PALETTE.map((s) => [s.kind, s.color]));
 const spawnLabelMap = new Map(MAP_SPAWN_PALETTE.map((s) => [s.kind, s.label]));
+const spawnDefMap = new Map(MAP_SPAWN_PALETTE.map((s) => [s.kind, s]));
+const allEnemyAffixList = Object.values(ENEMY_AFFIX_DEFS);
+
+const selectedSpawnId = ref<string | null>(null);
+const selectedPlacedSpawn = computed<PlacedSpawn | null>(
+  () => doc.value.spawns.find((s) => s.id === selectedSpawnId.value) ?? null
+);
+
+function getDefaultSpawnStats(sp: PlacedSpawn) {
+  const lv = (sp.level ?? (sp.kind === 'boss' ? 5 : sp.kind === 'heavy_gunner' ? 4 : sp.kind === 'mercenary' ? 3 : sp.kind === 'smuggler' ? 2 : 1)) as GearTier;
+  const mult = ENEMY_TIER_MULTIPLIERS[lv] ?? ENEMY_TIER_MULTIPLIERS[1];
+  const baseHp =
+    sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.hp
+      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.hp
+        : sp.kind === 'dazhuang' ? RAID_COMBAT_CONFIG.dazhuang.hp
+          : sp.kind === 'burrow_nest' ? BURROW_NEST_CONFIG.hp
+            : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.hp
+              : sp.kind === 'burrow_red_bug' ? BURROW_RED_BUG_CONFIG.hp
+                : sp.kind === 'wasteland_hound' ? WASTELAND_HOUND_CONFIG.hp
+                  : sp.kind === 'acid_sac_beast' ? ACID_SAC_BEAST_CONFIG.hp
+                    : sp.kind === 'carrion_crawler' ? CARRION_CRAWLER_CONFIG.hp
+                      : sp.kind === 'mercenary' ? RANGED_ENEMY_CONFIG.mercenary.hp
+                        : sp.kind === 'smuggler' ? SMUGGLER_ENEMY_CONFIG.hp
+                          : sp.kind === 'militia_pipe' ? MILITIA_ENEMY_CONFIG.pipe.hp
+                            : sp.kind === 'militia_bat' ? MILITIA_ENEMY_CONFIG.bat.hp
+                              : RANGED_ENEMY_CONFIG.scavenger.hp;
+  const baseArmor =
+    sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.armorDurability
+      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.armorDurability
+        : sp.kind === 'burrow_nest' ? BURROW_NEST_CONFIG.armorDurability
+          : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.armorDurability
+            : sp.kind === 'burrow_red_bug' ? BURROW_RED_BUG_CONFIG.armorDurability
+              : sp.kind === 'wasteland_hound' ? WASTELAND_HOUND_CONFIG.armorDurability
+                : sp.kind === 'acid_sac_beast' ? ACID_SAC_BEAST_CONFIG.armorDurability
+                  : sp.kind === 'carrion_crawler' ? CARRION_CRAWLER_CONFIG.armorDurability
+                    : sp.kind === 'mercenary' ? RANGED_ENEMY_CONFIG.mercenary.armorDurability
+                      : sp.kind === 'smuggler' ? SMUGGLER_ENEMY_CONFIG.armorDurability
+                        : sp.kind === 'militia_pipe' ? MILITIA_ENEMY_CONFIG.pipe.armorDurability
+                          : sp.kind === 'militia_bat' ? MILITIA_ENEMY_CONFIG.bat.armorDurability
+                            : RANGED_ENEMY_CONFIG.scavenger.armorDurability;
+  const baseDmg =
+    sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.bulletDamage
+      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.bulletDamage
+        : sp.kind === 'dazhuang' ? RAID_COMBAT_CONFIG.dazhuang.chargeDamage
+          : sp.kind === 'burrow_nest' ? 0
+            : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.damage
+              : sp.kind === 'burrow_red_bug' ? BURROW_RED_BUG_CONFIG.explosionDamage
+                : sp.kind === 'wasteland_hound' ? WASTELAND_HOUND_CONFIG.damage
+                  : sp.kind === 'acid_sac_beast' ? ACID_SAC_BEAST_CONFIG.projectileDamage
+                    : sp.kind === 'carrion_crawler' ? CARRION_CRAWLER_CONFIG.damage
+                      : sp.kind === 'mercenary' ? RANGED_ENEMY_CONFIG.mercenary.bulletDamage
+                        : sp.kind === 'smuggler' ? SMUGGLER_ENEMY_CONFIG.bulletDamage
+                          : sp.kind === 'militia_pipe' ? MILITIA_ENEMY_CONFIG.pipe.damage
+                            : sp.kind === 'militia_bat' ? MILITIA_ENEMY_CONFIG.bat.damage
+                              : RANGED_ENEMY_CONFIG.scavenger.bulletDamage;
+  const baseSpeed =
+    sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.chaseSpeed
+      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.chaseSpeed
+        : sp.kind === 'dazhuang' ? RAID_COMBAT_CONFIG.dazhuang.walkSpeed
+          : sp.kind === 'burrow_nest' ? 0
+            : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.chaseSpeed
+              : sp.kind === 'burrow_red_bug' ? BURROW_RED_BUG_CONFIG.chaseSpeed
+                : sp.kind === 'wasteland_hound' ? WASTELAND_HOUND_CONFIG.chaseSpeed
+                  : sp.kind === 'acid_sac_beast' ? ACID_SAC_BEAST_CONFIG.chaseSpeed
+                    : sp.kind === 'carrion_crawler' ? CARRION_CRAWLER_CONFIG.chaseSpeed
+                      : sp.kind === 'mercenary' ? RANGED_ENEMY_CONFIG.mercenary.chaseSpeed
+                        : sp.kind === 'smuggler' ? SMUGGLER_ENEMY_CONFIG.fleeSpeed
+                          : sp.kind === 'militia_pipe' ? MILITIA_ENEMY_CONFIG.pipe.chaseSpeed
+                            : sp.kind === 'militia_bat' ? MILITIA_ENEMY_CONFIG.bat.chaseSpeed
+                              : RANGED_ENEMY_CONFIG.scavenger.chaseSpeed;
+  return {
+    hp: Math.round(baseHp * mult.hpMult),
+    armor: Math.round(baseArmor * mult.armorDurabilityMult),
+    damage: Math.round(baseDmg * mult.damageMult),
+    speed: Math.round(baseSpeed * mult.speedMult),
+  };
+}
+
+const MELEE_SPAWN_KINDS = new Set<SpawnKind>([
+  'militia_pipe',
+  'militia_bat',
+  'dazhuang',
+  'wasteland_hound',
+  'carrion_crawler',
+]);
+
+function getSpawnAttackType(kind: SpawnKind): 'melee' | 'ranged' {
+  return MELEE_SPAWN_KINDS.has(kind) ? 'melee' : 'ranged';
+}
+
+function isSpawnAffixCompatible(sp: PlacedSpawn, id: EnemyAffixId): boolean {
+  return isAffixCompatibleWithAttackType(id, getSpawnAttackType(sp.kind));
+}
+
+function toggleSpawnAffix(sp: PlacedSpawn, id: EnemyAffixId): void {
+  if (!sp.affixes) sp.affixes = [];
+  const idx = sp.affixes.indexOf(id);
+  if (idx >= 0) {
+    sp.affixes.splice(idx, 1);
+    draw();
+    return;
+  }
+  if (!isSpawnAffixCompatible(sp, id)) return;
+  sp.affixes.push(id);
+  draw();
+}
+
+function getDefaultSpawnScale(sp: PlacedSpawn): number {
+  return sp.kind === 'heavy_gunner'
+    ? HEAVY_GUNNER_CONFIG.defaultScale
+    : sp.kind === 'dazhuang'
+      ? RAID_COMBAT_CONFIG.dazhuang.defaultScale
+      : sp.kind === 'wasteland_hound'
+        ? WASTELAND_HOUND_CONFIG.defaultScale
+        : sp.kind === 'acid_sac_beast'
+          ? ACID_SAC_BEAST_CONFIG.defaultScale
+          : sp.kind === 'carrion_crawler'
+            ? CARRION_CRAWLER_CONFIG.defaultScale
+            : sp.kind === 'burrow_nest'
+              ? BURROW_NEST_CONFIG.defaultScale
+              : sp.kind === 'burrow_black_bug'
+                ? BURROW_BLACK_BUG_CONFIG.defaultScale
+                : sp.kind === 'burrow_red_bug'
+                  ? BURROW_RED_BUG_CONFIG.defaultScale
+                  : sp.kind === 'boss'
+                    ? RANGED_ENEMY_CONFIG.boss.defaultScale
+                    : sp.kind === 'mercenary'
+                      ? RANGED_ENEMY_CONFIG.mercenary.defaultScale
+                      : sp.kind === 'smuggler'
+                        ? SMUGGLER_ENEMY_CONFIG.defaultScale
+                        : sp.kind === 'militia_pipe'
+                          ? MILITIA_ENEMY_CONFIG.pipe.defaultScale
+                          : sp.kind === 'militia_bat'
+                            ? MILITIA_ENEMY_CONFIG.bat.defaultScale
+                            : RANGED_ENEMY_CONFIG.scavenger.defaultScale;
+}
+
+function resetSpawnOverrides(sp: PlacedSpawn): void {
+  sp.level = undefined;
+  sp.hpOverride = undefined;
+  sp.armorDurabilityOverride = undefined;
+  sp.damageOverride = undefined;
+  sp.penLevelOverride = undefined;
+  sp.chaseSpeedOverride = undefined;
+  sp.scaleOverride = undefined;
+  sp.faction = undefined;
+  sp.affixes = [];
+  draw();
+}
+
+function clearPatrolPoints(sp: PlacedSpawn): void {
+  pushHistory();
+  sp.patrolPoints = [];
+  draw();
+  notify('已清空巡逻路径');
+}
+
+function startEditPatrol(): void {
+  activeTool.value = 'spawns';
+  spawnSubMode.value = 'patrol';
+  notify('点击画布添加巡逻路径点，右键路径点可删除');
+}
+
+function lineHitsBlockedWall(nav: NavGrid, x1: number, y1: number, x2: number, y2: number): boolean {
+  const dist = Math.hypot(x2 - x1, y2 - y1);
+  const steps = Math.max(1, Math.ceil(dist / 16));
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const x = x1 + (x2 - x1) * t;
+    const y = y1 + (y2 - y1) * t;
+    const gx = Math.floor(x / nav.cellSize);
+    const gy = Math.floor(y / nav.cellSize);
+    if (nav.getCell(gx, gy) === 1) return true;
+  }
+  return false;
+}
+
+function deleteSelectedSpawn(): void {
+  if (!selectedSpawnId.value) return;
+  pushHistory();
+  doc.value.spawns = doc.value.spawns.filter((s) => s.id !== selectedSpawnId.value);
+  selectedSpawnId.value = null;
+  draw();
+}
+
+function duplicateSelectedSpawn(): void {
+  const sp = selectedPlacedSpawn.value;
+  if (!sp || sp.kind === 'player_spawn') return;
+  pushHistory();
+  const copy: PlacedSpawn = {
+    ...sp,
+    id: uid('sp'),
+    x: sp.x + 48,
+    y: sp.y + 12,
+    ...(sp.affixes ? { affixes: [...sp.affixes] } : {}),
+  };
+  doc.value.spawns.push(copy);
+  selectedSpawnId.value = copy.id;
+  draw();
+}
 
 const worldW = computed(() => doc.value.cols * doc.value.tileSize);
 const worldH = computed(() => doc.value.rows * doc.value.tileSize);
 const wallCount = computed(() => ensureWallGrid(doc.value).reduce((s, v) => s + (v > 0 ? 1 : 0), 0));
 
 const dragSizeBadge = computed(() => {
+  if (activeTool.value === 'colliders' && colliderSubMode.value === 'draw' && isDrawing.value && colliderDragStart && colliderDragEnd) {
+    const rw = Math.round(Math.abs(colliderDragEnd.x - colliderDragStart.x));
+    const rh = Math.round(Math.abs(colliderDragEnd.y - colliderDragStart.y));
+    return `${rw} × ${rh} px`;
+  }
   if (!isDrawing.value || !dragStartCell || !dragCurrentCell) return '';
   const w = Math.abs(dragCurrentCell.gx - dragStartCell.gx) + 1;
   const h = Math.abs(dragCurrentCell.gy - dragStartCell.gy) + 1;
@@ -261,8 +685,13 @@ function buildNavGrid(): NavGrid {
     }
   }
   for (const p of doc.value.props) {
-    if (!p.isGround && !p.isLowCover && p.hitboxW > 0 && p.hitboxH > 0) {
+    if (!p.isGround && !p.isLowCover && !p.ignoreCollision && p.hitboxW > 0 && p.hitboxH > 0) {
       nav.markBlockedRect(p.x - p.hitboxW / 2, p.y - p.hitboxH / 2, p.x + p.hitboxW / 2, p.y + p.hitboxH / 2);
+    }
+  }
+  for (const col of doc.value.colliders ?? []) {
+    if (col.blockBullets) {
+      nav.markBlockedRect(col.x, col.y, col.x + col.w, col.y + col.h);
     }
   }
   for (const d of doc.value.doors) {
@@ -333,6 +762,15 @@ function paintBrushStroke(from: GridPoint, to: GridPoint): void {
 }
 
 function eraseAt(wx: number, wy: number): void {
+  const sel = selectedPlacedSpawn.value;
+  if (sel?.patrolPoints && sel.patrolPoints.length > 0) {
+    const wpIdx = sel.patrolPoints.findIndex((pt) => Math.hypot(pt.x - wx, pt.y - wy) < 22);
+    if (wpIdx >= 0) {
+      sel.patrolPoints.splice(wpIdx, 1);
+      draw();
+      return;
+    }
+  }
   const hitR = 30;
   const rmClosest = <T extends { x: number; y: number }>(arr: T[]): boolean => {
     const idx = arr.findIndex((o) => Math.hypot(o.x - wx, o.y - wy) < hitR);
@@ -352,6 +790,19 @@ function eraseAt(wx: number, wy: number): void {
     bfsReport.value.ran = false;
     draw();
     return;
+  }
+
+  // Delete air-wall collider under cursor
+  if (doc.value.colliders && doc.value.colliders.length > 0) {
+    const colIdx = doc.value.colliders.findIndex(
+      (col) => wx >= col.x && wx <= col.x + col.w && wy >= col.y && wy <= col.y + col.h
+    );
+    if (colIdx >= 0) {
+      doc.value.colliders.splice(colIdx, 1);
+      bfsReport.value.ran = false;
+      draw();
+      return;
+    }
   }
 
   const c = worldToCell(wx, wy);
@@ -450,12 +901,59 @@ function placeSingleAt(wx: number, wy: number): void {
       y: p.y,
     });
   } else if (activeTool.value === 'spawns') {
+    if (spawnSubMode.value === 'patrol' && selectedPlacedSpawn.value && selectedPlacedSpawn.value.kind !== 'player_spawn') {
+      pushHistory();
+      const p = snapCoord(wx, wy);
+      const sp = selectedPlacedSpawn.value;
+      if (!sp.patrolPoints) sp.patrolPoints = [];
+      if (!sp.patrolMode) sp.patrolMode = 'loop';
+      sp.patrolPoints.push({ x: p.x, y: p.y });
+      bfsReport.value.ran = false;
+      draw();
+      return;
+    }
+    // 优先检测是否点击了已有刷怪点 -> 选中编辑
+    let hitSpawn: PlacedSpawn | null = null;
+    let bestD = 34;
+    for (const s of doc.value.spawns) {
+      const d = Math.hypot(s.x - wx, s.y - wy);
+      if (d < bestD) {
+        bestD = d;
+        hitSpawn = s;
+      }
+    }
+    if (hitSpawn) {
+      selectedSpawnId.value = hitSpawn.id;
+      draw();
+      return;
+    }
     pushHistory();
     const p = snapCoord(wx, wy);
     if (selectedSpawn.value === 'player_spawn') {
       doc.value.spawns = doc.value.spawns.filter((s) => s.kind !== 'player_spawn');
     }
-    doc.value.spawns.push({ id: uid('sp'), kind: selectedSpawn.value, x: p.x, y: p.y });
+    const created: PlacedSpawn = { id: uid('sp'), kind: selectedSpawn.value, x: p.x, y: p.y };
+    doc.value.spawns.push(created);
+    selectedSpawnId.value = created.id;
+  } else if (activeTool.value === 'colliders' && colliderSubMode.value === 'toggle_prop') {
+    let hitProp: typeof doc.value.props[number] | null = null;
+    for (let i = doc.value.props.length - 1; i >= 0; i--) {
+      const pr = doc.value.props[i];
+      if (pr.isGround) continue;
+      const hw = Math.max(24, (pr.hitboxW || 48) / 2);
+      const hh = Math.max(24, (pr.hitboxH || 48) / 2);
+      if (Math.abs(wx - pr.x) <= hw && Math.abs(wy - pr.y) <= hh) {
+        hitProp = pr;
+        break;
+      }
+    }
+    if (hitProp) {
+      pushHistory();
+      hitProp.ignoreCollision = !hitProp.ignoreCollision;
+      notify(hitProp.ignoreCollision ? '已禁用该物件原有碰撞体积' : '已恢复该物件原有碰撞体积');
+    } else {
+      notify('未点中物件（可在「显示碰撞箱」下点击物件）');
+    }
   } else if (activeTool.value === 'extracts') {
     pushHistory();
     const p = snapCoord(wx, wy);
@@ -592,6 +1090,18 @@ function onPointerDown(e: MouseEvent): void {
     return;
   }
 
+  // Drag air-wall collider rectangle (free rect, respects half-grid snap)
+  if (activeTool.value === 'colliders' && colliderSubMode.value === 'draw') {
+    const p = snapGrid.value
+      ? { x: Math.round(wp.x / 16) * 16, y: Math.round(wp.y / 16) * 16 }
+      : { x: Math.round(wp.x), y: Math.round(wp.y) };
+    isDrawing.value = true;
+    colliderDragStart = p;
+    colliderDragEnd = p;
+    draw();
+    return;
+  }
+
   // Drag shapes (rect floor, wall line, wall box, room tool)
   if (
     (activeTool.value === 'ground' && groundSubMode.value === 'rect') ||
@@ -640,7 +1150,11 @@ function onPointerMove(e: MouseEvent): void {
     return;
   }
   if (isDrawing.value) {
-    if (activeTool.value === 'ground' && groundSubMode.value === 'brush' && cell && lastBrushCell) {
+    if (activeTool.value === 'colliders' && colliderSubMode.value === 'draw' && colliderDragStart) {
+      colliderDragEnd = snapGrid.value
+        ? { x: Math.round(wp.x / 16) * 16, y: Math.round(wp.y / 16) * 16 }
+        : { x: Math.round(wp.x), y: Math.round(wp.y) };
+    } else if (activeTool.value === 'ground' && groundSubMode.value === 'brush' && cell && lastBrushCell) {
       paintBrushStroke(lastBrushCell, cell);
       lastBrushCell = cell;
     } else if (activeTool.value === 'erase') {
@@ -653,7 +1167,33 @@ function onPointerMove(e: MouseEvent): void {
 }
 
 function onPointerUp(): void {
-  if (isDrawing.value && dragStartCell && dragCurrentCell) {
+  if (
+    isDrawing.value &&
+    activeTool.value === 'colliders' &&
+    colliderSubMode.value === 'draw' &&
+    colliderDragStart &&
+    colliderDragEnd
+  ) {
+    const x = Math.min(colliderDragStart.x, colliderDragEnd.x);
+    const y = Math.min(colliderDragStart.y, colliderDragEnd.y);
+    const w = Math.abs(colliderDragEnd.x - colliderDragStart.x);
+    const h = Math.abs(colliderDragEnd.y - colliderDragStart.y);
+    if (w >= 8 && h >= 8) {
+      pushHistory();
+      if (!doc.value.colliders) doc.value.colliders = [];
+      const created: PlacedCollider = {
+        id: uid('col'),
+        x,
+        y,
+        w,
+        h,
+        blockBullets: colliderBlockBullets.value,
+      };
+      doc.value.colliders.push(created);
+      bfsReport.value.ran = false;
+      notify(`已创建${created.blockBullets ? '实心' : '仅挡人'}空气墙 (${w}×${h})`);
+    }
+  } else if (isDrawing.value && dragStartCell && dragCurrentCell) {
     commitDragShape();
   }
   isPanning.value = false;
@@ -662,6 +1202,8 @@ function onPointerUp(): void {
   lastBrushCell = null;
   dragStartCell = null;
   dragCurrentCell = null;
+  colliderDragStart = null;
+  colliderDragEnd = null;
   draw();
 }
 
@@ -681,6 +1223,10 @@ function onWindowBlur(): void {
 
 function onWheel(e: WheelEvent): void {
   e.preventDefault();
+  if (selectedPropHasVariants.value && !e.ctrlKey && !e.metaKey) {
+    cyclePropVariant(e.deltaY > 0 ? 1 : -1);
+    return;
+  }
   const factor = e.deltaY < 0 ? 1.12 : 0.89;
   const next = Math.max(0.2, Math.min(2.2, zoom.value * factor));
   const canvas = canvasRef.value;
@@ -705,6 +1251,7 @@ function clearCurrentLayer(): void {
     doc.value.walls = [];
   } else if (activeTool.value === 'doors') doc.value.doors = [];
   else if (activeTool.value === 'props') doc.value.props = [];
+  else if (activeTool.value === 'colliders') doc.value.colliders = [];
   else if (activeTool.value === 'containers') doc.value.containers = [];
   else if (activeTool.value === 'spawns') doc.value.spawns = [];
   else if (activeTool.value === 'extracts') doc.value.extracts = [];
@@ -714,12 +1261,57 @@ function clearCurrentLayer(): void {
 }
 
 function saveToBrowser(): void {
+  if (doc.value.mode === 'prefab' && !doc.value.prefabMeta) {
+    doc.value.prefabMeta = { ...DEFAULT_PREFAB_META };
+  }
   savedList.value = saveMapToStorage(doc.value);
-  notify(`已保存到浏览器：${doc.value.name}`);
+  prefabDb.value = getMergedPrefabDatabase();
+  notify(`已保存到蓝图数据库：${doc.value.name}`);
+}
+
+function openDatabaseModal(): void {
+  savedList.value = loadSavedMaps();
+  prefabDb.value = getMergedPrefabDatabase();
+  dbTab.value = doc.value.mode === 'prefab' ? 'prefabs' : 'maps';
+  showLoadModal.value = true;
+}
+
+function createNewPrefab(): void {
+  const next = createEmptyMapDocument('prefab', `自定义据点_${prefabDb.value.length + 1}`);
+  next.prefabMeta = { ...DEFAULT_PREFAB_META };
+  ensureWallGrid(next);
+  savedList.value = saveMapToStorage(next);
+  prefabDb.value = getMergedPrefabDatabase();
+  loadDoc(next);
+}
+
+function duplicatePrefab(source: MapDocument): void {
+  const clone = JSON.parse(JSON.stringify(source)) as MapDocument;
+  clone.id = `prefab_${Date.now().toString(36)}`;
+  clone.name = `${source.name} (副本)`;
+  clone.mode = 'prefab';
+  clone.prefabMeta = { ...DEFAULT_PREFAB_META, ...source.prefabMeta };
+  ensureWallGrid(clone);
+  savedList.value = saveMapToStorage(clone);
+  prefabDb.value = getMergedPrefabDatabase();
+  loadDoc(clone);
+}
+
+function restoreBuiltin(id: string): void {
+  prefabDb.value = resetBuiltinPrefab(id);
+  savedList.value = loadSavedMaps();
+  if (doc.value.id === id) {
+    const found = prefabDb.value.find((e) => e.doc.id === id);
+    if (found) loadDoc(found.doc);
+  }
+  notify('已恢复内置蓝图默认配置');
 }
 
 function loadDoc(target: MapDocument): void {
   const copy = JSON.parse(JSON.stringify(target)) as MapDocument;
+  if (copy.mode === 'prefab' && !copy.prefabMeta) {
+    copy.prefabMeta = { ...DEFAULT_PREFAB_META };
+  }
   ensureWallGrid(copy);
   doc.value = copy;
   undoStack.value = [];
@@ -735,6 +1327,7 @@ function loadDoc(target: MapDocument): void {
 
 function removeSaved(id: string): void {
   savedList.value = deleteSavedMap(id);
+  prefabDb.value = getMergedPrefabDatabase();
 }
 
 function downloadJson(filename: string, data: unknown): void {
@@ -780,8 +1373,47 @@ function handleFileImport(e: Event): void {
 }
 
 function handlePlaytest(): void {
+  showPlaytestModal.value = true;
+}
+
+function confirmPlaytest(): void {
+  showPlaytestModal.value = false;
   saveMapToStorage(doc.value);
-  emit('playtest', JSON.parse(JSON.stringify(doc.value)));
+  const testDoc: MapDocument = JSON.parse(JSON.stringify(doc.value));
+  const hasPlayerSpawn = testDoc.spawns.some((s) => s.kind === 'player_spawn');
+  if (!hasPlayerSpawn) {
+    const nav = buildNavGrid();
+    const ts = testDoc.tileSize || 64;
+    let spawnX = Math.min(worldW.value - ts, 160);
+    let spawnY = Math.round(worldH.value / 2);
+    outer: for (let r = 1; r < testDoc.rows - 1; r++) {
+      for (let c = 1; c < testDoc.cols - 1; c++) {
+        const px = c * ts + ts / 2;
+        const py = r * ts + ts / 2;
+        const gx = Math.floor(px / nav.cellSize);
+        const gy = Math.floor(py / nav.cellSize);
+        if (nav.getCell(gx, gy) !== 1) {
+          spawnX = px;
+          spawnY = py;
+          break outer;
+        }
+      }
+    }
+    testDoc.spawns.push({ id: uid('sp_test'), kind: 'player_spawn', x: spawnX, y: spawnY });
+  }
+  const opts: PlaytestOptions = {
+    godMode: ptGodMode.value,
+    loadout: {
+      head: ptHead.value || null,
+      body: ptBody.value || null,
+      backpack: ptBackpack.value || null,
+      weapon: ptWeapon.value || null,
+    },
+    ammoLevel: ptAmmoLevel.value,
+    ammoName: `Lv${ptAmmoLevel.value}弹`,
+    reserveAmmo: Math.max(0, ptReserveAmmo.value),
+  };
+  emit('playtest', testDoc, opts);
 }
 
 function draw(): void {
@@ -892,14 +1524,51 @@ function draw(): void {
       ctx.fillRect(p.x - 20, p.y - 16, 40, 32);
     }
     if (showHitboxes.value && !p.isGround && p.hitboxW > 0 && p.hitboxH > 0) {
-      ctx.strokeStyle = p.isLowCover ? '#f59e0b' : '#ef4444';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(p.x - p.hitboxW / 2, p.y - p.hitboxH / 2, p.hitboxW, p.hitboxH);
+      const rx = p.x - p.hitboxW / 2;
+      const ry = p.y - p.hitboxH / 2;
+      if (p.ignoreCollision) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(rx, ry, p.hitboxW, p.hitboxH);
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx + p.hitboxW, ry + p.hitboxH);
+        ctx.moveTo(rx + p.hitboxW, ry);
+        ctx.lineTo(rx, ry + p.hitboxH);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = p.isLowCover ? '#f59e0b' : '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(rx, ry, p.hitboxW, p.hitboxH);
+      }
     }
   }
 
   // 7. Seamless auto-tiled walls!
   drawSeamlessWallGrid(ctx, wg, doc.value.cols, doc.value.rows, ts, 1);
+
+  // 7.5 Invisible air-wall colliders overlay
+  if (showColliders.value && doc.value.colliders && doc.value.colliders.length > 0) {
+    for (const col of doc.value.colliders) {
+      const isSolid = col.blockBullets;
+      ctx.save();
+      ctx.fillStyle = isSolid ? 'rgba(217, 70, 239, 0.24)' : 'rgba(6, 182, 212, 0.22)';
+      ctx.strokeStyle = isSolid ? '#e879f9' : '#22d3ee';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.fillRect(col.x, col.y, col.w, col.h);
+      ctx.strokeRect(col.x, col.y, col.w, col.h);
+      ctx.setLineDash([]);
+      ctx.fillStyle = isSolid ? '#f5d0fe' : '#cffafe';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(isSolid ? '空气墙·实心' : '空气墙·仅挡人', col.x + col.w / 2, col.y + col.h / 2 + 4);
+      ctx.restore();
+    }
+  }
 
   // 8. Doors (Wood & Iron, 1-tile single & 2-tile double visual preview)
   for (const d of doc.value.doors) {
@@ -953,23 +1622,153 @@ function draw(): void {
     ctx.strokeRect(c.x - 20, c.y - 20, 40, 40);
   }
 
-  // 10. Spawns
+  // 9.5 AI patrol paths
+  const spawnsWithPatrol = doc.value.spawns.filter((s) => s.patrolPoints && s.patrolPoints.length > 0);
+  if (spawnsWithPatrol.length > 0) {
+    const patrolNav = buildNavGrid();
+    for (const s of spawnsWithPatrol) {
+      const pts = s.patrolPoints!;
+      const isSel = selectedSpawnId.value === s.id;
+      const alpha = isSel ? 0.95 : 0.45;
+      const mode = s.patrolMode ?? 'loop';
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const drawSeg = (x1: number, y1: number, x2: number, y2: number, dashed = true) => {
+        const blocked = lineHitsBlockedWall(patrolNav, x1, y1, x2, y2);
+        ctx.strokeStyle = blocked ? '#f59e0b' : '#38bdf8';
+        ctx.lineWidth = isSel ? 2.5 : 1.8;
+        ctx.setLineDash(dashed ? [7, 5] : []);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      };
+      drawSeg(s.x, s.y, pts[0].x, pts[0].y, true);
+      for (let i = 0; i < pts.length - 1; i++) {
+        drawSeg(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, true);
+      }
+      if (mode === 'loop' && pts.length > 1) {
+        drawSeg(pts[pts.length - 1].x, pts[pts.length - 1].y, pts[0].x, pts[0].y, true);
+      }
+      ctx.setLineDash([]);
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        ctx.fillStyle = isSel ? '#0ea5e9' : '#1e3a4c';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = isSel ? 2 : 1;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, isSel ? 10 : 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(i + 1), pt.x, pt.y + 3.5);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 10. Spawns（直接绘制怪物像素模型首帧、词条光环与等级标签）
   for (const s of doc.value.spawns) {
+    const def = spawnDefMap.get(s.kind);
     const color = spawnColorMap.get(s.kind) ?? '#fff';
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#0b0e12';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = '#fff';
+    const isSel = selectedSpawnId.value === s.id;
+    const primaryAffix = s.affixes && s.affixes.length > 0 ? ENEMY_AFFIX_DEFS[s.affixes[0]] : null;
+
+    const defaultScale = getDefaultSpawnScale(s);
+    const scaleRatio =
+      s.scaleOverride && s.scaleOverride > 0
+        ? Math.max(0.3, Math.min(3.0, s.scaleOverride)) / defaultScale
+        : 1;
+    const baseDrawW =
+      s.kind === 'burrow_nest'
+        ? 92
+        : s.kind === 'heavy_gunner'
+          ? 84
+          : s.kind === 'dazhuang'
+            ? 78
+            : s.kind === 'boss'
+              ? 60
+              : s.kind === 'burrow_black_bug' || s.kind === 'burrow_red_bug'
+                ? 42
+                : 46;
+    const drawW = Math.round(baseDrawW * scaleRatio);
+    const isBig = s.kind === 'heavy_gunner' || s.kind === 'dazhuang';
+
+    // 脚底光环 / 选中高亮圈
+    if (primaryAffix || isSel) {
+      const ringBase = isSel ? (isBig ? 34 : 24) : (isBig ? 28 : 20);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y + Math.round((isBig ? 18 : 12) * scaleRatio), Math.round(ringBase * scaleRatio), 0, Math.PI * 2);
+      ctx.fillStyle = primaryAffix ? `${primaryAffix.colorHex}44` : 'rgba(94, 242, 157, 0.2)';
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#5ef29d' : primaryAffix!.colorHex;
+      ctx.lineWidth = isSel ? 2.5 : 1.5;
+      ctx.stroke();
+    }
+
+    let labelTopY = s.y - 38;
+    const img = def ? getImage(def.src) : null;
+    if (img) {
+      const fw = def?.isSheet ? Math.floor(img.width / 4) : img.width;
+      const fh = img.height;
+      const drawH = Math.round(drawW * (fh / Math.max(1, fw)));
+      labelTopY = s.y - drawH / 2 - 16;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, fw, fh, s.x - drawW / 2, s.y - drawH / 2, drawW, drawH);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0b0e12';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    const prefix =
+      s.affixes && s.affixes.length > 0
+        ? `[${s.affixes.map((aid) => ENEMY_AFFIX_DEFS[aid].label).join('·')}] `
+        : '';
+    const lvTxt = s.level ? ` Lv.${s.level}` : '';
+    const fKey = s.kind !== 'player_spawn' ? (s.faction ?? getDefaultFactionForSpawn(s.kind)) : null;
+    const fDef = fKey ? resolveFactionDef(fKey, factions.value) : null;
+    const fTag = fDef ? `[${fDef.shortLabel}] ` : '';
+    const lbl = `${fTag}${prefix}${spawnLabelMap.get(s.kind) ?? s.kind}${lvTxt}`;
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText((spawnLabelMap.get(s.kind) ?? s.kind).slice(0, 2), s.x, s.y - 16);
+    const tw = ctx.measureText(lbl).width + 8;
+    ctx.fillStyle = 'rgba(10, 14, 18, 0.82)';
+    ctx.fillRect(s.x - tw / 2, labelTopY, tw, 14);
+    ctx.fillStyle = primaryAffix ? primaryAffix.colorHex : (fDef ? fDef.colorHex : color);
+    ctx.fillText(lbl, s.x, labelTopY + 10);
   }
 
   // 11. Live Drag Ghost Preview (AoE-style!)
+  if (
+    isDrawing.value &&
+    activeTool.value === 'colliders' &&
+    colliderSubMode.value === 'draw' &&
+    colliderDragStart &&
+    colliderDragEnd
+  ) {
+    const x = Math.min(colliderDragStart.x, colliderDragEnd.x);
+    const y = Math.min(colliderDragStart.y, colliderDragEnd.y);
+    const w = Math.abs(colliderDragEnd.x - colliderDragStart.x);
+    const h = Math.abs(colliderDragEnd.y - colliderDragStart.y);
+    const isSolid = colliderBlockBullets.value;
+    ctx.save();
+    ctx.fillStyle = isSolid ? 'rgba(217, 70, 239, 0.34)' : 'rgba(6, 182, 212, 0.3)';
+    ctx.strokeStyle = isSolid ? '#f0abfc' : '#67e8f9';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
   if (isDrawing.value && dragStartCell && dragCurrentCell) {
     if (activeTool.value === 'ground' && groundSubMode.value === 'rect') {
       const cells = getRectCells(dragStartCell.gx, dragStartCell.gy, dragCurrentCell.gx, dragCurrentCell.gy, false);
@@ -1023,6 +1822,34 @@ function draw(): void {
       ctx.strokeStyle = activeTool.value === 'erase' ? '#ef4444' : activeTool.value === 'doors' ? '#10b981' : '#38bdf8';
       ctx.lineWidth = 2;
       ctx.strokeRect(hoverCell.value.gx * ts, hoverCell.value.gy * ts, ts, ts);
+    } else if (activeTool.value === 'props' && hoverWorld.value) {
+      const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
+      const def = propDefMap.get(selectedPropKey.value);
+      const img = def ? getImage(def.src) : null;
+      if (def && img) {
+        ctx.save();
+        ctx.globalAlpha = 0.65;
+        ctx.drawImage(img, p.x - img.naturalWidth / 2, p.y - img.naturalHeight / 2);
+        ctx.restore();
+      }
+      if (def && showHitboxes.value && !def.isGround && def.hitboxW > 0 && def.hitboxH > 0) {
+        ctx.strokeStyle = def.isLowCover ? '#f59e0b' : '#5ef29d';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(p.x - def.hitboxW / 2, p.y - def.hitboxH / 2, def.hitboxW, def.hitboxH);
+        ctx.setLineDash([]);
+      }
+      if (def?.variantLabel && selectedPropSlot.value && selectedPropSlot.value.variants.length > 1) {
+        const tag = `${def.variantLabel} · 滚轮切换`;
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        const tw = ctx.measureText(tag).width + 10;
+        const ty = img ? p.y - img.naturalHeight / 2 - 18 : p.y - 30;
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
+        ctx.fillRect(p.x - tw / 2, ty, tw, 15);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText(tag, p.x, ty + 11);
+      }
     } else if (hoverWorld.value) {
       const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
       ctx.strokeStyle = '#5ef29d';
@@ -1125,15 +1952,16 @@ onUnmounted(() => {
       </div>
 
       <div class="tb-right">
-        <button class="tb-btn" @click="saveToBrowser">保存</button>
-        <button class="tb-btn" @click="savedList = loadSavedMaps(); showLoadModal = true">
-          读取 ({{ savedList.length }})
+        <button class="tb-btn" @click="showFactionModal = true">阵营 ({{ factions.length }})</button>
+        <button class="tb-btn accent-blue" @click="openDatabaseModal">
+          蓝图库 ({{ prefabDb.length }})
         </button>
+        <button class="tb-btn" @click="saveToBrowser">保存</button>
         <button class="tb-btn" @click="triggerImport">导入 JSON/Tiled</button>
         <button class="tb-btn accent-blue" @click="exportTiled">导出 Tiled</button>
         <button class="tb-btn" @click="exportNative">导出蓝图</button>
-        <button v-if="doc.mode === 'map'" class="tb-btn accent-green" @click="handlePlaytest">
-          ▶ 试玩
+        <button class="tb-btn accent-green" title="保存并直接进入当前地图/蓝图测试游玩" @click="handlePlaytest">
+          ▶ 测试游玩
         </button>
         <input ref="fileInput" type="file" accept=".json,.tmj" hidden @change="handleFileImport" />
       </div>
@@ -1147,6 +1975,7 @@ onUnmounted(() => {
           <button :class="{ active: activeTool === 'walls' }" @click="activeTool = 'walls'">墙体</button>
           <button :class="{ active: activeTool === 'doors' }" @click="activeTool = 'doors'">门</button>
           <button :class="{ active: activeTool === 'props' }" @click="activeTool = 'props'">道具</button>
+          <button :class="{ active: activeTool === 'colliders' }" @click="activeTool = 'colliders'">空气墙</button>
           <button :class="{ active: activeTool === 'containers' }" @click="activeTool = 'containers'">物资</button>
           <button :class="{ active: activeTool === 'spawns' }" @click="activeTool = 'spawns'">刷怪</button>
           <button :class="{ active: activeTool === 'extracts' }" @click="activeTool = 'extracts'">撤离</button>
@@ -1193,6 +2022,66 @@ onUnmounted(() => {
           <div v-else-if="wallSubMode === 'line'" class="sub-hint">按住 Shift 可拉 L 形折线墙</div>
         </div>
 
+        <div v-else-if="activeTool === 'props'" class="submode-bar">
+          <div class="prop-cat-pills">
+            <button
+              v-for="cat in MAP_PROP_CATEGORIES"
+              :key="cat.key"
+              class="prop-pill"
+              :class="{ active: selectedPropCategory === cat.key }"
+              @click="selectedPropCategory = cat.key"
+            >
+              <span>{{ cat.label }}</span>
+              <span class="pill-count">{{ propCountByCat(cat.key) }}</span>
+            </button>
+          </div>
+          <div v-if="selectedPropSlot && selectedPropSlot.variants.length > 1" class="variant-strip">
+            <div class="variant-strip-head">
+              <span>{{ selectedPropSlot.displayLabel }}视角</span>
+              <span class="variant-hint">滚轮切换</span>
+            </div>
+            <div class="variant-btns">
+              <button
+                v-for="v in selectedPropSlot.variants"
+                :key="v.key"
+                type="button"
+                class="variant-btn"
+                :class="{ active: selectedPropKey === v.key }"
+                @click="setPropVariant(v)"
+              >
+                {{ v.variantLabel ?? v.label }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="activeTool === 'colliders'" class="submode-bar">
+          <div class="submode-row">
+            <button :class="{ active: colliderSubMode === 'draw' }" @click="colliderSubMode = 'draw'">画空气墙</button>
+            <button :class="{ active: colliderSubMode === 'toggle_prop' }" @click="colliderSubMode = 'toggle_prop'">删物件原碰撞</button>
+          </div>
+          <div v-if="colliderSubMode === 'draw'" class="submode-row">
+            <button :class="{ active: colliderBlockBullets }" @click="colliderBlockBullets = true">实心(挡子弹)</button>
+            <button :class="{ active: !colliderBlockBullets }" @click="colliderBlockBullets = false">仅挡人</button>
+          </div>
+        </div>
+
+        <div v-else-if="activeTool === 'spawns'" class="submode-bar">
+          <div class="submode-row">
+            <button :class="{ active: spawnSubMode === 'place' }" @click="spawnSubMode = 'place'">放置敌人</button>
+            <button
+              :class="{ active: spawnSubMode === 'patrol' }"
+              :disabled="!selectedPlacedSpawn || selectedPlacedSpawn.kind === 'player_spawn'"
+              @click="spawnSubMode = 'patrol'"
+            >
+              编巡逻线
+            </button>
+          </div>
+          <div v-if="spawnSubMode === 'patrol'" class="sub-hint">
+            左键添加路径点 · 右键路径点删除
+          </div>
+        </div>
+
         <div class="palette-scroll">
           <div v-if="activeTool === 'ground' || (activeTool === 'walls' && wallSubMode === 'room')" class="pal-grid">
             <button
@@ -1230,14 +2119,19 @@ onUnmounted(() => {
 
           <div v-else-if="activeTool === 'props'" class="pal-grid">
             <button
-              v-for="p in MAP_PROP_PALETTE"
-              :key="p.key"
-              class="pal-item"
-              :class="{ selected: selectedPropKey === p.key }"
-              @click="selectedPropKey = p.key"
+              v-for="slot in groupedFilteredProps"
+              :key="slot.groupId"
+              class="pal-item has-badge"
+              :class="{ selected: isPropSlotSelected(slot) }"
+              :title="slot.variants.length > 1 ? `${slot.displayLabel}（共${slot.variants.length}面，选中后滚轮切换）` : slot.displayLabel"
+              @click="selectPropSlot(slot)"
             >
-              <img :src="p.src" class="pixel-art pal-img" />
-              <span>{{ p.label }}</span>
+              <span v-if="slot.variants.length > 1" class="variant-badge">
+                {{ slot.activeDef.variantLabel ?? `${slot.variants.length}面` }} · {{ slot.variants.length }}
+              </span>
+              <span v-if="slot.activeDef.badge" class="prop-badge" :class="slot.activeDef.badgeTone">{{ slot.activeDef.badge }}</span>
+              <img :src="slot.activeDef.src" class="pixel-art pal-img" />
+              <span class="pal-name">{{ slot.displayLabel }}</span>
             </button>
           </div>
 
@@ -1262,9 +2156,31 @@ onUnmounted(() => {
               :class="{ selected: selectedSpawn === s.kind }"
               @click="selectedSpawn = s.kind"
             >
-              <span class="swatch round" :style="{ background: s.color }"></span>
+              <span
+                class="spawn-thumb pixel-art"
+                :style="{
+                  backgroundImage: `url(${s.src})`,
+                  backgroundSize: s.isSheet ? '400% 100%' : 'contain',
+                  borderColor: s.color,
+                }"
+              ></span>
               <span>{{ s.label }}</span>
             </button>
+            <div class="pal-hint" style="margin-top: 4px">
+              提示：点击画布上已放置的怪物可在右侧自定义等级、血量、攻击与词条；点击空白处放置新怪物。
+            </div>
+          </div>
+
+          <div v-else-if="activeTool === 'colliders'" class="pal-hint">
+            <template v-if="colliderSubMode === 'draw'">
+              左键在画布上<strong>拖拉矩形</strong>创建空气墙（局内隐形）。<br />
+              · <strong>实心</strong>：挡人 + 挡子弹 + 参与寻路<br />
+              · <strong>仅挡人</strong>：子弹可穿，大壮冲锋撞上会停下眩晕<br />
+              右键点击或使用橡皮可删除空气墙。
+            </template>
+            <template v-else>
+              点击画布上已有的物件，可<strong>禁用/恢复</strong>它原有的占位碰撞体积（禁用后显示灰色叉线虚线框），再切回「画空气墙」自己补画更贴合的范围。
+            </template>
           </div>
 
           <div v-else-if="activeTool === 'extracts'" class="pal-hint">
@@ -1298,13 +2214,272 @@ onUnmounted(() => {
         </div>
         <div class="canvas-hud">
           <span>缩放 {{ Math.round(zoom * 100) }}%</span>
-          <span>Space+拖拽 / 中键 平移 · 滚轮缩放 · Ctrl+Z 撤销 · [ / ] 笔刷大小 · 右键擦除</span>
+          <span v-if="selectedPropHasVariants" class="hud-highlight">滚轮切视角 · Ctrl+滚轮缩放 · Space+拖拽平移 · 右键擦除</span>
+          <span v-else>Space+拖拽 / 中键 平移 · 滚轮缩放 · Ctrl+Z 撤销 · [ / ] 笔刷大小 · 右键擦除</span>
         </div>
         <div v-if="toastMsg" class="toast">{{ toastMsg }}</div>
       </div>
 
       <!-- Right Inspector -->
       <aside class="ed-inspector">
+        <div v-if="selectedPlacedSpawn" class="ins-card spawn-editor-card">
+          <div class="se-head">
+            <h3>
+              {{ spawnLabelMap.get(selectedPlacedSpawn.kind) ?? selectedPlacedSpawn.kind }}
+            </h3>
+            <button class="se-x" @click="selectedSpawnId = null">✕</button>
+          </div>
+
+          <template v-if="selectedPlacedSpawn.kind !== 'player_spawn'">
+            <div class="se-grid">
+              <label>
+                等级 (留空随机)
+                <select
+                  :value="selectedPlacedSpawn.level ?? ''"
+                  @change="(e) => { const v = (e.target as HTMLSelectElement).value; selectedPlacedSpawn!.level = v ? (Number(v) as GearTier) : undefined; draw(); }"
+                >
+                  <option value="">默认随机</option>
+                  <option v-for="lv in ([1, 2, 3, 4, 5, 6] as const)" :key="lv" :value="lv">Lv.{{ lv }}</option>
+                </select>
+              </label>
+              <label>
+                血量 (默认 {{ getDefaultSpawnStats(selectedPlacedSpawn).hp }})
+                <input
+                  type="number"
+                  min="1"
+                  :placeholder="String(getDefaultSpawnStats(selectedPlacedSpawn).hp)"
+                  :value="selectedPlacedSpawn.hpOverride ?? ''"
+                  @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.hpOverride = v ? Number(v) : undefined; }"
+                />
+              </label>
+              <label>
+                护甲耐久 ({{ getDefaultSpawnStats(selectedPlacedSpawn).armor }})
+                <input
+                  type="number"
+                  min="0"
+                  :placeholder="String(getDefaultSpawnStats(selectedPlacedSpawn).armor)"
+                  :value="selectedPlacedSpawn.armorDurabilityOverride ?? ''"
+                  @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.armorDurabilityOverride = v ? Number(v) : undefined; }"
+                />
+              </label>
+              <label>
+                伤害 (默认 {{ getDefaultSpawnStats(selectedPlacedSpawn).damage }})
+                <input
+                  type="number"
+                  min="1"
+                  :placeholder="String(getDefaultSpawnStats(selectedPlacedSpawn).damage)"
+                  :value="selectedPlacedSpawn.damageOverride ?? ''"
+                  @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.damageOverride = v ? Number(v) : undefined; }"
+                />
+              </label>
+              <label>
+                穿甲等级 (1~6)
+                <input
+                  type="number"
+                  min="1"
+                  max="6"
+                  placeholder="默认"
+                  :value="selectedPlacedSpawn.penLevelOverride ?? ''"
+                  @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.penLevelOverride = v ? (Math.max(1, Math.min(6, Number(v))) as GearTier) : undefined; }"
+                />
+              </label>
+              <label>
+                移速 ({{ getDefaultSpawnStats(selectedPlacedSpawn).speed }})
+                <input
+                  type="number"
+                  min="20"
+                  :placeholder="String(getDefaultSpawnStats(selectedPlacedSpawn).speed)"
+                  :value="selectedPlacedSpawn.chaseSpeedOverride ?? ''"
+                  @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.chaseSpeedOverride = v ? Number(v) : undefined; }"
+                />
+              </label>
+              <label>
+                体型倍率 (默认 {{ getDefaultSpawnScale(selectedPlacedSpawn).toFixed(2) }})
+                <input
+                  type="number"
+                  min="0.3"
+                  max="3"
+                  step="0.05"
+                  :placeholder="getDefaultSpawnScale(selectedPlacedSpawn).toFixed(2)"
+                  :value="selectedPlacedSpawn.scaleOverride ?? ''"
+                  @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.scaleOverride = v ? Math.max(0.3, Math.min(3, Number(v))) : undefined; draw(); }"
+                />
+              </label>
+              <template v-if="selectedPlacedSpawn.kind === 'burrow_nest'">
+                <label>
+                  最大存活虫数 ({{ BURROW_NEST_CONFIG.maxAliveBugs }})
+                  <input
+                    type="number"
+                    min="1"
+                    max="20"
+                    :placeholder="String(BURROW_NEST_CONFIG.maxAliveBugs)"
+                    :value="selectedPlacedSpawn.nestMaxBugs ?? ''"
+                    @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.nestMaxBugs = v ? Math.max(1, Number(v)) : undefined; }"
+                  />
+                </label>
+                <label>
+                  黑虫比例 ({{ BURROW_NEST_CONFIG.blackBugRatio }})
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    :placeholder="String(BURROW_NEST_CONFIG.blackBugRatio)"
+                    :value="selectedPlacedSpawn.nestBlackRatio ?? ''"
+                    @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.nestBlackRatio = v ? Math.max(0, Math.min(1, Number(v))) : undefined; }"
+                  />
+                </label>
+                <label>
+                  子虫血量倍率 ({{ BURROW_NEST_CONFIG.spawnBugHpMult }})
+                  <input
+                    type="number"
+                    min="0.2"
+                    step="0.1"
+                    :placeholder="String(BURROW_NEST_CONFIG.spawnBugHpMult)"
+                    :value="selectedPlacedSpawn.nestBugHpMult ?? ''"
+                    @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.nestBugHpMult = v ? Math.max(0.2, Number(v)) : undefined; }"
+                  />
+                </label>
+                <label>
+                  子虫伤害倍率 ({{ BURROW_NEST_CONFIG.spawnBugDamageMult }})
+                  <input
+                    type="number"
+                    min="0.2"
+                    step="0.1"
+                    :placeholder="String(BURROW_NEST_CONFIG.spawnBugDamageMult)"
+                    :value="selectedPlacedSpawn.nestBugDamageMult ?? ''"
+                    @input="(e) => { const v = (e.target as HTMLInputElement).value; selectedPlacedSpawn!.nestBugDamageMult = v ? Math.max(0.2, Number(v)) : undefined; }"
+                  />
+                </label>
+              </template>
+            </div>
+
+            <div class="se-affix-block">
+              <div class="se-faction-head">
+                <span class="se-sub">所属阵营（非同阵营即互殴）</span>
+                <button type="button" class="se-wchip" @click="showFactionModal = true">管理分组</button>
+              </div>
+              <div class="se-faction-chips">
+                <button
+                  v-for="fDef in factions"
+                  :key="fDef.id"
+                  type="button"
+                  class="se-pbtn"
+                  :class="{ active: (selectedPlacedSpawn.faction ?? getDefaultFactionForSpawn(selectedPlacedSpawn.kind)) === fDef.id }"
+                  :style="{
+                    borderColor: (selectedPlacedSpawn.faction ?? getDefaultFactionForSpawn(selectedPlacedSpawn.kind)) === fDef.id ? fDef.colorHex : '#2d3a48',
+                    color: (selectedPlacedSpawn.faction ?? getDefaultFactionForSpawn(selectedPlacedSpawn.kind)) === fDef.id ? fDef.colorHex : '#9aa7b4',
+                  }"
+                  :title="`${fDef.name}${fDef.hostileToPlayer ? ' · 敌对玩家' : ' · 友军'}`"
+                  @click="selectedPlacedSpawn!.faction = fDef.id as EnemyFaction; draw();"
+                >
+                  {{ fDef.shortLabel }}
+                </button>
+              </div>
+            </div>
+
+            <div class="se-affix-block">
+              <div class="se-sub">自定义词条（勾选即覆盖默认随机）</div>
+              <div class="se-affix-list">
+                <button
+                  v-for="af in allEnemyAffixList"
+                  :key="af.id"
+                  type="button"
+                  class="se-af-chip"
+                  :class="{
+                    active: selectedPlacedSpawn.affixes?.includes(af.id),
+                  }"
+                  :disabled="!isSpawnAffixCompatible(selectedPlacedSpawn, af.id) && !selectedPlacedSpawn.affixes?.includes(af.id)"
+                  :title="!isSpawnAffixCompatible(selectedPlacedSpawn, af.id) ? `不兼容当前兵种（${af.desc}）` : af.desc"
+                  :style="{
+                    borderColor: selectedPlacedSpawn.affixes?.includes(af.id) ? af.colorHex : '#2c3846',
+                    color: selectedPlacedSpawn.affixes?.includes(af.id) ? af.colorHex : '#9aa7b4',
+                    opacity: !isSpawnAffixCompatible(selectedPlacedSpawn, af.id) && !selectedPlacedSpawn.affixes?.includes(af.id) ? 0.35 : 1,
+                    cursor: !isSpawnAffixCompatible(selectedPlacedSpawn, af.id) && !selectedPlacedSpawn.affixes?.includes(af.id) ? 'not-allowed' : 'pointer',
+                  }"
+                  @click="toggleSpawnAffix(selectedPlacedSpawn, af.id)"
+                >
+                  {{ af.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="se-patrol-block">
+              <div class="se-sub">
+                巡逻路径（{{ selectedPlacedSpawn.patrolPoints?.length ?? 0 }} 点）
+              </div>
+              <div class="se-patrol-row">
+                <button
+                  type="button"
+                  class="se-pbtn"
+                  :class="{ active: (selectedPlacedSpawn.patrolMode ?? 'loop') === 'loop' }"
+                  @click="selectedPlacedSpawn!.patrolMode = 'loop'; draw();"
+                >
+                  闭环循环
+                </button>
+                <button
+                  type="button"
+                  class="se-pbtn"
+                  :class="{ active: selectedPlacedSpawn.patrolMode === 'pingpong' }"
+                  @click="selectedPlacedSpawn!.patrolMode = 'pingpong'; draw();"
+                >
+                  往返折返
+                </button>
+              </div>
+              <div class="se-wait-row">
+                <span>停留(ms)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  :value="selectedPlacedSpawn.patrolWaitMs ?? 0"
+                  @input="(e) => { const v = Math.max(0, Number((e.target as HTMLInputElement).value) || 0); selectedPlacedSpawn!.patrolWaitMs = v; }"
+                />
+                <button type="button" class="se-wchip" @click="selectedPlacedSpawn!.patrolWaitMs = 0">0</button>
+                <button type="button" class="se-wchip" @click="selectedPlacedSpawn!.patrolWaitMs = 800">0.8s</button>
+                <button type="button" class="se-wchip" @click="selectedPlacedSpawn!.patrolWaitMs = 1500">1.5s</button>
+              </div>
+              <div class="se-patrol-row">
+                <button type="button" class="ins-btn accent-green" @click="startEditPatrol">画路径点</button>
+                <button type="button" class="ins-btn danger" @click="clearPatrolPoints(selectedPlacedSpawn)">清空路径</button>
+              </div>
+            </div>
+
+            <div class="se-actions">
+              <button class="ins-btn" @click="duplicateSelectedSpawn">复制</button>
+              <button class="ins-btn" @click="resetSpawnOverrides(selectedPlacedSpawn)">重置</button>
+              <button class="ins-btn danger" @click="deleteSelectedSpawn">删除</button>
+            </div>
+          </template>
+          <template v-else>
+            <div class="ins-sub">玩家出生点，可点击删除。</div>
+            <button class="ins-btn danger" @click="deleteSelectedSpawn">删除出生点</button>
+          </template>
+        </div>
+
+        <div v-if="doc.mode === 'prefab' && doc.prefabMeta" class="ins-card">
+          <h3>随机池规则</h3>
+          <label class="chk">
+            <input v-model="doc.prefabMeta.allowInRandomPool" type="checkbox" />
+            允许加入荒野随机大地图
+          </label>
+          <div class="dim-row">
+            <label>
+              区域偏好
+              <select v-model="doc.prefabMeta.zoneBias" class="meta-select">
+                <option value="any">任意板块</option>
+                <option value="east_boss">东侧 Boss 区</option>
+                <option value="roadside">公路沿线</option>
+              </select>
+            </label>
+            <label>权重 <input v-model.number="doc.prefabMeta.weight" type="number" min="1" max="10" /></label>
+          </div>
+          <div class="dim-row">
+            <label>最少 <input v-model.number="doc.prefabMeta.minCount" type="number" min="0" max="4" /></label>
+            <label>最多 <input v-model.number="doc.prefabMeta.maxCount" type="number" min="1" max="5" /></label>
+          </div>
+        </div>
+
         <div class="ins-card">
           <h3>画布尺寸</h3>
           <div class="dim-row">
@@ -1320,6 +2495,7 @@ onUnmounted(() => {
           <label class="chk"><input v-model="showGrid" type="checkbox" /> 显示网格线</label>
           <label class="chk"><input v-model="snapGrid" type="checkbox" /> 吸附半格对齐</label>
           <label class="chk"><input v-model="showHitboxes" type="checkbox" /> 显示碰撞箱</label>
+          <label class="chk"><input v-model="showColliders" type="checkbox" /> 显示空气墙</label>
           <label class="chk"><input v-model="showDoorClear" type="checkbox" /> 显示门禁放区</label>
           <label class="chk"><input v-model="showBfsOverlay" type="checkbox" /> 显示 BFS 不可达</label>
           <button class="ins-btn accent-green" @click="runBfsCheck">一键 BFS 连通性校验</button>
@@ -1339,6 +2515,7 @@ onUnmounted(() => {
             <span>墙格: {{ wallCount }}</span>
             <span>门: {{ doc.doors.length }}</span>
             <span>道具: {{ doc.props.length }}</span>
+            <span>空气墙: {{ doc.colliders?.length ?? 0 }}</span>
             <span>物资箱: {{ doc.containers.length }}</span>
             <span>刷怪点: {{ doc.spawns.length }}</span>
             <span>撤离点: {{ doc.extracts.length }}</span>
@@ -1348,26 +2525,184 @@ onUnmounted(() => {
       </aside>
     </div>
 
-    <!-- Load Saved Modal -->
-    <div v-if="showLoadModal" class="load-backdrop" @click.self="showLoadModal = false">
-      <div class="load-card">
+    <!-- Global Faction Group Manager Modal -->
+    <div v-if="showFactionModal" class="load-backdrop" @click.self="showFactionModal = false">
+      <div class="load-card db-card">
         <div class="load-head">
-          <h3>已保存的蓝图 / 地图</h3>
-          <button class="tb-btn" @click="showLoadModal = false">关闭</button>
-        </div>
-        <div v-if="savedList.length === 0" class="empty-saved">暂无本地保存的地图</div>
-        <div v-else class="saved-list">
-          <div v-for="m in savedList" :key="m.id" class="saved-row">
-            <div>
-              <div class="s-name">{{ m.name }}</div>
-              <div class="s-meta">{{ m.mode === 'prefab' ? '据点蓝图' : '固定关卡' }} · {{ m.cols }}×{{ m.rows }}</div>
-            </div>
-            <div class="s-actions">
-              <button class="tb-btn accent-blue" @click="loadDoc(m)">加载</button>
-              <button class="tb-btn danger-sm" @click="removeSaved(m.id)">删除</button>
-            </div>
+          <h3>🚩 全局阵营分组管理（非同阵营即互殴）</h3>
+          <div class="db-head-actions">
+            <button class="tb-btn accent-green" @click="addFaction">+ 新增阵营</button>
+            <button class="tb-btn" @click="resetDefaultFactions">恢复默认</button>
+            <button class="tb-btn" @click="showFactionModal = false">关闭</button>
           </div>
         </div>
+        <div class="saved-list">
+          <div v-for="f in factions" :key="f.id" class="faction-row">
+            <input v-model="f.colorHex" type="color" class="fac-color" @input="persistFactions" />
+            <input v-model="f.shortLabel" maxlength="2" placeholder="简称" class="fac-short" @input="persistFactions" />
+            <input v-model="f.name" placeholder="阵营名称" class="fac-name" @input="persistFactions" />
+            <label class="fac-hostile">
+              <input v-model="f.hostileToPlayer" type="checkbox" @change="persistFactions" />
+              敌对玩家
+            </label>
+            <span class="fac-count">{{ factionMemberCount(f.id) }} 人</span>
+            <button class="tb-btn danger-sm" :disabled="factions.length <= 1" @click="removeFaction(f.id)">删除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Load Saved / Blueprint Database Modal -->
+    <div v-if="showLoadModal" class="load-backdrop" @click.self="showLoadModal = false">
+      <div class="load-card db-card">
+        <div class="load-head">
+          <div class="db-tabs">
+            <button :class="{ active: dbTab === 'prefabs' }" @click="dbTab = 'prefabs'">
+              据点蓝图数据库 ({{ prefabDb.length }})
+            </button>
+            <button :class="{ active: dbTab === 'maps' }" @click="dbTab = 'maps'">
+              固定关卡 ({{ savedList.filter((m) => m.mode === 'map').length }})
+            </button>
+          </div>
+          <div class="db-head-actions">
+            <button v-if="dbTab === 'prefabs'" class="tb-btn accent-green" @click="createNewPrefab">
+              + 新建蓝图
+            </button>
+            <button class="tb-btn" @click="showLoadModal = false">关闭</button>
+          </div>
+        </div>
+
+        <template v-if="dbTab === 'prefabs'">
+          <div class="saved-list">
+            <div v-for="entry in prefabDb" :key="entry.doc.id" class="saved-row">
+              <div>
+                <div class="s-name">
+                  {{ entry.doc.name }}
+                  <span class="db-badge" :class="entry.source">
+                    {{ entry.source === 'builtin' ? '内置' : entry.source === 'modified' ? '内置·已修改' : '自定义' }}
+                  </span>
+                  <span class="db-badge" :class="entry.doc.prefabMeta?.allowInRandomPool !== false ? 'pool-on' : 'pool-off'">
+                    {{ entry.doc.prefabMeta?.allowInRandomPool !== false ? '入池中' : '已停用' }}
+                  </span>
+                </div>
+                <div class="s-meta">
+                  {{ entry.doc.cols }}×{{ entry.doc.rows }} ·
+                  物资:{{ entry.doc.containers.length }} · 刷怪:{{ entry.doc.spawns.length }} ·
+                  偏好:{{
+                    entry.doc.prefabMeta?.zoneBias === 'east_boss'
+                      ? '东侧Boss'
+                      : entry.doc.prefabMeta?.zoneBias === 'roadside'
+                        ? '公路沿线'
+                        : '任意板块'
+                  }}
+                </div>
+              </div>
+              <div class="s-actions">
+                <button class="tb-btn accent-blue" @click="loadDoc(entry.doc)">编辑</button>
+                <button class="tb-btn" @click="duplicatePrefab(entry.doc)">复制</button>
+                <button
+                  v-if="entry.source === 'modified'"
+                  class="tb-btn danger-sm"
+                  @click="restoreBuiltin(entry.doc.id)"
+                >
+                  恢复默认
+                </button>
+                <button
+                  v-else-if="entry.source === 'custom'"
+                  class="tb-btn danger-sm"
+                  @click="removeSaved(entry.doc.id)"
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div v-if="savedList.filter((m) => m.mode === 'map').length === 0" class="empty-saved">
+            暂无本地保存的固定关卡
+          </div>
+          <div v-else class="saved-list">
+            <div v-for="m in savedList.filter((x) => x.mode === 'map')" :key="m.id" class="saved-row">
+              <div>
+                <div class="s-name">{{ m.name }}</div>
+                <div class="s-meta">固定关卡 · {{ m.cols }}×{{ m.rows }}</div>
+              </div>
+              <div class="s-actions">
+                <button class="tb-btn accent-blue" @click="loadDoc(m)">加载</button>
+                <button class="tb-btn danger-sm" @click="removeSaved(m.id)">删除</button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Playtest Configuration Modal -->
+    <div v-if="showPlaytestModal" class="load-backdrop" @click.self="showPlaytestModal = false">
+      <div class="load-card pt-card">
+        <div class="load-head">
+          <h3>试玩出装与调试设置</h3>
+          <button class="tb-btn" @click="showPlaytestModal = false">取消</button>
+        </div>
+
+        <label class="pt-god-toggle">
+          <input v-model="ptGodMode" type="checkbox" />
+          <div>
+            <div class="pt-god-title">开启玩家无敌 (God Mode)</div>
+            <div class="pt-god-sub">免疫所有伤害、流血、爆炸与护甲损耗，方便专注测试地图与 AI</div>
+          </div>
+        </label>
+
+        <div class="pt-grid">
+          <label>
+            主武器
+            <select v-model="ptWeapon">
+              <option value="">战术匕首 (空手)</option>
+              <option v-for="w in ptWeapons" :key="w.id" :value="w.id">{{ w.name }}</option>
+            </select>
+          </label>
+          <label>
+            头盔
+            <select v-model="ptHead">
+              <option value="">未装备</option>
+              <option v-for="h in ptHelmets" :key="h.id" :value="h.id">{{ h.name }}</option>
+            </select>
+          </label>
+          <label>
+            防弹衣
+            <select v-model="ptBody">
+              <option value="">未装备</option>
+              <option v-for="a in ptArmors" :key="a.id" :value="a.id">{{ a.name }}</option>
+            </select>
+          </label>
+          <label>
+            背包
+            <select v-model="ptBackpack">
+              <option value="">未装备</option>
+              <option v-for="b in ptBackpacks" :key="b.id" :value="b.id">{{ b.name }}</option>
+            </select>
+          </label>
+          <label>
+            子弹穿甲等级
+            <select v-model.number="ptAmmoLevel">
+              <option :value="1">Lv1 常规弹</option>
+              <option :value="2">Lv2 穿甲弹</option>
+              <option :value="3">Lv3 穿甲弹</option>
+              <option :value="4">Lv4 高穿弹</option>
+              <option :value="5">Lv5 顶级穿甲弹</option>
+            </select>
+          </label>
+          <label>
+            随身备弹数
+            <input v-model.number="ptReserveAmmo" type="number" min="0" max="999" />
+          </label>
+        </div>
+
+        <button class="tb-btn accent-green pt-launch-btn" @click="confirmPlaytest">
+          ▶ 保存并开始试玩
+        </button>
       </div>
     </div>
   </div>
@@ -1441,7 +2776,7 @@ onUnmounted(() => {
 .ed-body {
   flex: 1;
   display: grid;
-  grid-template-columns: 248px 1fr 224px;
+  grid-template-columns: 264px 1fr 240px;
   min-height: 0;
 }
 .ed-palette {
@@ -1453,7 +2788,7 @@ onUnmounted(() => {
 }
 .tool-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 3px;
   padding: 8px;
   border-bottom: 1px solid #222b35;
@@ -1517,7 +2852,128 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .sub-hint { font-size: 10px; color: #7e8b99; }
-.palette-scroll { flex: 1; overflow-y: auto; padding: 8px; }
+.palette-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #12171e;
+}
+.palette-scroll::-webkit-scrollbar { width: 6px; }
+.palette-scroll::-webkit-scrollbar-track { background: #12171e; }
+.palette-scroll::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+.palette-scroll::-webkit-scrollbar-thumb:hover { background: #475569; }
+.prop-cat-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.prop-pill {
+  background: #171e27;
+  border: 1px solid #2a3442;
+  border-radius: 4px;
+  color: #a3b1c2;
+  font-size: 10px;
+  padding: 4px 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.prop-pill:hover { border-color: #475569; color: #e2e8f0; }
+.prop-pill.active {
+  background: #1d4ed8;
+  border-color: #3b82f6;
+  color: #fff;
+  font-weight: 700;
+}
+.pill-count {
+  font-size: 9px;
+  opacity: 0.72;
+}
+.pal-item.has-badge {
+  position: relative;
+  padding-top: 18px;
+}
+.variant-strip {
+  margin-top: 2px;
+  padding: 5px 6px;
+  background: #141c26;
+  border: 1px solid #26384d;
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.variant-strip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: #cfe3f7;
+  font-weight: 600;
+}
+.variant-hint {
+  font-size: 9px;
+  color: #38bdf8;
+  font-weight: 400;
+}
+.variant-btns {
+  display: flex;
+  gap: 4px;
+}
+.variant-btn {
+  flex: 1;
+  padding: 3px 4px;
+  font-size: 10px;
+  border-radius: 4px;
+  border: 1px solid #2c3f54;
+  background: #10161e;
+  color: #9fb4c9;
+  cursor: pointer;
+}
+.variant-btn.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+  font-weight: 700;
+}
+.variant-badge {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  font-size: 8px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  line-height: 1.2;
+  background: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.prop-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  font-size: 8px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  line-height: 1.2;
+}
+.prop-badge.cover { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.prop-badge.low { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+.prop-badge.decor { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+.prop-badge.danger { background: rgba(239, 68, 68, 0.24); color: #fca5a5; }
+.pal-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
 .pal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .pal-item {
   background: #171d25;
@@ -1619,6 +3075,10 @@ onUnmounted(() => {
   font-weight: 600;
   pointer-events: none;
 }
+.hud-highlight {
+  color: #7dd3fc;
+  font-weight: 600;
+}
 .ed-inspector {
   background: #12171e;
   border-left: 1px solid #26303c;
@@ -1627,7 +3087,13 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #12171e;
 }
+.ed-inspector::-webkit-scrollbar { width: 6px; }
+.ed-inspector::-webkit-scrollbar-track { background: #12171e; }
+.ed-inspector::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+.ed-inspector::-webkit-scrollbar-thumb:hover { background: #475569; }
 .ins-card {
   background: #171d25;
   border: 1px solid #293340;
@@ -1701,4 +3167,307 @@ onUnmounted(() => {
 .s-name { font-size: 13px; font-weight: 700; }
 .s-meta { font-size: 11px; color: #8c98a6; }
 .s-actions { display: flex; gap: 6px; }
+.spawn-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  border: 1px solid #3c4b5c;
+  background-color: #0e1318;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  flex-shrink: 0;
+}
+.spawn-editor-card {
+  border-color: rgba(94, 242, 157, 0.45);
+}
+.se-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.se-head h3 {
+  margin: 0;
+  color: #5ef29d;
+}
+.se-x {
+  background: transparent;
+  border: none;
+  color: #9aa7b4;
+  cursor: pointer;
+  font-size: 13px;
+}
+.se-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.se-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+  color: #9fb0c0;
+}
+.se-grid input,
+.se-grid select {
+  width: 100%;
+  box-sizing: border-box;
+  background: #0d1217;
+  border: 1px solid #2d3a48;
+  border-radius: 4px;
+  padding: 4px 5px;
+  color: #f3f7fb;
+  font-size: 11px;
+}
+.se-affix-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.se-faction-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.se-faction-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.se-faction-chips .se-pbtn {
+  min-width: 34px;
+}
+.faction-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #10151c;
+  border: 1px solid #293340;
+  border-radius: 5px;
+  padding: 7px 10px;
+}
+.fac-color {
+  width: 28px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.fac-short {
+  width: 44px;
+  background: #0d1217;
+  border: 1px solid #2d3a48;
+  border-radius: 4px;
+  padding: 4px 6px;
+  color: #f3f7fb;
+  font-size: 12px;
+  text-align: center;
+}
+.fac-name {
+  flex: 1;
+  background: #0d1217;
+  border: 1px solid #2d3a48;
+  border-radius: 4px;
+  padding: 4px 8px;
+  color: #f3f7fb;
+  font-size: 12px;
+}
+.fac-hostile {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fac-count {
+  font-size: 11px;
+  color: #8c98a6;
+  min-width: 40px;
+  text-align: right;
+}
+.se-patrol-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid #26323e;
+}
+.se-patrol-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.se-pbtn {
+  padding: 4px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid #2d3a48;
+  background: #10151c;
+  color: #9aa7b4;
+  cursor: pointer;
+}
+.se-pbtn.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-weight: 700;
+}
+.se-wait-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: #9fb0c0;
+}
+.se-wait-row input {
+  width: 56px;
+  background: #0d1217;
+  border: 1px solid #2d3a48;
+  border-radius: 4px;
+  padding: 3px 4px;
+  color: #f3f7fb;
+  font-size: 11px;
+}
+.se-wchip {
+  padding: 2px 5px;
+  font-size: 10px;
+  border-radius: 3px;
+  border: 1px solid #2c3846;
+  background: #10151c;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.se-sub {
+  font-size: 10px;
+  color: #9fb0c0;
+}
+.se-affix-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.se-af-chip {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 4px;
+  border: 1px solid #2c3846;
+  background: #10151c;
+  cursor: pointer;
+}
+.se-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 5px;
+}
+.meta-select {
+  width: 100%;
+  background: #0d1217;
+  border: 1px solid #2d3a48;
+  border-radius: 4px;
+  padding: 4px 5px;
+  color: #e4e8ec;
+  font-size: 11px;
+}
+.db-card {
+  width: min(700px, 94vw) !important;
+  max-height: 82vh;
+}
+.db-tabs {
+  display: flex;
+  gap: 6px;
+}
+.db-tabs button {
+  background: #10151c;
+  border: 1px solid #2a3441;
+  color: #96a4b3;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.db-tabs button.active {
+  background: rgba(255, 122, 0, 0.16);
+  border-color: #ff7a00;
+  color: #ff9529;
+}
+.db-head-actions {
+  display: flex;
+  gap: 6px;
+}
+.db-badge {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+.db-badge.builtin { background: #1d2836; color: #7cc4fa; }
+.db-badge.modified { background: rgba(255, 122, 0, 0.2); color: #ff9529; }
+.db-badge.custom { background: rgba(57, 229, 182, 0.18); color: #39e5b6; }
+.db-badge.pool-on { background: rgba(46, 204, 113, 0.16); color: #5ef29d; }
+.db-badge.pool-off { background: rgba(255, 59, 48, 0.16); color: #ff7875; }
+.pt-card {
+  width: min(500px, 94vw) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pt-god-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 122, 0, 0.12);
+  border: 1px solid rgba(255, 122, 0, 0.45);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pt-god-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: #ff7a00;
+}
+.pt-god-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ff9529;
+}
+.pt-god-sub {
+  font-size: 11px;
+  color: #9fb0c0;
+}
+.pt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.pt-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #9fb0c0;
+}
+.pt-grid select,
+.pt-grid input {
+  background: #0d1217;
+  border: 1px solid #2d3a48;
+  border-radius: 4px;
+  padding: 6px 8px;
+  color: #e8eef5;
+  font-size: 12px;
+}
+.pt-launch-btn {
+  width: 100%;
+  padding: 10px !important;
+  font-size: 13px !important;
+  font-weight: 800;
+}
 </style>

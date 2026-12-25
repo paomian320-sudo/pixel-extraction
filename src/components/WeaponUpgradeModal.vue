@@ -27,6 +27,7 @@ import {
   MAX_UPGRADE_LEVEL,
   UPGRADE_DIMENSION_TEMPLATES,
   UPGRADE_DIMENSIONS,
+  type UpgradeMaterialReq,
 } from '@/data/weaponUpgrade';
 import { useGameStore, type GridContainerKind } from '@/core/gameStore';
 import {
@@ -201,6 +202,15 @@ const compatibleGuns = computed(() => {
 
 function nextLevelIdx(dim: UpgradeDimension): 0 | 1 {
   return upgradeState.value[dim] === 0 ? 0 : 1;
+}
+
+function getStashMaterialCount(defId: string): number {
+  return store.stash.reduce((s, it) => (it.defId === defId ? s + it.quantity : s), 0);
+}
+
+function hasEnoughMaterials(reqs?: UpgradeMaterialReq[]): boolean {
+  if (!reqs || reqs.length === 0) return true;
+  return reqs.every((r) => getStashMaterialCount(r.defId) >= r.count);
 }
 
 function doUpgrade(target: UpgradeDimension | 'special') {
@@ -685,7 +695,7 @@ const statRows = computed<StatBarRow[]>(() => {
           </div>
           <div class="action-tip">
             <span v-if="feedbackMsg" class="feedback-ok">{{ feedbackMsg }}</span>
-            <span v-else>除 2×2 安全箱外，带入战局的装备与物资阵亡后全部掉落。</span>
+            <span v-else>除安全箱外，带入战局的装备与物资阵亡后全部掉落。</span>
           </div>
         </section>
 
@@ -785,11 +795,34 @@ const statRows = computed<StatBarRow[]>(() => {
                   <div class="up-desc">
                     {{ getUpgradeEffectDescription(ballisticsKey, dim, nextLevelIdx(dim)) }}
                   </div>
+                  <div
+                    v-if="upgradeState[dim] < MAX_UPGRADE_LEVEL && upgradeConfig.dimensions[dim].materials?.[nextLevelIdx(dim)]?.length"
+                    class="up-mats"
+                  >
+                    <span
+                      v-for="mat in upgradeConfig.dimensions[dim].materials?.[nextLevelIdx(dim)]"
+                      :key="mat.defId"
+                      class="mat-chip"
+                      :style="{
+                        borderColor: RARITY_CONFIG[getItemDef(mat.defId).rarity]?.color,
+                        color: RARITY_CONFIG[getItemDef(mat.defId).rarity]?.color,
+                      }"
+                    >
+                      <img v-if="getItemDef(mat.defId).icon" :src="getItemDef(mat.defId).icon" class="mat-icon pixel-art" />
+                      <span class="mat-name">{{ getItemDef(mat.defId).shortName }}</span>
+                      <span class="mat-cnt-txt" :class="getStashMaterialCount(mat.defId) >= mat.count ? 'ok' : 'lack'">
+                        {{ getStashMaterialCount(mat.defId) }}/{{ mat.count }}
+                      </span>
+                    </span>
+                  </div>
                 </div>
                 <button
                   v-if="upgradeState[dim] < MAX_UPGRADE_LEVEL"
                   class="up-btn"
-                  :disabled="store.roubles < upgradeConfig.dimensions[dim].costs[nextLevelIdx(dim)]"
+                  :disabled="
+                    store.roubles < upgradeConfig.dimensions[dim].costs[nextLevelIdx(dim)] ||
+                    !hasEnoughMaterials(upgradeConfig.dimensions[dim].materials?.[nextLevelIdx(dim)])
+                  "
                   @mouseenter="hoverTarget = dim"
                   @mouseleave="hoverTarget = null"
                   @click="doUpgrade(dim)"
@@ -806,11 +839,31 @@ const statRows = computed<StatBarRow[]>(() => {
                     <span>{{ upgradeConfig.special.label }}</span>
                   </div>
                   <div class="up-desc">{{ getSpecialUpgradeDescription(ballisticsKey) }}</div>
+                  <div v-if="!upgradeState.special && upgradeConfig.special.materials?.length" class="up-mats">
+                    <span
+                      v-for="mat in upgradeConfig.special.materials"
+                      :key="mat.defId"
+                      class="mat-chip"
+                      :style="{
+                        borderColor: RARITY_CONFIG[getItemDef(mat.defId).rarity]?.color,
+                        color: RARITY_CONFIG[getItemDef(mat.defId).rarity]?.color,
+                      }"
+                    >
+                      <img v-if="getItemDef(mat.defId).icon" :src="getItemDef(mat.defId).icon" class="mat-icon pixel-art" />
+                      <span class="mat-name">{{ getItemDef(mat.defId).shortName }}</span>
+                      <span class="mat-cnt-txt" :class="getStashMaterialCount(mat.defId) >= mat.count ? 'ok' : 'lack'">
+                        {{ getStashMaterialCount(mat.defId) }}/{{ mat.count }}
+                      </span>
+                    </span>
+                  </div>
                 </div>
                 <button
                   v-if="!upgradeState.special"
                   class="special-btn"
-                  :disabled="store.roubles < upgradeConfig.special.cost"
+                  :disabled="
+                    store.roubles < upgradeConfig.special.cost ||
+                    !hasEnoughMaterials(upgradeConfig.special.materials)
+                  "
                   @mouseenter="hoverTarget = 'special'"
                   @mouseleave="hoverTarget = null"
                   @click="doUpgrade('special')"
@@ -1292,5 +1345,33 @@ const statRows = computed<StatBarRow[]>(() => {
   color: #dce6f0;
   margin-left: auto;
   text-align: right;
+}
+.up-mats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+.mat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(16, 22, 29, 0.9);
+  border: 1px solid #2b3744;
+}
+.mat-cnt-txt.ok {
+  color: #5ef29d;
+}
+.mat-cnt-txt.lack {
+  color: #ff6b6b;
+}
+.mat-icon {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
 }
 </style>

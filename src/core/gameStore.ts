@@ -7,6 +7,12 @@ import {
 } from '@/config/gameConfig';
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
 import { getItemDef } from '@/data/items';
+import {
+  getNextSafeBoxTierDef,
+  getSafeBoxTierDef,
+  normalizeSafeBoxLevel,
+  type SafeBoxLevel,
+} from '@/data/safeBoxUpgrade';
 import type {
   EquipSlot,
   EquipmentLoadout,
@@ -45,6 +51,7 @@ interface SavedProfile {
   stash: InventoryItem[];
   pocketItems: InventoryItem[];
   safeItems: InventoryItem[];
+  safeBoxLevel?: SafeBoxLevel;
   backpackItems: InventoryItem[];
   quests: QuestProgress[];
   showcase: string[];
@@ -160,9 +167,13 @@ function loadProfile(): SavedProfile {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SavedProfile;
-      parsed.stash = assignGridLayout(parsed.stash, STASH_COLS, STASH_ROWS);
-      parsed.pocketItems = assignGridLayout(parsed.pocketItems ?? [], POCKET_COLS, POCKET_ROWS);
-      parsed.safeItems = assignGridLayout(parsed.safeItems ?? [], SAFE_COLS, SAFE_ROWS);
+      // 旧存档兼容：若未记录 safeBoxLevel，默认继承 Lv.2 (2×2) 防止原安全箱物品溢出丢失
+      const sbLevel = normalizeSafeBoxLevel(parsed.safeBoxLevel, 2);
+      const sbTier = getSafeBoxTierDef(sbLevel);
+      parsed.safeBoxLevel = sbLevel;
+      parsed.stash = assignGridLayout(parsed.stash, ECONOMY_AND_STORAGE_CONFIG.stashCols, ECONOMY_AND_STORAGE_CONFIG.stashRows);
+      parsed.pocketItems = assignGridLayout(parsed.pocketItems ?? [], ECONOMY_AND_STORAGE_CONFIG.pocketCols, ECONOMY_AND_STORAGE_CONFIG.pocketRows);
+      parsed.safeItems = assignGridLayout(parsed.safeItems ?? [], sbTier.cols, sbTier.rows);
       const bagDef = parsed.loadout.backpack ? getItemDef(parsed.loadout.backpack) : null;
       const bCols = bagDef?.bagCols ?? 0;
       const bRows = bagDef?.bagRows ?? 0;
@@ -187,8 +198,8 @@ function loadProfile(): SavedProfile {
         { uid: makeUid(), defId: 'bag_heavy', quantity: 1 },
         { uid: makeUid(), defId: 'ammo_rifle_lv3', quantity: 30 },
       ],
-      STASH_COLS,
-      STASH_ROWS
+      ECONOMY_AND_STORAGE_CONFIG.stashCols,
+      ECONOMY_AND_STORAGE_CONFIG.stashRows
     ),
     pocketItems: assignGridLayout(
       [
@@ -196,10 +207,11 @@ function loadProfile(): SavedProfile {
         { uid: makeUid(), defId: 'med_bandage', quantity: 2 },
         { uid: makeUid(), defId: 'ammo_pistol_lv2', quantity: 30 },
       ],
-      POCKET_COLS,
-      POCKET_ROWS
+      ECONOMY_AND_STORAGE_CONFIG.pocketCols,
+      ECONOMY_AND_STORAGE_CONFIG.pocketRows
     ),
     safeItems: [],
+    safeBoxLevel: normalizeSafeBoxLevel(ECONOMY_AND_STORAGE_CONFIG.initialSafeBoxLevel, 1),
     backpackItems: [],
     quests: defaultQuests(),
     showcase: [],
@@ -211,9 +223,24 @@ export const useGameStore = defineStore('game', () => {
 
   const roubles = ref(initial.roubles);
   const loadout = ref<EquipmentLoadout>(initial.loadout);
+  const stashCols = ref(ECONOMY_AND_STORAGE_CONFIG.stashCols);
+  const stashRows = ref(ECONOMY_AND_STORAGE_CONFIG.stashRows);
+  const pocketCols = ref(ECONOMY_AND_STORAGE_CONFIG.pocketCols);
+  const pocketRows = ref(ECONOMY_AND_STORAGE_CONFIG.pocketRows);
+
+  function syncStorageDimensions(): void {
+    stashCols.value = Math.max(6, ECONOMY_AND_STORAGE_CONFIG.stashCols);
+    stashRows.value = Math.max(6, ECONOMY_AND_STORAGE_CONFIG.stashRows);
+    pocketCols.value = Math.max(1, ECONOMY_AND_STORAGE_CONFIG.pocketCols);
+    pocketRows.value = Math.max(1, ECONOMY_AND_STORAGE_CONFIG.pocketRows);
+  }
+
   const stash = ref<InventoryItem[]>(initial.stash);
   const pockets = ref<InventoryItem[]>(initial.pocketItems);
   const safeBox = ref<InventoryItem[]>(initial.safeItems);
+  const safeBoxLevel = ref<SafeBoxLevel>(normalizeSafeBoxLevel(initial.safeBoxLevel, 1));
+  const safeCols = computed(() => getSafeBoxTierDef(safeBoxLevel.value).cols);
+  const safeRows = computed(() => getSafeBoxTierDef(safeBoxLevel.value).rows);
   const raidBackpack = ref<InventoryItem[]>(initial.backpackItems);
   const quests = ref<QuestProgress[]>(initial.quests);
   const showcase = ref<string[]>(initial.showcase);
@@ -359,6 +386,7 @@ export const useGameStore = defineStore('game', () => {
         stash: stash.value,
         pocketItems: pockets.value,
         safeItems: safeBox.value,
+        safeBoxLevel: safeBoxLevel.value,
         backpackItems: raidBackpack.value,
         quests: quests.value,
         showcase: showcase.value,
@@ -440,9 +468,9 @@ function addItemToGrid(
   }
 
   function getContainerMeta(container: GridContainerKind) {
-    if (container === 'stash') return { list: stash.value, cols: STASH_COLS, rows: STASH_ROWS };
-    if (container === 'pocket') return { list: pockets.value, cols: POCKET_COLS, rows: POCKET_ROWS };
-    if (container === 'safe') return { list: safeBox.value, cols: SAFE_COLS, rows: SAFE_ROWS };
+    if (container === 'stash') return { list: stash.value, cols: stashCols.value, rows: stashRows.value };
+    if (container === 'pocket') return { list: pockets.value, cols: pocketCols.value, rows: pocketRows.value };
+    if (container === 'safe') return { list: safeBox.value, cols: safeCols.value, rows: safeRows.value };
     if (container === 'container') {
       return { list: activeContainer.value?.items ?? [], cols: 6, rows: 6 };
     }
@@ -563,11 +591,11 @@ function addItemToGrid(
 
     if (prevId) {
       let targetList: InventoryItem[] | null = null;
-      if (!inRaid.value && addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, prevId, 1)) {
+      if (!inRaid.value && addItemToGrid(stash.value, stashCols.value, stashRows.value, prevId, 1)) {
         targetList = stash.value;
       } else if (addItemToGrid(src.list, src.cols, src.rows, prevId, 1)) {
         targetList = src.list;
-      } else if (inRaid.value && source !== 'pocket' && addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, prevId, 1)) {
+      } else if (inRaid.value && source !== 'pocket' && addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, prevId, 1)) {
         targetList = pockets.value;
       } else if (
         inRaid.value &&
@@ -611,9 +639,9 @@ function addItemToGrid(
       for (const bi of overflow) {
         if (
           inRaid.value ||
-          !addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)
+          !addItemToGrid(stash.value, stashCols.value, stashRows.value, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)
         ) {
-          addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi);
+          addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi);
         }
       }
       raidBackpack.value = kept;
@@ -666,7 +694,7 @@ function addItemToGrid(
 
     if (prevId) {
       let targetList: InventoryItem[] | null = null;
-      if (addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, prevId, 1)) {
+      if (addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, prevId, 1)) {
         targetList = pockets.value;
       } else if (
         slot !== 'backpack' &&
@@ -706,7 +734,7 @@ function addItemToGrid(
       const kept: InventoryItem[] = [];
       for (const bi of raidBackpack.value) {
         if (!addItemToGrid(kept, newCols, newRows, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
-          if (!addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+          if (!addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
             if (addItemToGrid(activeContainer.value.items, 6, 6, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
               activeContainer.value.items[activeContainer.value.items.length - 1].revealed = true;
             }
@@ -740,7 +768,7 @@ function addItemToGrid(
       if (inRaid.value) {
         const pocketCopy = pockets.value.map((i) => ({ ...i }));
         for (const bi of raidBackpack.value) {
-          if (!addItemToGrid(pocketCopy, POCKET_COLS, POCKET_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+          if (!addItemToGrid(pocketCopy, pocketCols.value, pocketRows.value, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
             pushLog('请先清空或转移背包内物品再卸下背包', 'warn');
             return false;
           }
@@ -752,7 +780,7 @@ function addItemToGrid(
         const stashCopy = stash.value.map((i) => ({ ...i }));
         const remaining: InventoryItem[] = [];
         for (const bi of raidBackpack.value) {
-          if (!addItemToGrid(stashCopy, STASH_COLS, STASH_ROWS, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
+          if (!addItemToGrid(stashCopy, stashCols.value, stashRows.value, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
             remaining.push(bi);
           }
         }
@@ -849,6 +877,101 @@ function addItemToGrid(
     return false;
   }
 
+  function sortStash(): boolean {
+    const CAT_ORDER: Record<string, number> = {
+      weapon: 0,
+      gear: 1,
+      repair: 2,
+      ammo: 3,
+      med: 4,
+      valuable: 5,
+    };
+    const RARITY_ORDER: Record<string, number> = {
+      mythic: 6,
+      legendary: 5,
+      epic: 4,
+      rare: 3,
+      uncommon: 2,
+      common: 1,
+    };
+
+    // 1. 先合并同类可堆叠物品（仅合并无个体改装/词条/耐久差异的堆叠）
+    const merged: InventoryItem[] = [];
+    for (const raw of stash.value) {
+      const def = getItemDef(raw.defId);
+      const isPlainStackable =
+        def.maxStack > 1 &&
+        !raw.weaponUpgrade &&
+        !(raw.weaponAffixes && raw.weaponAffixes.length > 0) &&
+        raw.durability === undefined;
+
+      if (isPlainStackable) {
+        let left = raw.quantity;
+        for (const existing of merged) {
+          if (existing.defId !== raw.defId || existing.quantity >= def.maxStack) continue;
+          const add = Math.min(left, def.maxStack - existing.quantity);
+          existing.quantity += add;
+          left -= add;
+          if (left <= 0) break;
+        }
+        if (left > 0) {
+          merged.push({ ...raw, quantity: left });
+        }
+      } else {
+        merged.push({ ...raw });
+      }
+    }
+
+    // 2. 按 类别 → 品质(红→白) → 占格面积(大→小) → 估值(高→低) 排序
+    merged.sort((a, b) => {
+      const da = getItemDef(a.defId);
+      const db = getItemDef(b.defId);
+      const ca = CAT_ORDER[da.category] ?? 9;
+      const cb = CAT_ORDER[db.category] ?? 9;
+      if (ca !== cb) return ca - cb;
+
+      const ra = RARITY_ORDER[da.rarity] ?? 0;
+      const rb = RARITY_ORDER[db.rarity] ?? 0;
+      if (ra !== rb) return rb - ra;
+
+      const areaA = da.gridW * da.gridH;
+      const areaB = db.gridW * db.gridH;
+      if (areaA !== areaB) return areaB - areaA;
+
+      if (da.baseValue !== db.baseValue) return db.baseValue - da.baseValue;
+      if (a.defId !== b.defId) return a.defId.localeCompare(b.defId);
+      return b.quantity - a.quantity;
+    });
+
+    // 3. 在临时列表中重新排布（尝试原方向，放不下则尝试旋转 90°）
+    const nextPlaced: InventoryItem[] = [];
+    for (const item of merged) {
+      let cell = findFreeCellInGrid(nextPlaced, stashCols.value, stashRows.value, item.defId, false);
+      let rot = false;
+      if (!cell) {
+        const def = getItemDef(item.defId);
+        if (def.gridW !== def.gridH) {
+          cell = findFreeCellInGrid(nextPlaced, stashCols.value, stashRows.value, item.defId, true);
+          rot = true;
+        }
+      }
+      if (!cell) {
+        // 极少数极端情况兜底：放弃重排，保证绝对不丢任何物品
+        return false;
+      }
+      nextPlaced.push({
+        ...item,
+        gridX: cell.x,
+        gridY: cell.y,
+        rotated: rot,
+      });
+    }
+
+    stash.value = nextPlaced;
+    saveProfile();
+    return true;
+  }
+
   function sellStashItem(uid: string): void {
     sellContainerItem('stash', uid);
   }
@@ -926,6 +1049,29 @@ function addItemToGrid(
       return { ok: false, message: `金币不足（需要 🪙${res.cost.toLocaleString()}）` };
     }
 
+    // 校验仓库中所需收藏品材料是否充足
+    for (const req of res.materials) {
+      const owned = stash.value.reduce((s, it) => (it.defId === req.defId ? s + it.quantity : s), 0);
+      if (owned < req.count) {
+        const mDef = getItemDef(req.defId);
+        return { ok: false, message: `仓库材料不足：需要 ${mDef.shortName} ×${req.count}（当前 ${owned}）` };
+      }
+    }
+
+    // 扣除仓库材料
+    for (const req of res.materials) {
+      let left = req.count;
+      for (let i = stash.value.length - 1; i >= 0 && left > 0; i--) {
+        if (stash.value[i].defId !== req.defId) continue;
+        const take = Math.min(left, stash.value[i].quantity);
+        stash.value[i].quantity -= take;
+        left -= take;
+        if (stash.value[i].quantity <= 0) {
+          stash.value.splice(i, 1);
+        }
+      }
+    }
+
     roubles.value -= res.cost;
     if (location === 'equipped') {
       loadout.value = { ...loadout.value, weaponUpgrade: res.upgrade };
@@ -934,6 +1080,39 @@ function addItemToGrid(
     }
     saveProfile();
     return { ok: true, message: res.message };
+  }
+
+  function upgradeSafeBox(): { ok: boolean; message: string } {
+    const nextTier = getNextSafeBoxTierDef(safeBoxLevel.value);
+    if (!nextTier) {
+      return { ok: false, message: '安全箱已达最高等级（3×3 钛金安全箱）' };
+    }
+    if (roubles.value < nextTier.costRoubles) {
+      return { ok: false, message: `金币不足（需要 🪙${nextTier.costRoubles.toLocaleString()}）` };
+    }
+    for (const req of nextTier.materials) {
+      const owned = stash.value.reduce((s, it) => (it.defId === req.defId ? s + it.quantity : s), 0);
+      if (owned < req.count) {
+        const mDef = getItemDef(req.defId);
+        return { ok: false, message: `仓库收藏品不足：需要 ${mDef.shortName} ×${req.count}（当前 ${owned}）` };
+      }
+    }
+    for (const req of nextTier.materials) {
+      let left = req.count;
+      for (let i = stash.value.length - 1; i >= 0 && left > 0; i--) {
+        if (stash.value[i].defId !== req.defId) continue;
+        const take = Math.min(left, stash.value[i].quantity);
+        stash.value[i].quantity -= take;
+        left -= take;
+        if (stash.value[i].quantity <= 0) {
+          stash.value.splice(i, 1);
+        }
+      }
+    }
+    roubles.value -= nextTier.costRoubles;
+    safeBoxLevel.value = nextTier.level;
+    saveProfile();
+    return { ok: true, message: `扩容成功！当前为 ${nextTier.name}（${nextTier.cols}×${nextTier.rows}）` };
   }
 
   function rerollWeaponAffixesInstance(
@@ -976,7 +1155,7 @@ function addItemToGrid(
     const def = getItemDef(defId);
     if (roubles.value < def.baseValue) return false;
     const qty = def.category === 'ammo' ? 30 : def.category === 'repair' ? (def.repairStock ?? 60) : 1;
-    if (!addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, defId, qty)) return false;
+    if (!addItemToGrid(stash.value, stashCols.value, stashRows.value, defId, qty)) return false;
     if (!WEAPON_AFFIX_CONFIG.shopWeaponsClean && def.category === 'weapon') {
       const added = stash.value[stash.value.length - 1];
       if (added) {
@@ -1090,8 +1269,8 @@ function addItemToGrid(
     if (
       addItemToGrid(
         pockets.value,
-        POCKET_COLS,
-        POCKET_ROWS,
+        pocketCols.value,
+        pocketRows.value,
         item.defId,
         item.quantity,
         undefined,
@@ -1139,9 +1318,9 @@ function addItemToGrid(
 
     let placed = false;
     if (targetContainer === 'pocket') {
-      placed = addItemToGrid(pockets.value, POCKET_COLS, POCKET_ROWS, item.defId, item.quantity, gx, gy, nextRot, item);
+      placed = addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
     } else if (targetContainer === 'safe') {
-      placed = addItemToGrid(safeBox.value, SAFE_COLS, SAFE_ROWS, item.defId, item.quantity, gx, gy, nextRot, item);
+      placed = addItemToGrid(safeBox.value, safeCols.value, safeRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
     } else if (targetContainer === 'bag' && bagCols.value > 0) {
       placed = addItemToGrid(raidBackpack.value, bagCols.value, bagRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
     } else {
@@ -1166,9 +1345,9 @@ function addItemToGrid(
 
   function useCarriedItem(uid: string): void {
     const containers: { kind: GridContainerKind; list: InventoryItem[]; cols: number; rows: number }[] = [
-      { kind: 'pocket', list: pockets.value, cols: POCKET_COLS, rows: POCKET_ROWS },
+      { kind: 'pocket', list: pockets.value, cols: pocketCols.value, rows: pocketRows.value },
       { kind: 'bag', list: raidBackpack.value, cols: bagCols.value, rows: bagRows.value },
-      { kind: 'safe', list: safeBox.value, cols: SAFE_COLS, rows: SAFE_ROWS },
+      { kind: 'safe', list: safeBox.value, cols: safeCols.value, rows: safeRows.value },
     ];
     for (const c of containers) {
       const idx = c.list.findIndex((i) => i.uid === uid);
@@ -1260,13 +1439,13 @@ function addItemToGrid(
     if (summary.status === 'extracted') {
       const unplacedPockets: InventoryItem[] = [];
       for (const item of pockets.value) {
-        if (!addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, item.defId, item.quantity, undefined, undefined, Boolean(item.rotated), item)) {
+        if (!addItemToGrid(stash.value, stashCols.value, stashRows.value, item.defId, item.quantity, undefined, undefined, Boolean(item.rotated), item)) {
           unplacedPockets.push(item);
         }
       }
       const unplacedBag: InventoryItem[] = [];
       for (const item of raidBackpack.value) {
-        if (!addItemToGrid(stash.value, STASH_COLS, STASH_ROWS, item.defId, item.quantity, undefined, undefined, Boolean(item.rotated), item)) {
+        if (!addItemToGrid(stash.value, stashCols.value, stashRows.value, item.defId, item.quantity, undefined, undefined, Boolean(item.rotated), item)) {
           unplacedBag.push(item);
         }
       }
@@ -1357,9 +1536,18 @@ function addItemToGrid(
     activeAmmoDef,
     realReserveAmmo,
     stash,
+    stashCols,
+    stashRows,
+    pocketCols,
+    pocketRows,
+    syncStorageDimensions,
     pockets,
     safeBox,
+    safeBoxLevel,
+    safeCols,
+    safeRows,
     raidBackpack,
+    upgradeSafeBox,
     carriedItems,
     bagCols,
     bagRows,
@@ -1385,6 +1573,7 @@ function addItemToGrid(
     unequipSlot,
     repairEquippedWithKit,
     sellStashItem,
+    sortStash,
     sellContainerItem,
     quickTransferItem,
     upgradeWeaponInstance,

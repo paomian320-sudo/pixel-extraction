@@ -86,6 +86,8 @@ export const RANGED_ENEMY_CONFIG = {
     bulletPenLevel: 2,
     /** 基础开火间隔（毫秒，× attackIntervalMult） */
     fireIntervalMs: 950,
+    /** 默认体型/高度缩放倍率 */
+    defaultScale: 0.75,
   },
 
   /** 2.2 精英 AK 佣兵（中高甲远程单位，可刷新词条） */
@@ -108,6 +110,8 @@ export const RANGED_ENEMY_CONFIG = {
     bulletPenLevel: 3,
     /** 基础开火间隔（毫秒，× attackIntervalMult） */
     fireIntervalMs: 820,
+    /** 默认体型/高度缩放倍率 */
+    defaultScale: 0.75,
   },
 
   /** 2.3 据点首领「铁砧」（BOSS 重甲枪手，必带 2 个词条） */
@@ -128,6 +132,8 @@ export const RANGED_ENEMY_CONFIG = {
     bulletPenLevel: 4,
     /** 基础开火间隔（毫秒，× attackIntervalMult） */
     fireIntervalMs: 680,
+    /** 默认体型/高度缩放倍率 */
+    defaultScale: 0.95,
   },
 };
 
@@ -170,6 +176,8 @@ export const MILITIA_ENEMY_CONFIG = {
     penLevel: 2,
     /** 命中玩家击退距离（像素） */
     knockbackPx: 14,
+    /** 默认体型/高度缩放倍率 */
+    defaultScale: 0.78,
   },
 
   /** 3.2 废土狼牙棒民兵 */
@@ -192,6 +200,8 @@ export const MILITIA_ENEMY_CONFIG = {
     penLevel: 3,
     /** 命中玩家击退距离（像素） */
     knockbackPx: 18,
+    /** 默认体型/高度缩放倍率 */
+    defaultScale: 0.78,
   },
 };
 
@@ -217,9 +227,255 @@ export const SMUGGLER_ENEMY_CONFIG = {
   bulletDamage: 6,
   bulletPenLevel: 1,
   fireIntervalMs: 1800,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 0.75,
 };
 
-/** 5. 敌人词条刷新概率配置 */
+/** 5. 重机枪兵精英配置（负重慢步 → 预热 → 站桩扫射 → 散热换链） */
+export const HEAVY_GUNNER_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [1, 2] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 220,
+  /** 基础护甲耐久值（× armorDurabilityMult） */
+  armorDurability: 150,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [4, 5] as [number, number],
+  /** 负重追击移动速度（像素/秒，× speedMult） */
+  chaseSpeed: 62,
+  /** 巡逻移动速度（像素/秒，× speedMult） */
+  patrolSpeed: 40,
+  /** 警戒发现距离（像素） */
+  aggroRangePx: 460,
+  /** 子弹最大射程（像素） */
+  attackRangePx: 480,
+  /** 单发伤害（× damageMult，低单发高射速） */
+  bulletDamage: 8,
+  /** 子弹穿甲等级 */
+  bulletPenLevel: 3,
+  /** 子弹飞行速度（像素/秒） */
+  bulletSpeedPx: 500,
+  /** 连射开火间隔（毫秒，越小越快） */
+  fireIntervalMs: 115,
+  /** 单条弹链连射发数 */
+  burstMagSize: 24,
+  /** 扫射散布角度（度） */
+  spreadDeg: 11,
+  /** 发现目标后枪管预热前摇（毫秒，给玩家找掩体时间） */
+  windupMs: 700,
+  /** 打空弹链后的散热换链窗口（毫秒，玩家最佳反打时机） */
+  cooldownMs: 2800,
+  /** 附带 1 条精英词条的概率 */
+  affixChance: 0.5,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 1.08,
+};
+
+/** 6. 荒原猎犬配置（高速近战突进，巡逻慢走 → 奔跑扑咬） */
+export const WASTELAND_HOUND_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [2, 3] as [number, number],
+  /** 基础生命值 */
+  hp: 65,
+  /** 基础护甲耐久（野兽无护甲默认 0） */
+  armorDurability: 0,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [1, 1] as [number, number],
+  /** 奔跑追击速度（px/s） */
+  chaseSpeed: 178,
+  /** 巡逻慢走速度（px/s） */
+  patrolSpeed: 72,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 460,
+  /** 扑咬攻击距离（px） */
+  attackRangePx: 54,
+  /** 撕咬冷却（ms） */
+  attackCooldownMs: 850,
+  /** 撕咬伤害 */
+  damage: 14,
+  /** 等效穿甲等级 */
+  penLevel: 2,
+  /** 击退距离（px） */
+  knockbackPx: 14,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 0.78,
+};
+
+/** 7. 酸液囊兽配置（远程抛物线吐酸 → 落地溅射 → 残留腐蚀毒池） */
+export const ACID_SAC_BEAST_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [1, 2] as [number, number],
+  /** 基础生命值 */
+  hp: 135,
+  /** 基础护甲耐久 */
+  armorDurability: 45,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [2, 3] as [number, number],
+  /** 爬行追击速度（px/s） */
+  chaseSpeed: 68,
+  /** 巡逻移动速度（px/s） */
+  patrolSpeed: 42,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 480,
+  /** 吐酸最大射程（px） */
+  attackRangePx: 420,
+  /** 吐酸前摇蓄力（ms） */
+  windupMs: 650,
+  /** 吐酸冷却（ms） */
+  attackCooldownMs: 2800,
+  /** 酸弹直击伤害 */
+  projectileDamage: 16,
+  /** 酸弹穿甲等级 */
+  projectilePenLevel: 2,
+  /** 酸弹抛物线飞行时长（ms） */
+  flightTimeMs: 720,
+  /** 落地毒池半径（px） */
+  puddleRadiusPx: 54,
+  /** 毒池持续时长（ms） */
+  puddleDurationMs: 4500,
+  /** 毒池伤害跳频（ms） */
+  puddleTickMs: 600,
+  /** 毒池单次腐蚀伤害 */
+  puddleDamage: 5,
+  /** 毒池减速比例（0~0.7） */
+  puddleSlowFactor: 0.35,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 0.88,
+};
+
+/** 8. 腐肉爬行者配置（伏击型：潜伏装死 → 靠近惊醒 → 爬行飞扑） */
+export const CARRION_CRAWLER_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [2, 3] as [number, number],
+  /** 基础生命值 */
+  hp: 85,
+  /** 基础护甲耐久 */
+  armorDurability: 20,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [1, 2] as [number, number],
+  /** 潜伏惊醒触发距离（px） */
+  awakenRangePx: 230,
+  /** 惊醒起身耗时（ms） */
+  awakenMs: 720,
+  /** 爬行追击速度（px/s） */
+  chaseSpeed: 128,
+  /** 巡逻移动速度（px/s） */
+  patrolSpeed: 45,
+  /** 飞扑触发距离（px） */
+  pounceRangePx: 140,
+  /** 飞扑冲刺速度（px/s） */
+  pounceSpeed: 310,
+  /** 飞扑冷却（ms） */
+  pounceCooldownMs: 2600,
+  /** 扑击伤害 */
+  damage: 18,
+  /** 等效穿甲等级 */
+  penLevel: 2,
+  /** 击退距离（px） */
+  knockbackPx: 18,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 0.82,
+};
+
+/** 9. 穴居虫巢配置（固定可摧毁建筑：首次触发出 2 只，触发范围内每 2~8s 出 1 只，上限 5 只） */
+export const BURROW_NEST_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [1, 2] as [number, number],
+  /** 巢穴基础生命值 */
+  hp: 260,
+  /** 巢穴基础护甲耐久 */
+  armorDurability: 40,
+  /** 巢穴护甲等级区间 [最小, 最大] */
+  armorLevelRange: [1, 2] as [number, number],
+  /** 玩家进入该范围（px）或巢穴受击后激活出虫 */
+  triggerRangePx: 460,
+  /** 首次触发立即生成的虫子数量 */
+  initialSpawnCount: 2,
+  /** 之后每次出虫随机间隔（毫秒）[最短, 最长] */
+  spawnIntervalMsRange: [2000, 8000] as [number, number],
+  /** 单个巢穴同时存活虫子数量上限 */
+  maxAliveBugs: 5,
+  /** 黑虫生成比例（0~1，0.7 = 70% 黑虫 + 30% 红虫） */
+  blackBugRatio: 0.7,
+  /** 该巢穴生成虫子的等级（1~6，0 表示随巢穴等级） */
+  spawnBugLevel: 0,
+  /** 该巢穴生成虫子的血量倍率 */
+  spawnBugHpMult: 1.0,
+  /** 该巢穴生成虫子的伤害倍率 */
+  spawnBugDamageMult: 1.0,
+  /** 该巢穴生成虫子的移速倍率 */
+  spawnBugSpeedMult: 1.0,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 1.0,
+};
+
+/** 10. 黑色撕咬虫配置（独立个体：低血高速冲刺咬击） */
+export const BURROW_BLACK_BUG_CONFIG = {
+  /** 每局荒野额外独立刷新数量区间 [最少, 最多] */
+  spawnCountRange: [0, 0] as [number, number],
+  /** 基础生命值 */
+  hp: 38,
+  /** 基础护甲耐久 */
+  armorDurability: 0,
+  /** 护甲等级区间 */
+  armorLevelRange: [1, 1] as [number, number],
+  /** 冲刺追击速度（px/s） */
+  chaseSpeed: 165,
+  /** 巡逻移动速度（px/s） */
+  patrolSpeed: 72,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 500,
+  /** 撕咬距离（px） */
+  attackRangePx: 42,
+  /** 撕咬冷却（ms） */
+  attackCooldownMs: 780,
+  /** 撕咬伤害 */
+  damage: 9,
+  /** 穿甲等级 */
+  penLevel: 1,
+  /** 击退距离（px） */
+  knockbackPx: 10,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 0.95,
+};
+
+/** 11. 红色自爆虫配置（独立个体：被玩家打死不爆；主动引爆波及敌人 10% 伤害 + 3 米击退） */
+export const BURROW_RED_BUG_CONFIG = {
+  /** 每局荒野额外独立刷新数量区间 [最少, 最多] */
+  spawnCountRange: [0, 0] as [number, number],
+  /** 基础生命值 */
+  hp: 46,
+  /** 基础护甲耐久 */
+  armorDurability: 0,
+  /** 护甲等级区间 */
+  armorLevelRange: [1, 1] as [number, number],
+  /** 冲刺逼近速度（px/s） */
+  chaseSpeed: 148,
+  /** 巡逻移动速度（px/s） */
+  patrolSpeed: 64,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 500,
+  /** 触发自爆预警的距离（px） */
+  warningTriggerRangePx: 68,
+  /** 预警倒计时（ms） */
+  warningDurationMs: 760,
+  /** 爆炸伤害半径（px） */
+  blastRadiusPx: 120,
+  /** 对玩家的爆炸伤害 */
+  explosionDamage: 32,
+  /** 爆炸穿甲等级 */
+  explosionPenLevel: 3,
+  /** 对周围其他敌人的伤害倍率（0.1 = 10%） */
+  enemySplashDamageRatio: 0.1,
+  /** 爆炸击退敌人距离（px，3 米 ≈ 96px） */
+  enemyKnockbackPx: 96,
+  /** 爆炸击退玩家距离（px） */
+  playerKnockbackPx: 52,
+  /** 默认体型/高度缩放倍率 */
+  defaultScale: 1.0,
+};
+
+/** 12. 敌人词条刷新概率配置 */
 export const ENEMY_AFFIX_CONFIG = {
   /** 民兵聚堆中指定第 1 名为“民兵小队长”并附带 1 条词条的概率 */
   militiaLeaderChance: 0.7,

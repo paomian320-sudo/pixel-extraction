@@ -67,12 +67,21 @@ export type SpecialUpgradeEffect =
   | { kind: 'pelletPlus'; count: number } // 霰弹每次发射额外弹丸数
   | { kind: 'damageBonusVsArmor'; percent: number }; // 对护甲额外伤害百分比
 
+export interface UpgradeMaterialReq {
+  /** 所需收藏品/材料物品 ID（对应 items.ts 中 ITEM_CATALOG 的 key） */
+  defId: string;
+  /** 所需数量 */
+  count: number;
+}
+
 export interface SpecialUpgradeDef {
   id: string;
   label: string;
   icon: string;
-  /** 解锁特殊改装所需卢布（₽） */
+  /** 解锁特殊改装所需金币 */
   cost: number;
+  /** 解锁特殊改装所需收藏品材料（可为空数组） */
+  materials?: UpgradeMaterialReq[];
   effect: SpecialUpgradeEffect;
 }
 
@@ -81,6 +90,8 @@ export interface WeaponDimensionUpgradeDef {
   levels: [UpgradeEffectPerLevel, UpgradeEffectPerLevel];
   /** [Lv.1 花费, Lv.2 花费] */
   costs: [number, number];
+  /** [Lv.1 所需材料列表, Lv.2 所需材料列表] */
+  materials?: [UpgradeMaterialReq[], UpgradeMaterialReq[]];
 }
 
 export interface WeaponUpgradeConfig {
@@ -95,29 +106,34 @@ export interface WeaponUpgradeConfig {
  * 注：自制弹弓（slingshot）定位为 0 成本入门过渡武器，不开放改装。
  */
 export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
-  /** 1. M9 手枪 (pistol) — 满改总价: 27,300₽ */
+  /** 1. M9 手枪 (pistol) — 轻武器档位（Lv1 绿/蓝 → Lv2 紫 → 特殊 金） */
   pistol: {
     weaponId: 'pistol',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 5 }, { damageAdd: 8 }],
         costs: [1500, 3600],
+        materials: [[{ defId: 'loot_bolts', count: 1 }], [{ defId: 'loot_intel', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 3 }, { magAdd: 4 }],
         costs: [1200, 2700],
+        materials: [[{ defId: 'loot_copper_wire', count: 1 }], [{ defId: 'loot_sat_phone', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 2 }, { rangeAdd: 3 }],
         costs: [1200, 2400],
+        materials: [[{ defId: 'loot_usb', count: 1 }], [{ defId: 'loot_surveyor', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 50 }, { fireRateMsOff: 80 }],
         costs: [1800, 4200],
+        materials: [[{ defId: 'loot_radio', count: 1 }], [{ defId: 'loot_gold_watch', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.02 }, { movePenaltyOff: 0.02 }],
         costs: [900, 1800],
+        materials: [[{ defId: 'loot_tape', count: 1 }], [{ defId: 'loot_sat_phone', count: 1 }]],
       },
     },
     special: {
@@ -125,33 +141,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '冰弹头',
       icon: '❄️',
       cost: 6000,
+      materials: [{ defId: 'loot_gpu', count: 1 }],
       effect: { kind: 'slowOnHit', slowPercent: 0.2, durationMs: 2000 },
     },
   },
 
-  /** 2. MP5 冲锋枪 (smg) — 满改总价: 30,900₽ */
+  /** 2. MP5 冲锋枪 (smg) — 轻武器档位（Lv1 绿/蓝 → Lv2 紫 → 特殊 金） */
   smg: {
     weaponId: 'smg',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 3 }, { damageAdd: 5 }],
         costs: [1800, 4500],
+        materials: [[{ defId: 'loot_usb', count: 1 }], [{ defId: 'loot_intel', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 5 }, { magAdd: 10 }],
         costs: [1500, 3600],
+        materials: [[{ defId: 'loot_bolts', count: 1 }], [{ defId: 'loot_sat_phone', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 1 }, { rangeAdd: 2 }],
         costs: [1500, 3000],
+        materials: [[{ defId: 'loot_radio', count: 1 }], [{ defId: 'loot_surveyor', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 10 }, { fireRateMsOff: 17 }],
         costs: [2100, 4800],
+        materials: [[{ defId: 'loot_battery_pack', count: 1 }], [{ defId: 'loot_gold_watch', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.02 }, { movePenaltyOff: 0.02 }],
         costs: [900, 1800],
+        materials: [[{ defId: 'loot_copper_wire', count: 1 }], [{ defId: 'loot_sat_phone', count: 1 }]],
       },
     },
     special: {
@@ -159,33 +181,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '冲击弹头',
       icon: '💨',
       cost: 5400,
+      materials: [{ defId: 'loot_gold_bar', count: 1 }],
       effect: { kind: 'knockback', knockbackM: 0.5 },
     },
   },
 
-  /** 3. 犀牛冲锋枪 (rhino) — 满改总价: 32,100₽ */
+  /** 3. 犀牛冲锋枪 (rhino) — 轻武器档位（Lv1 绿/蓝 → Lv2 紫 → 特殊 金） */
   rhino: {
     weaponId: 'rhino',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 2 }, { damageAdd: 3 }],
         costs: [1500, 3000],
+        materials: [[{ defId: 'loot_usb', count: 1 }], [{ defId: 'loot_intel', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 10 }, { magAdd: 16 }],
         costs: [1800, 4200],
+        materials: [[{ defId: 'loot_battery_pack', count: 1 }], [{ defId: 'loot_sat_phone', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 1 }, { rangeAdd: 2 }],
         costs: [1200, 2400],
+        materials: [[{ defId: 'loot_silver_watch', count: 1 }], [{ defId: 'loot_surveyor', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 5 }, { fireRateMsOff: 8 }],
         costs: [2400, 5400],
+        materials: [[{ defId: 'loot_radio', count: 1 }], [{ defId: 'loot_gold_watch', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.02 }, { movePenaltyOff: 0.02 }],
         costs: [900, 1800],
+        materials: [[{ defId: 'loot_powerbank', count: 1 }], [{ defId: 'loot_sat_phone', count: 1 }]],
       },
     },
     special: {
@@ -193,33 +221,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '吸血弹头',
       icon: '🩸',
       cost: 7500,
+      materials: [{ defId: 'loot_medal_box', count: 1 }],
       effect: { kind: 'healOnKill', healAmount: 5 },
     },
   },
 
-  /** 4. AK-74 步枪 (rifle) — 满改总价: 46,200₽ */
+  /** 4. AK-74 步枪 (rifle) — 主力步枪档位（Lv1 蓝/紫 → Lv2 金 → 特殊 红） */
   rifle: {
     weaponId: 'rifle',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 5 }, { damageAdd: 8 }],
         costs: [2400, 6000],
+        materials: [[{ defId: 'loot_intel', count: 1 }], [{ defId: 'loot_gpu', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 5 }, { magAdd: 10 }],
         costs: [1800, 4200],
+        materials: [[{ defId: 'loot_battery_pack', count: 1 }], [{ defId: 'loot_medal_box', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 2 }, { rangeAdd: 3 }],
         costs: [2100, 4500],
+        materials: [[{ defId: 'loot_surveyor', count: 1 }], [{ defId: 'loot_mandel_cpu', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 20 }, { fireRateMsOff: 30 }],
         costs: [2700, 6600],
+        materials: [[{ defId: 'loot_sat_phone', count: 1 }], [{ defId: 'loot_gold_bar', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.03 }, { movePenaltyOff: 0.03 }],
         costs: [1200, 2700],
+        materials: [[{ defId: 'loot_radio', count: 1 }], [{ defId: 'loot_medal_box', count: 1 }]],
       },
     },
     special: {
@@ -227,33 +261,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '穿甲弹头',
       icon: '🔩',
       cost: 12000,
+      materials: [{ defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'pierce', enabled: true },
     },
   },
 
-  /** 5. M4A1 步枪 (m4a1) — 满改总价: 43,500₽ */
+  /** 5. M4A1 步枪 (m4a1) — 主力步枪档位（Lv1 蓝/紫 → Lv2 金 → 特殊 红） */
   m4a1: {
     weaponId: 'm4a1',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 4 }, { damageAdd: 7 }],
         costs: [2400, 5400],
+        materials: [[{ defId: 'loot_intel', count: 1 }], [{ defId: 'loot_gpu', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 5 }, { magAdd: 10 }],
         costs: [1800, 4200],
+        materials: [[{ defId: 'loot_battery_pack', count: 1 }], [{ defId: 'loot_medal_box', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 2 }, { rangeAdd: 3 }],
         costs: [2100, 4500],
+        materials: [[{ defId: 'loot_surveyor', count: 1 }], [{ defId: 'loot_mandel_cpu', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 15 }, { fireRateMsOff: 25 }],
         costs: [2700, 6000],
+        materials: [[{ defId: 'loot_sat_phone', count: 1 }], [{ defId: 'loot_gold_bar', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.03 }, { movePenaltyOff: 0.03 }],
         costs: [1200, 2700],
+        materials: [[{ defId: 'loot_radio', count: 1 }], [{ defId: 'loot_gpu', count: 1 }]],
       },
     },
     special: {
@@ -261,33 +301,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '精准套件',
       icon: '🔭',
       cost: 10500,
+      materials: [{ defId: 'loot_quantum_terminal', count: 1 }],
       effect: { kind: 'spreadReduce', percent: 0.25 },
     },
   },
 
-  /** 6. RPK 轻机枪 (rpk) — 满改总价: 51,000₽ */
+  /** 6. RPK 轻机枪 (rpk) — 重武器档位（Lv1 紫/金 → Lv2 红 → 特殊 双红） */
   rpk: {
     weaponId: 'rpk',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 4 }, { damageAdd: 6 }],
         costs: [2700, 6000],
+        materials: [[{ defId: 'loot_gpu', count: 1 }], [{ defId: 'loot_golden_rifle', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 10 }, { magAdd: 20 }],
         costs: [2400, 6000],
+        materials: [[{ defId: 'loot_intel', count: 1 }], [{ defId: 'loot_quantum_terminal', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 2 }, { rangeAdd: 3 }],
         costs: [1800, 3900],
+        materials: [[{ defId: 'loot_surveyor', count: 1 }], [{ defId: 'loot_heart_of_africa', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 5 }, { fireRateMsOff: 8 }],
         costs: [3000, 6600],
+        materials: [[{ defId: 'loot_mandel_cpu', count: 1 }], [{ defId: 'loot_quantum_terminal', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.05 }, { movePenaltyOff: 0.05 }],
         costs: [1500, 3600],
+        materials: [[{ defId: 'loot_sat_phone', count: 1 }], [{ defId: 'loot_golden_rifle', count: 1 }]],
       },
     },
     special: {
@@ -295,33 +341,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '重型弹头',
       icon: '🐌',
       cost: 13500,
+      materials: [{ defId: 'loot_heart_of_africa', count: 1 }, { defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'slowOnHit', slowPercent: 0.25, durationMs: 3000 },
     },
   },
 
-  /** 7. M870 霰弹枪 (shotgun) — 满改总价: 41,400₽ */
+  /** 7. M870 霰弹枪 (shotgun) — 主力霰弹档位（Lv1 蓝/紫 → Lv2 金 → 特殊 红） */
   shotgun: {
     weaponId: 'shotgun',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 2 }, { damageAdd: 3 }],
         costs: [2100, 4800],
+        materials: [[{ defId: 'loot_intel', count: 1 }], [{ defId: 'loot_gpu', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 2 }, { magAdd: 2 }],
         costs: [1800, 3900],
+        materials: [[{ defId: 'loot_battery_pack', count: 1 }], [{ defId: 'loot_medal_box', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 1 }, { rangeAdd: 2 }],
         costs: [1500, 3300],
+        materials: [[{ defId: 'loot_radio', count: 1 }], [{ defId: 'loot_gold_bar', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 100 }, { fireRateMsOff: 150 }],
         costs: [2700, 6000],
+        materials: [[{ defId: 'loot_sat_phone', count: 1 }], [{ defId: 'loot_mandel_cpu', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.03 }, { movePenaltyOff: 0.03 }],
         costs: [1200, 2700],
+        materials: [[{ defId: 'loot_usb', count: 1 }], [{ defId: 'loot_medal_box', count: 1 }]],
       },
     },
     special: {
@@ -329,33 +381,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '扩展弹仓',
       icon: '💣',
       cost: 11400,
+      materials: [{ defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'pelletPlus', count: 1 },
     },
   },
 
-  /** 8. SKS 射手步枪 (dmr) — 满改总价: 60,300₽ */
+  /** 8. SKS 射手步枪 (dmr) — 重武器档位（Lv1 紫/金 → Lv2 红 → 特殊 双红） */
   dmr: {
     weaponId: 'dmr',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 10 }, { damageAdd: 15 }],
         costs: [3600, 9000],
+        materials: [[{ defId: 'loot_mandel_cpu', count: 1 }], [{ defId: 'loot_quantum_terminal', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 3 }, { magAdd: 5 }],
         costs: [2100, 4800],
+        materials: [[{ defId: 'loot_intel', count: 1 }], [{ defId: 'loot_golden_rifle', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 5 }, { rangeAdd: 10 }],
         costs: [2700, 6000],
+        materials: [[{ defId: 'loot_surveyor', count: 1 }], [{ defId: 'loot_heart_of_africa', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 100 }, { fireRateMsOff: 150 }],
         costs: [3600, 8400],
+        materials: [[{ defId: 'loot_gpu', count: 1 }], [{ defId: 'loot_quantum_terminal', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.03 }, { movePenaltyOff: 0.03 }],
         costs: [1500, 3600],
+        materials: [[{ defId: 'loot_gold_watch', count: 1 }], [{ defId: 'loot_golden_rifle', count: 1 }]],
       },
     },
     special: {
@@ -363,33 +421,39 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '反器材弹头',
       icon: '🛡️',
       cost: 15000,
+      materials: [{ defId: 'loot_quantum_terminal', count: 1 }, { defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'damageBonusVsArmor', percent: 0.2 },
     },
   },
 
-  /** 9. M24 狙击步枪 (sniper) — 满改总价: 71,400₽ */
+  /** 9. M24 狙击步枪 (sniper) — 顶级狙击档位（Lv1 紫/金 → Lv2 红 → 特殊 双红） */
   sniper: {
     weaponId: 'sniper',
     dimensions: {
       damage: {
         levels: [{ damageAdd: 15 }, { damageAdd: 25 }],
         costs: [4500, 12000],
+        materials: [[{ defId: 'loot_gpu', count: 1 }], [{ defId: 'loot_heart_of_africa', count: 1 }]],
       },
       magSize: {
         levels: [{ magAdd: 2 }, { magAdd: 3 }],
         costs: [2400, 5400],
+        materials: [[{ defId: 'loot_medal_box', count: 1 }], [{ defId: 'loot_quantum_terminal', count: 1 }]],
       },
       range: {
         levels: [{ rangeAdd: 10 }, { rangeAdd: 20 }],
         costs: [3000, 7500],
+        materials: [[{ defId: 'loot_surveyor', count: 1 }], [{ defId: 'loot_heart_of_africa', count: 1 }]],
       },
       fireRate: {
         levels: [{ fireRateMsOff: 100 }, { fireRateMsOff: 200 }],
         costs: [4500, 10500],
+        materials: [[{ defId: 'loot_mandel_cpu', count: 1 }], [{ defId: 'loot_golden_rifle', count: 1 }]],
       },
       moveSpeed: {
         levels: [{ movePenaltyOff: 0.03 }, { movePenaltyOff: 0.03 }],
         costs: [1500, 3600],
+        materials: [[{ defId: 'loot_gold_bar', count: 1 }], [{ defId: 'loot_quantum_terminal', count: 1 }]],
       },
     },
     special: {
@@ -397,6 +461,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
       label: '标记弹头',
       icon: '🔴',
       cost: 16500,
+      materials: [{ defId: 'loot_heart_of_africa', count: 1 }, { defId: 'loot_quantum_terminal', count: 1 }],
       effect: { kind: 'slowOnHit', slowPercent: 0.15, durationMs: 4000 },
     },
   },

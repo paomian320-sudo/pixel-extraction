@@ -13,6 +13,33 @@ export interface CrosshairUpdatePayload {
   targetSize?: number;
 }
 
+export interface CombatLogEntry {
+  id: number;
+  side: 'player' | 'enemy' | 'env';
+  actor: string;
+  weapon?: string;
+  bulletTier?: number; // 1..6 用于品质色高亮
+  target: string;
+  penetrated?: boolean;
+  armorDamage?: number;
+  healthDamage?: number;
+  tags?: string[]; // 如 ['弹丸升级', '双发扳机', '流血', '破甲', '击杀', '油桶']
+}
+
+export interface TargetEnemyInfo {
+  name: string;
+  level: number;
+  avatarSrc: string;
+  isSheet?: boolean;
+  tint?: string;
+  affixes: { label: string; color: string }[];
+  armorLevel: number;
+  armor: number;
+  maxArmor: number;
+  hp: number;
+  maxHp: number;
+}
+
 export interface GameEvents {
   'hud:update': HudSnapshot;
   'crosshair:update': CrosshairUpdatePayload;
@@ -27,6 +54,8 @@ export interface GameEvents {
   'player:armor-sync': { headCurrent: number; bodyCurrent: number };
   'raid:end': RaidSummary;
   'raid:log': { text: string; tone?: 'info' | 'warn' | 'loot' | 'danger' };
+  'combat:log': Omit<CombatLogEntry, 'id'>;
+  'target:update': TargetEnemyInfo | null;
   'raid:ready': undefined;
 }
 

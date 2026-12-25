@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import ConfigSettingsModal from '@/components/ConfigSettingsModal.vue';
 import { useGameStore } from '@/core/gameStore';
 
 const emit = defineEmits<{ enter: [] }>();
 const store = useGameStore();
 const showControls = ref(false);
 const confirmReset = ref(false);
+const showConfigModal = ref(false);
 
 const completedQuests = computed(
   () => store.quests.filter((q) => q.claimed).length
@@ -68,6 +70,9 @@ function handleResetProfile(): void {
         <button class="enter-btn" @click="emit('enter')">
           进入整备仓库 // ENTER HIDEOUT
         </button>
+        <button class="sec-btn" @click="showConfigModal = true">
+          ⚙️ 配置设置
+        </button>
         <button class="sec-btn" @click="showControls = !showControls">
           {{ showControls ? '收起操作指南' : '操作指南' }}
         </button>
@@ -91,6 +96,8 @@ function handleResetProfile(): void {
         <div class="ctrl-item"><kbd>4 / 5</kbd> <span>快捷使用医疗品</span></div>
       </div>
     </div>
+
+    <ConfigSettingsModal v-if="showConfigModal" @close="showConfigModal = false" />
   </div>
 </template>
 

@@ -1,7 +1,10 @@
 import {
   MAP_TILE_PALETTE,
+  type EnemyFaction,
+  type FactionDef,
   type MapDocument,
   type MapDocMode,
+  type PlacedCollider,
   type PlacedContainer,
   type PlacedDoor,
   type PlacedExtract,
@@ -144,7 +147,19 @@ export function exportToTiledJson(doc: MapDocument): TiledMapJson {
       { name: 'hitboxH', type: 'int', value: p.hitboxH },
       { name: 'isLowCover', type: 'bool', value: Boolean(p.isLowCover) },
       { name: 'isGround', type: 'bool', value: Boolean(p.isGround) },
+      { name: 'ignoreCollision', type: 'bool', value: Boolean(p.ignoreCollision) },
     ],
+  }));
+
+  const colliders: TiledObject[] = (doc.colliders ?? []).map((col) => ({
+    id: nextObjId++,
+    name: col.blockBullets ? 'collider_solid' : 'collider_move',
+    type: 'collider',
+    x: col.x,
+    y: col.y,
+    width: col.w,
+    height: col.h,
+    properties: [{ name: 'blockBullets', type: 'bool', value: Boolean(col.blockBullets) }],
   }));
 
   const containers: TiledObject[] = doc.containers.map((c) => ({
@@ -161,16 +176,34 @@ export function exportToTiledJson(doc: MapDocument): TiledMapJson {
     ],
   }));
 
-  const spawns: TiledObject[] = doc.spawns.map((s) => ({
-    id: nextObjId++,
-    name: s.kind,
-    type: 'spawn',
-    x: s.x,
-    y: s.y,
-    width: 32,
-    height: 32,
-    properties: [{ name: 'kind', type: 'string', value: s.kind }],
-  }));
+  const spawns: TiledObject[] = doc.spawns.map((s) => {
+    const props: TiledProperty[] = [{ name: 'kind', type: 'string', value: s.kind }];
+    if (s.patrolPoints && s.patrolPoints.length > 0) {
+      props.push({ name: 'patrolPoints', type: 'string', value: JSON.stringify(s.patrolPoints) });
+    }
+    if (s.patrolMode) {
+      props.push({ name: 'patrolMode', type: 'string', value: s.patrolMode });
+    }
+    if (s.patrolWaitMs !== undefined) {
+      props.push({ name: 'patrolWaitMs', type: 'int', value: s.patrolWaitMs });
+    }
+    if (s.scaleOverride !== undefined) {
+      props.push({ name: 'scaleOverride', type: 'float', value: s.scaleOverride });
+    }
+    if (s.faction) {
+      props.push({ name: 'faction', type: 'string', value: s.faction });
+    }
+    return {
+      id: nextObjId++,
+      name: s.kind,
+      type: 'spawn',
+      x: s.x,
+      y: s.y,
+      width: 32,
+      height: 32,
+      properties: props,
+    };
+  });
 
   const extracts: TiledObject[] = doc.extracts.map((e) => ({
     id: nextObjId++,
@@ -209,8 +242,9 @@ export function exportToTiledJson(doc: MapDocument): TiledMapJson {
       { id: 5, name: 'containers', type: 'objectgroup', visible: true, opacity: 1, objects: containers, x: 0, y: 0 },
       { id: 6, name: 'spawns', type: 'objectgroup', visible: true, opacity: 1, objects: spawns, x: 0, y: 0 },
       { id: 7, name: 'extracts', type: 'objectgroup', visible: true, opacity: 1, objects: extracts, x: 0, y: 0 },
+      { id: 8, name: 'colliders', type: 'objectgroup', visible: true, opacity: 1, objects: colliders, x: 0, y: 0 },
     ],
-    nextlayerid: 8,
+    nextlayerid: 9,
     nextobjectid: nextObjId,
     orientation: 'orthogonal',
     renderorder: 'right-down',
@@ -236,6 +270,7 @@ export function exportToTiledJson(doc: MapDocument): TiledMapJson {
       { name: 'docName', type: 'string', value: doc.name },
       { name: 'mode', type: 'string', value: doc.mode },
       { name: 'wallGrid', type: 'string', value: wallGrid.join('') },
+      ...(doc.factions ? [{ name: 'factions', type: 'string' as const, value: JSON.stringify(doc.factions) }] : []),
     ],
   };
 }
@@ -297,6 +332,7 @@ export function importMapJson(raw: unknown): MapDocument {
     const walls: PlacedWall[] = [];
     const doors: PlacedDoor[] = [];
     const props: PlacedProp[] = [];
+    const colliders: PlacedCollider[] = [];
     const containers: PlacedContainer[] = [];
     const spawns: PlacedSpawn[] = [];
     const extracts: PlacedExtract[] = [];
@@ -326,6 +362,18 @@ export function importMapJson(raw: unknown): MapDocument {
             hitboxH: Number(getProp(o, 'hitboxH') ?? o.height ?? 32),
             isLowCover: Boolean(getProp(o, 'isLowCover')),
             isGround: Boolean(getProp(o, 'isGround')),
+            ignoreCollision: Boolean(getProp(o, 'ignoreCollision')),
+          });
+        } else if (layer.name === 'colliders' || kind === 'collider') {
+          const w = Math.max(8, Number(o.width ?? 64));
+          const h = Math.max(8, Number(o.height ?? 64));
+          colliders.push({
+            id: uid,
+            x: o.x,
+            y: o.y,
+            w,
+            h,
+            blockBullets: getProp(o, 'blockBullets') !== false,
           });
         } else if (layer.name === 'containers' || kind === 'container') {
           containers.push({
@@ -336,11 +384,36 @@ export function importMapJson(raw: unknown): MapDocument {
             y: o.y,
           });
         } else if (layer.name === 'spawns' || kind === 'spawn') {
+          let patrolPoints: { x: number; y: number }[] | undefined;
+          const rawPts = getProp(o, 'patrolPoints');
+          if (typeof rawPts === 'string' && rawPts.trim()) {
+            try {
+              const parsed = JSON.parse(rawPts);
+              if (Array.isArray(parsed)) patrolPoints = parsed;
+            } catch {
+              // ignore malformed patrolPoints
+            }
+          }
+          const rawMode = getProp(o, 'patrolMode');
+          const patrolMode: 'loop' | 'pingpong' | undefined =
+            rawMode === 'loop' || rawMode === 'pingpong' ? rawMode : undefined;
+          const rawWait = getProp(o, 'patrolWaitMs');
+          const patrolWaitMs = typeof rawWait === 'number' ? rawWait : undefined;
+          const rawScale = getProp(o, 'scaleOverride');
+          const scaleOverride = typeof rawScale === 'number' && rawScale > 0 ? rawScale : undefined;
+          const rawFaction = getProp(o, 'faction');
+          const faction: EnemyFaction | undefined =
+            typeof rawFaction === 'string' && rawFaction.trim() ? rawFaction.trim() : undefined;
           spawns.push({
             id: uid,
             kind: String(getProp(o, 'kind') ?? o.name ?? 'scavenger') as SpawnKind,
             x: o.x,
             y: o.y,
+            patrolPoints,
+            patrolMode,
+            patrolWaitMs,
+            scaleOverride,
+            faction,
           });
         } else if (layer.name === 'extracts' || kind === 'extract') {
           extracts.push({
@@ -363,6 +436,17 @@ export function importMapJson(raw: unknown): MapDocument {
           })
         : rasterizeLegacyWallsToGrid(walls, cols, rows, tileSize);
 
+    const rawFactions = mapProps.get('factions');
+    let factions: FactionDef[] | undefined;
+    if (typeof rawFactions === 'string' && rawFactions.trim()) {
+      try {
+        const parsed = JSON.parse(rawFactions);
+        if (Array.isArray(parsed)) factions = parsed as FactionDef[];
+      } catch {
+        // ignore invalid factions JSON
+      }
+    }
+
     return {
       version: 1,
       id: docId,
@@ -371,11 +455,13 @@ export function importMapJson(raw: unknown): MapDocument {
       cols,
       rows,
       tileSize,
+      factions,
       ground,
       wallGrid,
       walls,
       doors,
       props,
+      colliders,
       containers,
       spawns,
       extracts,

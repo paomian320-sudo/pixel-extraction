@@ -1,8 +1,15 @@
 import Phaser from 'phaser';
 import { soundEngine } from '@/audio/soundEngine';
 import {
+  ACID_SAC_BEAST_CONFIG,
+  BURROW_BLACK_BUG_CONFIG,
+  BURROW_NEST_CONFIG,
+  BURROW_RED_BUG_CONFIG,
+  CARRION_CRAWLER_CONFIG,
   ENEMY_AFFIX_CONFIG,
+  HEAVY_GUNNER_CONFIG,
   SMUGGLER_ENEMY_CONFIG,
+  WASTELAND_HOUND_CONFIG,
 } from '@/config/enemyConfig';
 import {
   CONTAINER_LOOT_CONFIG,
@@ -17,6 +24,7 @@ import {
   type EnemyAffixId,
 } from '@/data/enemyAffixes';
 import { eventBus } from '@/core/eventBus';
+import { getRandomPoolPrefabs } from '@/data/prefabDatabase';
 import { calcAmmoDamage } from '@/data/ammo';
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
 import { ITEM_CATALOG, getItemDef } from '@/data/items';
@@ -48,7 +56,15 @@ import {
   mergeWallRects,
   rasterizeLegacyWallsToGrid,
 } from '@/game/map/autoTile';
-import type { MapDocument } from '@/data/mapCatalog';
+import {
+  getDefaultFactionForSpawn,
+  loadGlobalFactions,
+  resolveFactionDef,
+  type EnemyFaction,
+  type FactionDef,
+  type MapDocument,
+  type PlacedSpawn,
+} from '@/data/mapCatalog';
 
 interface Bullet extends Phaser.Physics.Arcade.Image {
   damage: number;
@@ -67,11 +83,28 @@ interface Bullet extends Phaser.Physics.Arcade.Image {
   bulletTier?: number;
   enemyArmorWearMult?: number;
   enemyConcussMs?: number;
+  enemyMarkPlayer?: boolean;
+  enemyLifestealOwner?: EnemyEntity;
+  shooterLabel?: string;
   hitIds?: Set<EnemyEntity>;
   fromPlayer: boolean;
 }
 
-type EnemyRank = 'scavenger' | 'mercenary' | 'boss' | 'militia_pipe' | 'militia_bat' | 'smuggler';
+type EnemyRank =
+  | 'scavenger'
+  | 'mercenary'
+  | 'boss'
+  | 'militia_pipe'
+  | 'militia_bat'
+  | 'heavy_gunner'
+  | 'dazhuang'
+  | 'wasteland_hound'
+  | 'acid_sac_beast'
+  | 'carrion_crawler'
+  | 'burrow_nest'
+  | 'burrow_black_bug'
+  | 'burrow_red_bug'
+  | 'smuggler';
 type ObstacleMaterial = 'metal' | 'concrete' | 'wood';
 
 function getBulletTierColor(tier: number): number {
@@ -86,7 +119,18 @@ function getBulletTierColor(tier: number): number {
   }
 }
 
-const LOW_COVER_KEYS = new Set(['prop_barbed_wire', 'prop_hedgehog', 'prop_planter']);
+const LOW_COVER_KEYS = new Set([
+  'prop_barbed_wire',
+  'prop_hedgehog',
+  'prop_planter',
+  'prop_sandbag_stack',
+  'prop_barrier_striped',
+  'prop_barrier_striped_h',
+  'prop_barrier_striped_v',
+  'prop_tire_stack',
+  'prop_tire_stack_h',
+  'prop_tire_stack_v',
+]);
 
 function getObstacleMaterial(key: string): ObstacleMaterial {
   if (key.includes('car') || key.includes('truck') || key.includes('barrel')) return 'metal';
@@ -115,6 +159,12 @@ interface EnemyEntity {
   lastShotAt: number;
   patrolOrigin: Phaser.Math.Vector2;
   patrolTarget: Phaser.Math.Vector2;
+  patrolPoints?: { x: number; y: number }[];
+  patrolMode?: 'loop' | 'pingpong';
+  patrolWaitMs?: number;
+  patrolIndex?: number;
+  patrolDir?: 1 | -1;
+  patrolWaitUntil?: number;
   aiPhase: 'move' | 'hold';
   aiPhaseUntil: number;
   slowUntil?: number;
@@ -123,6 +173,14 @@ interface EnemyEntity {
   bleedTickAt?: number;
   bleedDps?: number;
   isAttackingUntil?: number;
+  chargeState?: 'idle' | 'windup' | 'charging' | 'stunned';
+  chargeUntil?: number;
+  chargeAngle?: number;
+  chargeStartX?: number;
+  chargeStartY?: number;
+  chargeCooldownUntil?: number;
+  chargeTelegraph?: Phaser.GameObjects.Graphics | null;
+  chargeDustAt?: number;
   alertUntil?: number;
   pathNext?: { x: number; y: number } | null;
   pathUpdatedAt?: number;
@@ -135,12 +193,34 @@ interface EnemyEntity {
   reloadUntil?: number;
   baseLabel?: string;
   baseLabelColor?: string;
+  faction: EnemyFaction;
   affixes: EnemyAffixId[];
   auraCircle?: Phaser.GameObjects.Arc | null;
   enraged?: boolean;
   healUsed?: boolean;
   healingUntil?: number;
   fleeingUntil?: number;
+  hgPhase?: 'idle' | 'walk' | 'windup' | 'fire' | 'cooldown';
+  hgPhaseUntil?: number;
+  hgAmmo?: number;
+  pounceCooldownUntil?: number;
+  lifestealCdUntil?: number;
+  // Mutants state
+  mutantState?: 'dormant' | 'awaken' | 'active' | 'windup' | 'pounce' | 'warning' | 'detonate';
+  mutantUntil?: number;
+  mutantCooldownUntil?: number;
+  pounceAngle?: number;
+  // Burrow Nest & spawned bug link
+  ownerNest?: EnemyEntity;
+  nestActivated?: boolean;
+  nestNextSpawnAt?: number;
+  nestCfg?: {
+    maxAliveBugs: number;
+    blackBugRatio: number;
+    hpMult: number;
+    damageMult: number;
+    speedMult: number;
+  };
 }
 
 interface WorldContainer {
@@ -294,7 +374,15 @@ function rollContainerLoot(kind: ContainerKind): InventoryItem[] {
         break;
       }
     }
-    const pool = TIER_POOLS[pickedRarity];
+    const staticPool = TIER_POOLS[pickedRarity].filter((e) => getItemDef(e.defId).category !== 'valuable');
+    const dynamicValuables = Object.values(ITEM_CATALOG)
+      .filter((d) => d.category === 'valuable' && d.rarity === pickedRarity && d.id !== 'loot_dogtag')
+      .map((d) => ({
+        defId: d.id,
+        qty: (d.maxStack > 1 ? [1, Math.min(3, d.maxStack)] : [1, 1]) as [number, number],
+      }));
+    const pool = [...dynamicValuables, ...staticPool];
+    if (pool.length === 0) continue;
     const entry = pool[Phaser.Math.Between(0, pool.length - 1)];
     placeIn6x6(placed, entry.defId, Phaser.Math.Between(entry.qty[0], entry.qty[1]), false);
   }
@@ -321,6 +409,7 @@ export class RaidScene extends Phaser.Scene {
   private activeWallRows = 0;
   private activeWallTs = 64;
   private extractZones: ExtractZone[] = [];
+  private activeFactions: FactionDef[] = loadGlobalFactions();
   private shotPings: { x: number; y: number; expiresAt: number }[] = [];
   private occupiedRects: { x: number; y: number; w: number; h: number }[] = [];
   private buildingRooms: { x1: number; y1: number; x2: number; y2: number; doorSide: 'left' | 'right' | 'top' | 'bottom' }[] = [];
@@ -329,7 +418,7 @@ export class RaidScene extends Phaser.Scene {
   private roadY2 = 2944;
   private roadX1 = 2048;
   private roadX2 = 4352;
-  private pendingCompoundGuards: { x: number; y: number; rank: EnemyRank }[] = [];
+  private pendingCompoundGuards: { x: number; y: number; rank: EnemyRank; custom?: Partial<PlacedSpawn> }[] = [];
 
   private keys!: {
     W: Phaser.Input.Keyboard.Key;
@@ -372,11 +461,14 @@ export class RaidScene extends Phaser.Scene {
   private jammedByCurse = false;
   private firedSinceReload = 0;
   private playerSlowUntil = 0;
+  private playerAcidSlowUntil = 0;
   private playerBleedUntil = 0;
   private playerBleedTickAt = 0;
+  private playerPoisonMedUntil = 0;
   private lastExtractTickSound = 0;
   private isPausedByUi = false;
   private raidEnded = false;
+  private godMode = false;
   private raidStartTime = 0;
   private kills = 0;
   private extractTimerMs = 0;
@@ -389,6 +481,8 @@ export class RaidScene extends Phaser.Scene {
   private headReloadRing!: Phaser.GameObjects.Graphics;
   private lastHeadAmmoStr = '';
   private lastHeadAmmoColor = '';
+  private lockedEnemy: EnemyEntity | null = null;
+  private lastTargetKey = '';
   private lastCrosshairX = -1;
   private lastCrosshairY = -1;
   private lastCrosshairAiming = false;
@@ -421,6 +515,7 @@ export class RaidScene extends Phaser.Scene {
     this.stamina = RAID_COMBAT_CONFIG.playerMaxStamina;
     this.kills = 0;
     this.raidEnded = false;
+    this.godMode = Boolean(this.registry.get('playtestGodMode'));
     this.isPausedByUi = false;
     this.isReloading = false;
     this.reloadTimer = null;
@@ -475,7 +570,13 @@ export class RaidScene extends Phaser.Scene {
 
     if (customMap) {
       for (const g of this.pendingCompoundGuards) {
-        this.spawnEnemy(g.x, g.y, g.rank);
+        this.spawnEnemy(
+          g.x,
+          g.y,
+          g.rank,
+          g.custom?.affixes && g.custom.affixes.length > 0 ? g.custom.affixes : undefined,
+          g.custom
+        );
       }
     } else {
       this.spawnEnemies();
@@ -486,9 +587,25 @@ export class RaidScene extends Phaser.Scene {
     this.physics.add.collider(this.playerBullets, this.obstacles, (bulletObj, obstacleObj) => {
       this.handleBulletHitObstacle(bulletObj as Bullet, obstacleObj as Phaser.Physics.Arcade.Image);
     });
+    this.physics.add.collider(
+      this.playerBullets,
+      this.lowObstacles,
+      (bulletObj, obstacleObj) => {
+        this.handleBulletHitObstacle(bulletObj as Bullet, obstacleObj as Phaser.Physics.Arcade.Image);
+      },
+      (_bulletObj, obstacleObj) => (obstacleObj as Phaser.GameObjects.GameObject).getData('ignoreBullets') !== true
+    );
     this.physics.add.collider(this.enemyBullets, this.obstacles, (bulletObj, obstacleObj) => {
       this.handleBulletHitObstacle(bulletObj as Bullet, obstacleObj as Phaser.Physics.Arcade.Image);
     });
+    this.physics.add.collider(
+      this.enemyBullets,
+      this.lowObstacles,
+      (bulletObj, obstacleObj) => {
+        this.handleBulletHitObstacle(bulletObj as Bullet, obstacleObj as Phaser.Physics.Arcade.Image);
+      },
+      (_bulletObj, obstacleObj) => (obstacleObj as Phaser.GameObjects.GameObject).getData('ignoreBullets') !== true
+    );
 
     const mapW = customMap ? customMap.cols * customMap.tileSize : WORLD_W;
     const mapH = customMap ? customMap.rows * customMap.tileSize : WORLD_H;
@@ -505,6 +622,9 @@ export class RaidScene extends Phaser.Scene {
     this.bindEvents();
     this.syncHud();
     this.updateHeadAmmoUi();
+    if (this.godMode) {
+      eventBus.emit('raid:log', { text: 'GOD MODE // 试玩无敌模式已开启（免疫所有伤害与护甲损耗）', tone: 'loot' });
+    }
     eventBus.emit('raid:ready', undefined);
   }
 
@@ -531,6 +651,14 @@ export class RaidScene extends Phaser.Scene {
     const ts = doc.tileSize;
     this.navGrid = new NavGrid(mapW, mapH, 32);
     this.physics.world.setBounds(0, 0, mapW, mapH);
+    this.activeFactions = loadGlobalFactions();
+    if (doc.factions && doc.factions.length > 0) {
+      for (const df of doc.factions) {
+        if (!this.activeFactions.some((f) => f.id === df.id)) {
+          this.activeFactions.push({ ...df });
+        }
+      }
+    }
 
     // 1. Ground tiles
     for (let r = 0; r < doc.rows; r++) {
@@ -582,11 +710,32 @@ export class RaidScene extends Phaser.Scene {
       if (!this.textures.exists(p.key)) continue;
       if (p.isGround) {
         this.addGroundProp(p.x, p.y, p.key);
+      } else if (p.ignoreCollision) {
+        // 物件原有碰撞体积已被空气墙工具禁用：只渲染画面，不添加碰撞与寻路阻挡
+        this.add.image(p.x, p.y, p.key).setDepth(p.y);
       } else {
         this.addObstacleProp(p.x, p.y, p.key, p.hitboxW || undefined, p.hitboxH || undefined);
         if (!p.isLowCover && p.hitboxW > 0 && p.hitboxH > 0) {
           this.navGrid.markBlockedRect(p.x - p.hitboxW / 2, p.y - p.hitboxH / 2, p.x + p.hitboxW / 2, p.y + p.hitboxH / 2);
         }
+      }
+    }
+
+    // 5.5 Invisible air-wall colliders (solid = blocks movement + bullets + pathfinding; moveOnly = blocks movement only)
+    for (const col of doc.colliders ?? []) {
+      const cw = Math.max(8, col.w);
+      const ch = Math.max(8, col.h);
+      const cx = col.x + cw / 2;
+      const cy = col.y + ch / 2;
+      const zone = this.add.zone(cx, cy, cw, ch);
+      this.physics.add.existing(zone, true);
+      zone.setData('isAirWall', true);
+      if (col.blockBullets) {
+        this.obstacles.add(zone);
+        this.navGrid.markBlockedRect(col.x, col.y, col.x + cw, col.y + ch);
+      } else {
+        zone.setData('ignoreBullets', true);
+        this.lowObstacles.add(zone);
       }
     }
 
@@ -610,12 +759,106 @@ export class RaidScene extends Phaser.Scene {
     // 7. Enemy spawns
     for (const s of doc.spawns) {
       if (s.kind !== 'player_spawn') {
-        this.pendingCompoundGuards.push({ x: s.x, y: s.y, rank: s.kind });
+        this.pendingCompoundGuards.push({ x: s.x, y: s.y, rank: s.kind, custom: s });
       }
     }
 
     this.pathfinder = new GridPathfinder(mapW, mapH, 64);
     this.pathfinder.buildFromObstacles(this.obstacles);
+  }
+
+  private updateTargetEnemyLock(): void {
+    const pointer = this.input.activePointer;
+    if (pointer.rightButtonDown()) {
+      const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      let best: EnemyEntity | null = null;
+      let bestDist = 76;
+      for (const e of this.enemies) {
+        if (!e || !e.sprite?.active || e.hp <= 0) continue;
+        const d = Phaser.Math.Distance.Between(worldPt.x, worldPt.y, e.sprite.x, e.sprite.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = e;
+        }
+      }
+      if (best) {
+        this.lockedEnemy = best;
+      }
+    }
+
+    if (
+      this.lockedEnemy &&
+      (!this.lockedEnemy.sprite?.active ||
+        this.lockedEnemy.hp <= 0 ||
+        !this.enemies.includes(this.lockedEnemy))
+    ) {
+      this.lockedEnemy = null;
+    }
+
+    if (!this.lockedEnemy) {
+      if (this.lastTargetKey !== '') {
+        this.lastTargetKey = '';
+        eventBus.emit('target:update', null);
+      }
+      return;
+    }
+
+    const e = this.lockedEnemy;
+    const isMilitiaPipe = e.rank === 'militia_pipe';
+    const isMilitiaBat = e.rank === 'militia_bat';
+    const isHeavyGunner = e.rank === 'heavy_gunner';
+    const rawName =
+      e.rank === 'boss'
+        ? '首领·铁砧'
+        : isHeavyGunner
+          ? '重机枪兵'
+          : e.rank === 'mercenary'
+            ? '精英佣兵'
+            : e.rank === 'smuggler'
+              ? '走私客'
+              : isMilitiaPipe
+                ? '民兵·钢管'
+                : isMilitiaBat
+                  ? '民兵·狼牙棒'
+                  : '拾荒者';
+    const avatarSrc = isHeavyGunner
+      ? '/assets/sprites/heavy_gunner.png'
+      : isMilitiaPipe
+        ? '/assets/sprites/militia_pipe_walk.png'
+        : isMilitiaBat
+          ? '/assets/sprites/militia_bat_walk.png'
+          : '/assets/sprites/enemy_walk_sheet.png';
+    const armor = Math.max(0, Math.round(e.armorState.currentDurability));
+    const maxArmor = Math.max(0, Math.round(e.armorState.maxDurability));
+    const hp = Math.max(0, Math.round(e.hp));
+    const maxHp = Math.max(1, Math.round(e.maxHp));
+    const key = `${rawName}|${e.armorState.tier}|${armor}|${maxArmor}|${hp}|${maxHp}|${e.affixes.join(',')}`;
+    if (key === this.lastTargetKey) return;
+    this.lastTargetKey = key;
+
+    eventBus.emit('target:update', {
+      name: rawName,
+      level: e.armorState.tier,
+      avatarSrc,
+      isSheet: !isHeavyGunner,
+      tint:
+        e.rank === 'boss'
+          ? '#ffb86c'
+          : e.rank === 'mercenary'
+            ? '#9bc4ff'
+            : e.rank === 'smuggler'
+              ? '#f3c64f'
+              : undefined,
+      affixes: e.affixes.map((aid) => ({
+        label: ENEMY_AFFIX_DEFS[aid]?.label ?? aid,
+        color: ENEMY_AFFIX_DEFS[aid]?.colorHex ?? '#d8dee6',
+      })),
+      armorLevel: e.armorState.tier,
+      armor,
+      maxArmor,
+      hp,
+      maxHp,
+    });
   }
 
   private updateHeadAmmoUi(): void {
@@ -1046,119 +1289,6 @@ export class RaidScene extends Phaser.Scene {
     return best;
   }
 
-  private addWallRect(
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    doorSide: 'left' | 'right' | 'top' | 'bottom',
-    doorKind: 'wood' | 'iron' = 'wood',
-    wallMaterial: 1 | 2 | 3 = 1
-  ): void {
-    const ts = 64;
-    const cols = this.randomWallCols;
-    const rows = this.randomWallRows;
-    const gx1 = Math.max(0, Math.min(cols - 1, Math.floor(x1 / ts)));
-    const gy1 = Math.max(0, Math.min(rows - 1, Math.floor(y1 / ts)));
-    const gx2 = Math.max(gx1 + 2, Math.min(cols - 1, Math.floor(x2 / ts)));
-    const gy2 = Math.max(gy1 + 2, Math.min(rows - 1, Math.floor(y2 / ts)));
-
-    const setWall = (gx: number, gy: number, val: number) => {
-      if (gx >= 0 && gy >= 0 && gx < cols && gy < rows) {
-        this.randomWallGrid[gy * cols + gx] = val;
-      }
-    };
-
-    for (let gx = gx1; gx <= gx2; gx++) {
-      setWall(gx, gy1, wallMaterial);
-      setWall(gx, gy2, wallMaterial);
-    }
-    for (let gy = gy1; gy <= gy2; gy++) {
-      setWall(gx1, gy, wallMaterial);
-      setWall(gx2, gy, wallMaterial);
-    }
-
-    // Carve 2-tile wide doorway and place interactive door
-    const midX = Math.floor((gx1 + gx2) / 2);
-    const midY = Math.floor((gy1 + gy2) / 2);
-    let doorX = (midX + 1) * ts;
-    let doorY = (midY + 1) * ts;
-    let orient: 'h' | 'v' = 'h';
-
-    if (doorSide === 'top') {
-      setWall(midX, gy1, 0);
-      setWall(midX + 1, gy1, 0);
-      doorX = (midX + 1) * ts;
-      doorY = (gy1 + 0.5) * ts;
-      orient = 'h';
-    } else if (doorSide === 'bottom') {
-      setWall(midX, gy2, 0);
-      setWall(midX + 1, gy2, 0);
-      doorX = (midX + 1) * ts;
-      doorY = (gy2 + 0.5) * ts;
-      orient = 'h';
-    } else if (doorSide === 'left') {
-      setWall(gx1, midY, 0);
-      setWall(gx1, midY + 1, 0);
-      doorX = (gx1 + 0.5) * ts;
-      doorY = (midY + 1) * ts;
-      orient = 'v';
-    } else {
-      setWall(gx2, midY, 0);
-      setWall(gx2, midY + 1, 0);
-      doorX = (gx2 + 0.5) * ts;
-      doorY = (midY + 1) * ts;
-      orient = 'v';
-    }
-
-    this.spawnDoor(doorX, doorY, doorKind, orient, false);
-    this.navGrid.markDoorClearance(doorX, doorY, doorSide, 128, 96);
-  }
-
-  private addInteriorWall(
-    orientation: 'h' | 'v',
-    fixedCoord: number,
-    start: number,
-    end: number,
-    doorCoord: number,
-    doorKind: 'wood' | 'iron' = 'wood'
-  ): void {
-    const ts = 64;
-    const cols = this.randomWallCols;
-    const rows = this.randomWallRows;
-    const setWall = (gx: number, gy: number, val: number) => {
-      if (gx >= 0 && gy >= 0 && gx < cols && gy < rows) {
-        this.randomWallGrid[gy * cols + gx] = val;
-      }
-    };
-
-    if (orientation === 'h') {
-      const gy = Math.max(0, Math.min(rows - 1, Math.floor(fixedCoord / ts)));
-      const gx1 = Math.max(0, Math.min(cols - 1, Math.floor(start / ts)));
-      const gx2 = Math.max(0, Math.min(cols - 1, Math.floor(end / ts)));
-      const doorGx = Math.max(gx1 + 1, Math.min(gx2 - 1, Math.floor(doorCoord / ts)));
-      for (let gx = gx1; gx <= gx2; gx++) setWall(gx, gy, 1);
-      setWall(doorGx, gy, 0);
-      setWall(doorGx + 1, gy, 0);
-      const dx = (doorGx + 1) * ts;
-      const dy = (gy + 0.5) * ts;
-      this.spawnDoor(dx, dy, doorKind, 'h', false);
-      this.navGrid.markDoorClearance(dx, dy, 'top', 128, 80);
-    } else {
-      const gx = Math.max(0, Math.min(cols - 1, Math.floor(fixedCoord / ts)));
-      const gy1 = Math.max(0, Math.min(rows - 1, Math.floor(start / ts)));
-      const gy2 = Math.max(0, Math.min(rows - 1, Math.floor(end / ts)));
-      const doorGy = Math.max(gy1 + 1, Math.min(gy2 - 1, Math.floor(doorCoord / ts)));
-      for (let gy = gy1; gy <= gy2; gy++) setWall(gx, gy, 1);
-      setWall(gx, doorGy, 0);
-      setWall(gx, doorGy + 1, 0);
-      const dx = (gx + 0.5) * ts;
-      const dy = (doorGy + 1) * ts;
-      this.spawnDoor(dx, dy, doorKind, 'v', false);
-      this.navGrid.markDoorClearance(dx, dy, 'left', 128, 80);
-    }
-  }
-
   private buildWastelandTerrain(): void {
     // Base layer: weathered wasteland dirt across 6400x4400
     this.add.tileSprite(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 'tile_wasteland_dirt').setDepth(-100);
@@ -1258,184 +1388,127 @@ export class RaidScene extends Phaser.Scene {
     return true;
   }
 
-  private addBuildingWing(
+  private stampPrefabCompound(
     cx: number,
     cy: number,
-    bw: number,
-    bh: number,
-    doorSide: 'left' | 'right' | 'top' | 'bottom',
-    floorKey: string,
-    padKey: string,
-    hasHazard = false,
-    doorKind: 'wood' | 'iron' = 'wood',
-    wallMaterial: 1 | 2 | 3 = 1
-  ): { x1: number; y1: number; x2: number; y2: number } {
-    const x1 = Math.round((cx - bw / 2) / 64) * 64;
-    const y1 = Math.round((cy - bh / 2) / 64) * 64;
-    const gw = Math.max(4, Math.round(bw / 64));
-    const gh = Math.max(4, Math.round(bh / 64));
-    const x2 = x1 + gw * 64;
-    const y2 = y1 + gh * 64;
-    const acx = (x1 + x2) / 2;
-    const acy = (y1 + y2) / 2;
-    this.add.tileSprite(acx, acy, gw * 64 + 140, gh * 64 + 140, padKey).setDepth(-97);
-    this.add.tileSprite(acx, acy, gw * 64, gh * 64, floorKey).setDepth(-94);
-    if (hasHazard) {
-      this.add.tileSprite(acx, y1 + 38, gw * 64 - 32, 42, 'tile_warehouse_hazard').setDepth(-93);
-    }
-    this.addWallRect(x1, y1, x2 - 64, y2 - 64, doorSide, doorKind, wallMaterial);
-    this.buildingRooms.push({ x1, y1, x2, y2, doorSide });
-    return { x1, y1, x2, y2 };
-  }
-
-  private createCompound(
-    cx: number,
-    cy: number,
-    kind: 'logistics_hub' | 'tech_campus' | 'military_fortress' | 'industrial_factory' | 'ruined_block' | 'checkpoint',
+    prefab: MapDocument,
     lootSpots: { x: number; y: number; name: string; kind: ContainerKind }[]
   ): void {
-    const doorToRoad: 'left' | 'right' | 'top' | 'bottom' =
-      Math.abs(cy - this.roadY1) < Math.abs(cy - this.roadY2)
-        ? cy < this.roadY1
-          ? 'bottom'
-          : 'top'
-        : cy < this.roadY2
-          ? 'bottom'
-          : 'top';
+    const ts = prefab.tileSize || 64;
+    const ox = Phaser.Math.Clamp(
+      Math.round((cx - (prefab.cols * ts) / 2) / ts),
+      1,
+      Math.max(1, this.randomWallCols - prefab.cols - 1)
+    );
+    const oy = Phaser.Math.Clamp(
+      Math.round((cy - (prefab.rows * ts) / 2) / ts),
+      1,
+      Math.max(1, this.randomWallRows - prefab.rows - 1)
+    );
+    const wx0 = ox * ts;
+    const wy0 = oy * ts;
+    const bw = prefab.cols * ts;
+    const bh = prefab.rows * ts;
 
-    if (kind === 'checkpoint') {
-      this.add.tileSprite(cx, cy, 520, 340, 'tile_concrete_cracked').setDepth(-97);
-      this.reserveRect(cx, cy, 540, 360);
-      this.tryPlaceObstacle(cx - 150, cy - 95, 'prop_barrier_hazard', 96, 28, 6);
-      this.tryPlaceObstacle(cx + 150, cy - 95, 'prop_barrier_concrete', 92, 26, 6);
-      this.tryPlaceObstacle(cx - 140, cy + 95, 'prop_sandbag_h', 96, 24, 6);
-      this.tryPlaceObstacle(cx + 120, cy + 85, 'prop_car_sedan_h', 152, 38, 6);
-      this.tryPlaceObstacle(cx - 30, cy - 10, 'prop_barrel_red', 32, 24, 6);
-      this.tryPlaceObstacle(cx + 10, cy - 10, 'prop_barrel_green', 32, 24, 6);
-      this.tryPlaceObstacle(cx + 210, cy - 15, 'prop_barbed_wire', 106, 24, 6);
-      this.tryPlaceObstacle(cx - 210, cy - 15, 'prop_hedgehog', 48, 32, 6);
-      lootSpots.push({ x: cx - 60, y: cy + 55, name: '哨卡铁皮柜', kind: 'locker_cabinet' });
-      lootSpots.push({ x: cx + 65, y: cy - 85, name: '哨卡垃圾袋', kind: 'trash_bag' });
-      lootSpots.push({ x: cx + 25, y: cy + 95, name: '哨卡补给箱', kind: 'parcel_box' });
-      this.pendingCompoundGuards.push(
-        { x: cx - 80, y: cy, rank: 'scavenger' },
-        { x: cx + 80, y: cy + 20, rank: 'scavenger' },
-        { x: cx, y: cy - 55, rank: 'militia_pipe' }
-      );
-      return;
+    this.reserveRect(wx0 + bw / 2, wy0 + bh / 2, bw + 64, bh + 64);
+
+    // 1. Ground tiles
+    for (let r = 0; r < prefab.rows; r++) {
+      for (let c = 0; c < prefab.cols; c++) {
+        const key = prefab.ground[r * prefab.cols + c];
+        if (!key || !this.textures.exists(key)) continue;
+        const depth =
+          key.includes('warehouse') || key.includes('office') || key.includes('metal_grate')
+            ? -94
+            : -97;
+        this.add.image(wx0 + c * ts + ts / 2, wy0 + r * ts + ts / 2, key).setDepth(depth);
+      }
     }
 
-    if (kind === 'logistics_hub') {
-      this.reserveRect(cx, cy, 1180, 760);
-      const main = this.addBuildingWing(cx - 100, cy, 640, 448, doorToRoad, 'tile_warehouse_floor', 'tile_concrete_cracked', true);
-      this.addInteriorWall('v', cx, main.y1, main.y2, cy);
-      // Keep >= 84px clear alley between main wall and annex doorway (avoid blocked entrance)
-      const annex = this.addBuildingWing(main.x2 + 240, cy + 80, 256, 256, 'left', 'tile_office_floor', 'tile_concrete_weathered', false, 'wood', 2);
-      this.addObstacleProp(main.x2 + 240, main.y1 + 52, 'prop_truck_military', 226, 62);
-      this.addObstacleProp(main.x1 - 76, cy - 60, 'prop_pallet_crates', 74, 38);
-      this.addObstacleProp(main.x1 - 76, cy + 40, 'prop_pallet_crates', 74, 38);
-      this.addObstacleProp(main.x1 - 70, cy + 125, 'prop_barrel_rust_blue', 32, 24);
-      this.addObstacleProp(main.x1 - 35, cy + 130, 'prop_barrel_rust_green', 32, 24);
-      this.addGroundProp(annex.x1 - 55, annex.y2 + 45, 'prop_tarp_roll');
-      this.addGroundProp(main.x1 - 120, cy + 100, 'prop_tire');
-      lootSpots.push({ x: main.x1 + 90, y: cy - 80, name: '物流大厅补给箱', kind: 'military_crate' });
-      lootSpots.push({ x: main.x1 + 140, y: cy + 110, name: '物流快递箱', kind: 'parcel_box' });
-      lootSpots.push({ x: main.x2 - 90, y: cy - 90, name: '仓储区军用箱', kind: 'military_crate' });
-      lootSpots.push({ x: annex.x1 + 110, y: annex.y1 + 100, name: '调度室铁皮柜', kind: 'locker_cabinet' });
-      this.pendingCompoundGuards.push(
-        { x: main.x1 + 120, y: cy, rank: 'scavenger' },
-        { x: main.x2 - 110, y: cy + 40, rank: 'mercenary' },
-        { x: main.x2 + 100, y: cy - 20, rank: 'militia_bat' },
-        { x: main.x1 - 95, y: cy - 130, rank: 'scavenger' }
-      );
-    } else if (kind === 'tech_campus') {
-      this.reserveRect(cx, cy, 1020, 820);
-      const main = this.addBuildingWing(cx, cy - 40, 640, 512, doorToRoad, 'tile_office_floor', 'tile_concrete_weathered', false, 'iron');
-      this.addInteriorWall('v', cx - 40, main.y1, main.y2, cy - 40);
-      this.addInteriorWall('h', cy - 40, cx - 40, main.x2, cx + 140);
-      this.addObstacleProp(cx - 150, main.y2 + 64, 'prop_planter', 162, 32);
-      this.addObstacleProp(cx + 150, main.y2 + 64, 'prop_planter', 162, 32);
-      this.addObstacleProp(main.x1 - 90, cy - 40, 'prop_car_sedan_v', 78, 76);
-      this.addObstacleProp(main.x2 + 96, cy + 40, 'prop_car_sedan_h', 152, 38);
-      this.addObstacleProp(main.x2 + 80, cy - 90, 'prop_barrier_concrete', 92, 26);
-      lootSpots.push({ x: main.x1 + 100, y: main.y1 + 90, name: '科技楼前台快递箱', kind: 'parcel_box' });
-      lootSpots.push({ x: main.x2 - 90, y: main.y1 + 90, name: '机房档案铁皮柜', kind: 'locker_cabinet' });
-      lootSpots.push({ x: main.x2 - 90, y: main.y2 - 90, name: '总监室加密保险箱', kind: 'high_tier_safe' });
-      lootSpots.push({ x: main.x1 + 110, y: main.y2 - 90, name: '办公区铁皮柜', kind: 'locker_cabinet' });
-      this.pendingCompoundGuards.push(
-        { x: main.x1 + 140, y: cy - 40, rank: 'scavenger' },
-        { x: cx + 120, y: main.y1 + 120, rank: 'mercenary' },
-        { x: cx + 120, y: main.y2 - 120, rank: 'mercenary' },
-        { x: cx, y: main.y2 + 110, rank: 'militia_pipe' }
-      );
-    } else if (kind === 'military_fortress') {
-      this.reserveRect(cx, cy, 1220, 860);
-      const bunker = this.addBuildingWing(cx - 80, cy, 576, 512, doorToRoad, 'tile_metal_grate', 'tile_concrete_dark', false, 'iron', 3);
-      this.addInteriorWall('v', cx - 80, bunker.y1, bunker.y2, cy, 'iron');
-      this.addInteriorWall('h', cy, bunker.x1, cx - 80, bunker.x1 + 140, 'iron');
-      // Keep >= 84px clear alley between bunker wall and guardhouse doorway
-      const guardhouse = this.addBuildingWing(bunker.x2 + 240, cy - 60, 256, 256, 'left', 'tile_warehouse_floor', 'tile_concrete_dark', false, 'iron', 3);
-      this.addObstacleProp(bunker.x1 - 80, bunker.y1 - 40, 'prop_sandbag_corner', 84, 38);
-      this.addObstacleProp(bunker.x2 + 330, bunker.y2 + 40, 'prop_sandbag_corner', 84, 38);
-      this.addObstacleProp(cx - 80, bunker.y1 - 76, 'prop_barbed_wire', 106, 24);
-      this.addObstacleProp(cx + 80, bunker.y1 - 76, 'prop_barbed_wire', 106, 24);
-      this.addObstacleProp(bunker.x1 - 80, cy + 70, 'prop_hedgehog', 48, 32);
-      this.addObstacleProp(bunker.x1 - 80, cy - 20, 'prop_barrel_red', 32, 24);
-      this.addObstacleProp(guardhouse.x1 + 128, guardhouse.y2 + 100, 'prop_truck_military', 226, 62);
-      this.addObstacleProp(bunker.x2 + 70, bunker.y2 - 20, 'prop_barrel_red', 32, 24);
-      lootSpots.push({ x: bunker.x1 + 90, y: bunker.y1 + 90, name: '要塞军械箱', kind: 'military_crate' });
-      lootSpots.push({ x: bunker.x1 + 90, y: bunker.y2 - 90, name: '作战室保险箱', kind: 'high_tier_safe' });
-      lootSpots.push({ x: bunker.x2 - 90, y: cy - 80, name: '首领核心保险箱', kind: 'high_tier_safe' });
-      lootSpots.push({ x: bunker.x2 - 90, y: cy + 90, name: '弹药库军用箱', kind: 'military_crate' });
-      lootSpots.push({ x: guardhouse.x1 + 110, y: guardhouse.y1 + 110, name: '哨塔铁皮柜', kind: 'locker_cabinet' });
-      this.pendingCompoundGuards.push(
-        { x: bunker.x2 - 140, y: cy, rank: 'boss' },
-        { x: bunker.x1 + 130, y: cy - 110, rank: 'mercenary' },
-        { x: bunker.x1 + 130, y: cy + 110, rank: 'mercenary' },
-        { x: guardhouse.x1 + 100, y: guardhouse.y2 + 40, rank: 'mercenary' }
-      );
-    } else if (kind === 'industrial_factory') {
-      this.reserveRect(cx, cy, 1060, 760);
-      const plant = this.addBuildingWing(cx, cy, 704, 448, doorToRoad, 'tile_warehouse_floor', 'tile_concrete_cracked', true);
-      this.addInteriorWall('v', cx - 110, plant.y1, plant.y2, cy);
-      this.addInteriorWall('v', cx + 110, plant.y1, plant.y2, cy);
-      this.addObstacleProp(plant.x1 - 80, cy - 50, 'prop_pallet_crates', 74, 38);
-      this.addObstacleProp(plant.x2 + 80, cy + 50, 'prop_pallet_crates', 74, 38);
-      this.addObstacleProp(plant.x2 + 84, cy - 60, 'prop_barrel_rust_blue', 32, 24);
-      this.addObstacleProp(plant.x2 + 120, cy - 55, 'prop_barrel_red', 32, 24);
-      this.addObstacleProp(cx - 190, plant.y2 + 86, 'prop_car_sedan_h', 152, 38);
-      this.addGroundProp(plant.x1 - 75, cy + 65, 'prop_tarp_roll');
-      this.addGroundProp(cx - 160, plant.y2 + 70, 'prop_tire');
-      lootSpots.push({ x: plant.x1 + 95, y: cy - 70, name: '一车间补给箱', kind: 'military_crate' });
-      lootSpots.push({ x: cx, y: cy + 80, name: '主厂房快递箱', kind: 'parcel_box' });
-      lootSpots.push({ x: plant.x2 - 95, y: cy - 80, name: '三车间铁皮柜', kind: 'locker_cabinet' });
-      lootSpots.push({ x: plant.x2 - 95, y: cy + 90, name: '厂长室保险箱', kind: 'high_tier_safe' });
-      this.pendingCompoundGuards.push(
-        { x: plant.x1 + 90, y: cy + 80, rank: 'scavenger' },
-        { x: cx, y: cy - 70, rank: 'militia_pipe' },
-        { x: plant.x2 - 90, y: cy, rank: 'mercenary' },
-        { x: cx + 160, y: plant.y2 + 95, rank: 'scavenger' }
-      );
-    } else {
-      this.reserveRect(cx, cy, 1020, 820);
-      const r1 = this.addBuildingWing(cx - 210, cy - 110, 256, 256, 'right', 'tile_concrete_dark', 'tile_concrete_cracked', false, 'wood', 2);
-      const r2 = this.addBuildingWing(cx + 180, cy - 90, 320, 256, 'left', 'tile_concrete_weathered', 'tile_concrete_cracked', false, 'wood', 1);
-      const r3 = this.addBuildingWing(cx, cy + 210, 320, 192, 'top', 'tile_concrete_dark', 'tile_concrete_cracked', false, 'wood', 2);
-      this.addObstacleProp(cx - 210, cy + 120, 'prop_barrier_cloth', 92, 28);
-      this.addObstacleProp(cx + 220, cy + 150, 'prop_car_sedan_h', 152, 38);
-      this.addObstacleProp(cx - 220, cy + 190, 'prop_barrel_tipped', 34, 24);
-      this.addGroundProp(r1.x2 + 45, cy - 20, 'prop_rubble_bricks');
-      this.addGroundProp(r2.x1 - 45, cy + 40, 'prop_rubble_mixed');
-      this.addGroundProp(r3.x1 - 65, r3.y1 + 40, 'prop_planks');
-      lootSpots.push({ x: r1.x1 + 100, y: r1.y1 + 100, name: '西楼废墟快递箱', kind: 'parcel_box' });
-      lootSpots.push({ x: r2.x1 + 140, y: r2.y1 + 100, name: '东楼铁皮柜', kind: 'locker_cabinet' });
-      lootSpots.push({ x: r3.x1 + 140, y: r3.y1 + 90, name: '南楼军用补给箱', kind: 'military_crate' });
-      lootSpots.push({ x: cx - 30, y: cy + 10, name: '巷口垃圾袋', kind: 'trash_bag' });
-      this.pendingCompoundGuards.push(
-        { x: cx - 20, y: cy - 30, rank: 'scavenger' },
-        { x: r2.x1 + 100, y: cy - 90, rank: 'militia_bat' },
-        { x: r3.x1 + 100, y: r3.y1 + 60, rank: 'scavenger' }
-      );
+    // 2. Seamless Wall Grid
+    const wallGrid =
+      prefab.wallGrid && prefab.wallGrid.length === prefab.cols * prefab.rows
+        ? prefab.wallGrid
+        : rasterizeLegacyWallsToGrid(prefab.walls ?? [], prefab.cols, prefab.rows, ts);
+    let hasWalls = false;
+    for (let r = 0; r < prefab.rows; r++) {
+      for (let c = 0; c < prefab.cols; c++) {
+        const val = wallGrid[r * prefab.cols + c] ?? 0;
+        if (val <= 0) continue;
+        hasWalls = true;
+        const gx = ox + c;
+        const gy = oy + r;
+        this.randomWallGrid[gy * this.randomWallCols + gx] = val;
+        this.navGrid.markBlockedRect(
+          gx * ts,
+          gy * ts,
+          (gx + 1) * ts,
+          (gy + 1) * ts
+        );
+      }
+    }
+
+    if (hasWalls) {
+      this.buildingRooms.push({
+        x1: wx0 + ts,
+        y1: wy0 + ts,
+        x2: wx0 + bw - ts,
+        y2: wy0 + bh - ts,
+        doorSide: 'bottom',
+      });
+    }
+
+    // 3. Doors
+    for (const d of prefab.doors ?? []) {
+      const dx = wx0 + d.x;
+      const dy = wy0 + d.y;
+      this.navGrid.markDoorClearance(dx, dy, d.side, 96, 96);
+      const orient: 'h' | 'v' = d.side === 'left' || d.side === 'right' ? 'v' : 'h';
+      this.spawnDoor(dx, dy, d.doorKind ?? 'wood', orient, false, d.doorWidth ?? 1);
+    }
+
+    // 4. Props
+    for (const p of prefab.props ?? []) {
+      if (!this.textures.exists(p.key)) continue;
+      const px = wx0 + p.x;
+      const py = wy0 + p.y;
+      if (p.isGround) {
+        this.addGroundProp(px, py, p.key);
+      } else {
+        this.addObstacleProp(px, py, p.key, p.hitboxW || undefined, p.hitboxH || undefined);
+        if (!p.isLowCover && p.hitboxW > 0 && p.hitboxH > 0) {
+          this.navGrid.markBlockedRect(
+            px - p.hitboxW / 2,
+            py - p.hitboxH / 2,
+            px + p.hitboxW / 2,
+            py + p.hitboxH / 2
+          );
+        }
+      }
+    }
+
+    // 5. Containers (with optional spawnChance)
+    for (const c of prefab.containers ?? []) {
+      const chance = c.spawnChance ?? 100;
+      if (chance < 100 && Math.random() * 100 > chance) continue;
+      lootSpots.push({
+        x: wx0 + c.x,
+        y: wy0 + c.y,
+        name: c.name,
+        kind: c.kind,
+      });
+    }
+
+    // 6. Enemy Spawns (with optional spawnChance)
+    for (const s of prefab.spawns ?? []) {
+      if (s.kind === 'player_spawn') continue;
+      const chance = s.spawnChance ?? 100;
+      if (chance < 100 && Math.random() * 100 > chance) continue;
+      this.pendingCompoundGuards.push({
+        x: wx0 + s.x,
+        y: wy0 + s.y,
+        rank: s.kind,
+      });
     }
   }
 
@@ -1455,28 +1528,51 @@ export class RaidScene extends Phaser.Scene {
       { xRange: [this.roadX2 + 580, WORLD_W - 640], yRange: [this.roadY2 + 480, WORLD_H - 500] },
     ];
 
+    const pool = getRandomPoolPrefabs();
+    const bossPrefabs = pool.filter((p) => p.prefabMeta?.zoneBias === 'east_boss');
+    const regularPrefabs = pool.filter((p) => p.prefabMeta?.zoneBias !== 'east_boss');
+    const fallbackPool = regularPrefabs.length > 0 ? regularPrefabs : pool;
+
     const eastIndices = [2, 5, 8];
     const bossSector = eastIndices[Phaser.Math.Between(0, eastIndices.length - 1)];
-    const otherBlueprints: ('logistics_hub' | 'tech_campus' | 'industrial_factory' | 'ruined_block' | 'checkpoint')[] = [
-      'logistics_hub',
-      'tech_campus',
-      'industrial_factory',
-      'ruined_block',
-      'logistics_hub',
-      'tech_campus',
-      'checkpoint',
-      'ruined_block',
-    ];
-    Phaser.Utils.Array.Shuffle(otherBlueprints);
 
-    let bpCursor = 0;
+    // Respect minCount / maxCount and weight when sampling blueprints
+    const counts = new Map<string, number>();
+    const pickWeightedPrefab = (candidates: MapDocument[]): MapDocument | null => {
+      const eligible = candidates.filter((p) => {
+        const cur = counts.get(p.id) ?? 0;
+        const max = p.prefabMeta?.maxCount ?? 2;
+        return cur < max;
+      });
+      const list = eligible.length > 0 ? eligible : candidates;
+      if (list.length === 0) return null;
+      const totalW = list.reduce((s, p) => s + Math.max(1, p.prefabMeta?.weight ?? 1), 0);
+      let roll = Math.random() * totalW;
+      for (const p of list) {
+        roll -= Math.max(1, p.prefabMeta?.weight ?? 1);
+        if (roll <= 0) {
+          counts.set(p.id, (counts.get(p.id) ?? 0) + 1);
+          return p;
+        }
+      }
+      const chosen = list[0];
+      counts.set(chosen.id, (counts.get(chosen.id) ?? 0) + 1);
+      return chosen;
+    };
+
     for (let s = 0; s < sectors.length; s++) {
       const sec = sectors[s];
-      const kind = s === bossSector ? 'military_fortress' : otherBlueprints[bpCursor++];
+      const prefab =
+        s === bossSector && bossPrefabs.length > 0
+          ? pickWeightedPrefab(bossPrefabs)
+          : pickWeightedPrefab(fallbackPool);
+      if (!prefab) continue;
       const cx = Phaser.Math.Between(sec.xRange[0], sec.xRange[1]);
       const cy = Phaser.Math.Between(sec.yRange[0], sec.yRange[1]);
-      if (this.isAreaFree(cx, cy, 980, 760, 20)) {
-        this.createCompound(cx, cy, kind, lootSpots);
+      const bw = prefab.cols * (prefab.tileSize || 64);
+      const bh = prefab.rows * (prefab.tileSize || 64);
+      if (this.isAreaFree(cx, cy, bw + 64, bh + 64, 20)) {
+        this.stampPrefabCompound(cx, cy, prefab, lootSpots);
       }
     }
 
@@ -1618,7 +1714,13 @@ export class RaidScene extends Phaser.Scene {
     });
   }
 
-  private spawnEnemy(x: number, y: number, rank: EnemyRank, forceAffixes?: EnemyAffixId[]): void {
+  private spawnEnemy(
+    x: number,
+    y: number,
+    rank: EnemyRank,
+    forceAffixes?: EnemyAffixId[],
+    custom?: Partial<PlacedSpawn>
+  ): void {
     if (!this.anims.exists('enemy_walk')) {
       this.anims.create({
         key: 'enemy_walk',
@@ -1632,12 +1734,36 @@ export class RaidScene extends Phaser.Scene {
     const isMilitiaPipe = rank === 'militia_pipe';
     const isMilitiaBat = rank === 'militia_bat';
     const isMilitia = isMilitiaPipe || isMilitiaBat;
+    const isHeavyGunner = rank === 'heavy_gunner';
+    const isDazhuang = rank === 'dazhuang';
+    const isHound = rank === 'wasteland_hound';
+    const isAcidBeast = rank === 'acid_sac_beast';
+    const isCrawler = rank === 'carrion_crawler';
+    const isNest = rank === 'burrow_nest';
+    const isBlackBug = rank === 'burrow_black_bug';
+    const isRedBug = rank === 'burrow_red_bug';
     const isSmuggler = rank === 'smuggler';
-    const textureKey = isMilitiaPipe
-      ? 'militia_pipe_walk'
-      : isMilitiaBat
-        ? 'militia_bat_walk'
-        : 'enemy_walk_sheet';
+    const textureKey = isHeavyGunner
+      ? 'heavy_gunner_idle'
+      : isDazhuang
+        ? 'dazhuang_idle'
+        : isHound
+          ? 'wasteland_hound_idle'
+          : isAcidBeast
+            ? 'acid_sac_beast_idle'
+            : isCrawler
+              ? 'carrion_crawler_dormant'
+              : isNest
+                ? 'burrow_nest_idle'
+                : isBlackBug
+                  ? 'burrow_black_bug_idle'
+                  : isRedBug
+                    ? 'burrow_red_bug_idle'
+                    : isMilitiaPipe
+                      ? 'militia_pipe_walk'
+                      : isMilitiaBat
+                        ? 'militia_bat_walk'
+                        : 'enemy_walk_sheet';
 
     const affixes: EnemyAffixId[] =
       forceAffixes ??
@@ -1645,30 +1771,90 @@ export class RaidScene extends Phaser.Scene {
         ? ['E12']
         : rank === 'boss'
           ? rollAffixesForRole('boss', ENEMY_AFFIX_CONFIG.bossAffixCount)
-          : rank === 'mercenary' && Math.random() < ENEMY_AFFIX_CONFIG.mercenaryChance
+          : isHeavyGunner && Math.random() < HEAVY_GUNNER_CONFIG.affixChance
             ? rollAffixesForRole('mercenary', 1)
-            : []);
+            : rank === 'mercenary' && Math.random() < ENEMY_AFFIX_CONFIG.mercenaryChance
+              ? rollAffixesForRole('mercenary', 1)
+              : []);
 
     const sprite = this.physics.add.sprite(x, y, textureKey, 0);
-    let baseScale = rank === 'boss' ? 0.95 : isMilitia ? 0.78 : 0.75;
+    const cfgDefaultScale = isHeavyGunner
+      ? HEAVY_GUNNER_CONFIG.defaultScale
+      : isDazhuang
+        ? RAID_COMBAT_CONFIG.dazhuang.defaultScale
+        : isHound
+          ? WASTELAND_HOUND_CONFIG.defaultScale
+          : isAcidBeast
+            ? ACID_SAC_BEAST_CONFIG.defaultScale
+            : isCrawler
+              ? CARRION_CRAWLER_CONFIG.defaultScale
+              : isNest
+                ? BURROW_NEST_CONFIG.defaultScale
+                : isBlackBug
+                  ? BURROW_BLACK_BUG_CONFIG.defaultScale
+                  : isRedBug
+                    ? BURROW_RED_BUG_CONFIG.defaultScale
+                    : rank === 'boss'
+                ? RAID_COMBAT_CONFIG.enemy.boss.defaultScale
+                : rank === 'mercenary'
+                  ? RAID_COMBAT_CONFIG.enemy.mercenary.defaultScale
+                  : isSmuggler
+                    ? SMUGGLER_ENEMY_CONFIG.defaultScale
+                    : isMilitiaPipe
+                      ? RAID_COMBAT_CONFIG.militia.pipe.defaultScale
+                      : isMilitiaBat
+                        ? RAID_COMBAT_CONFIG.militia.bat.defaultScale
+                        : RAID_COMBAT_CONFIG.enemy.scavenger.defaultScale;
+    let baseScale =
+      custom?.scaleOverride && custom.scaleOverride > 0
+        ? Math.max(0.3, Math.min(3.0, custom.scaleOverride))
+        : cfgDefaultScale;
     if (affixes.includes('E5')) baseScale *= 1.08; // E5 强壮：体型微幅放大
     sprite.setScale(baseScale);
+    if (isHeavyGunner) sprite.setOrigin(0.4, 0.9375);
+    else if (isNest) sprite.setOrigin(0.5, 0.9286);
+    else if (isBlackBug || isRedBug) sprite.setOrigin(0.5, 0.875);
+    else if (isHound || isAcidBeast || isCrawler) sprite.setOrigin(0.5, 0.8929);
     if (rank === 'mercenary') sprite.setTint(0x9bc4ff);
     if (rank === 'boss') sprite.setTint(0xffb86c);
     if (isSmuggler) sprite.setTint(0xf3c64f);
     sprite.setCollideWorldBounds(true);
-    sprite.body?.setSize(38, 26);
-    sprite.body?.setOffset(29, 62);
+    if (isNest) {
+      sprite.setImmovable(true);
+      sprite.body?.setSize(86, 48);
+      sprite.body?.setOffset(21, 56);
+    } else if (isBlackBug || isRedBug) {
+      sprite.body?.setSize(38, 24);
+      sprite.body?.setOffset(13, 32);
+    } else if (isHeavyGunner) {
+      sprite.body?.setSize(52, 34);
+      sprite.body?.setOffset(38, 86);
+    } else if (isDazhuang) {
+      sprite.body?.setSize(52, 34);
+      sprite.body?.setOffset(38, 86);
+    } else if (isHound || isAcidBeast || isCrawler) {
+      sprite.body?.setSize(56, 30);
+      sprite.body?.setOffset(36, 70);
+    } else {
+      sprite.body?.setSize(38, 26);
+      sprite.body?.setOffset(29, 62);
+    }
     this.physics.add.collider(sprite, this.obstacles);
     this.physics.add.collider(sprite, this.lowObstacles);
 
     const mCfg = RAID_COMBAT_CONFIG.militia;
+    const dzCfg = RAID_COMBAT_CONFIG.dazhuang;
+    const hgCfg = HEAVY_GUNNER_CONFIG;
     const eCfg = RAID_COMBAT_CONFIG.enemy;
     const sCfg = SMUGGLER_ENEMY_CONFIG;
     const tierMults = RAID_COMBAT_CONFIG.enemyTierMultipliers;
 
     let armorLevel = (
-      rank === 'boss'
+      isHeavyGunner
+        ? Phaser.Math.Between(hgCfg.armorLevelRange[0], hgCfg.armorLevelRange[1])
+        : isDazhuang
+        ? Phaser.Math.Between(dzCfg.armorLevelRange[0], dzCfg.armorLevelRange[1])
+        : rank === 'boss'
         ? Phaser.Math.Between(eCfg.boss.armorLevelRange[0], eCfg.boss.armorLevelRange[1])
         : rank === 'mercenary'
           ? Phaser.Math.Between(eCfg.mercenary.armorLevelRange[0], eCfg.mercenary.armorLevelRange[1])
@@ -1681,6 +1867,9 @@ export class RaidScene extends Phaser.Scene {
                 : Phaser.Math.Between(eCfg.scavenger.armorLevelRange[0], eCfg.scavenger.armorLevelRange[1])
     ) as GearTier;
 
+    if (custom?.level) {
+      armorLevel = Math.max(1, Math.min(6, custom.level)) as GearTier;
+    }
     if (affixes.includes('E4')) {
       armorLevel = Math.min(6, armorLevel + 1) as GearTier;
     }
@@ -1688,7 +1877,23 @@ export class RaidScene extends Phaser.Scene {
     const mult = tierMults[armorLevel] ?? tierMults[1];
 
     const baseHp =
-      rank === 'boss'
+      isHeavyGunner
+        ? hgCfg.hp
+        : isDazhuang
+        ? dzCfg.hp
+        : isHound
+        ? WASTELAND_HOUND_CONFIG.hp
+        : isAcidBeast
+        ? ACID_SAC_BEAST_CONFIG.hp
+        : isCrawler
+        ? CARRION_CRAWLER_CONFIG.hp
+        : isNest
+        ? BURROW_NEST_CONFIG.hp
+        : isBlackBug
+        ? BURROW_BLACK_BUG_CONFIG.hp
+        : isRedBug
+        ? BURROW_RED_BUG_CONFIG.hp
+        : rank === 'boss'
         ? eCfg.boss.hp
         : rank === 'mercenary'
           ? eCfg.mercenary.hp
@@ -1699,13 +1904,34 @@ export class RaidScene extends Phaser.Scene {
               : isMilitiaBat
                 ? mCfg.bat.hp
                 : eCfg.scavenger.hp;
-    let maxHp = Math.max(1, Math.round(baseHp * mult.hpMult));
+    let maxHp = custom?.hpOverride
+      ? Math.max(1, Math.round(custom.hpOverride))
+      : Math.max(1, Math.round(baseHp * mult.hpMult));
     if (affixes.includes('E5')) {
       maxHp = Math.round(maxHp * 1.5); // E5 强壮：血量 +50%
     }
+    if (affixes.includes('E25')) {
+      maxHp = Math.round(maxHp * 1.2); // E25 贪财：血量 +20%
+    }
 
     const baseDamage =
-      rank === 'boss'
+      isHeavyGunner
+        ? hgCfg.bulletDamage
+        : isDazhuang
+        ? dzCfg.punchDamage
+        : isHound
+        ? WASTELAND_HOUND_CONFIG.damage
+        : isAcidBeast
+        ? ACID_SAC_BEAST_CONFIG.projectileDamage
+        : isCrawler
+        ? CARRION_CRAWLER_CONFIG.damage
+        : isNest
+        ? 0
+        : isBlackBug
+        ? BURROW_BLACK_BUG_CONFIG.damage
+        : isRedBug
+        ? BURROW_RED_BUG_CONFIG.explosionDamage
+        : rank === 'boss'
         ? eCfg.boss.bulletDamage
         : rank === 'mercenary'
           ? eCfg.mercenary.bulletDamage
@@ -1716,10 +1942,17 @@ export class RaidScene extends Phaser.Scene {
               : isMilitiaBat
                 ? mCfg.bat.damage
                 : eCfg.scavenger.bulletDamage;
-    const damage = Math.max(1, Math.round(baseDamage * mult.damageMult));
+    const damage = custom?.damageOverride
+      ? Math.max(1, Math.round(custom.damageOverride))
+      : Math.max(1, Math.round(baseDamage * mult.damageMult));
 
-    const penLevel =
-      rank === 'boss'
+    const penLevel = custom?.penLevelOverride
+      ? (Math.max(1, Math.min(6, custom.penLevelOverride)) as number)
+      : isHeavyGunner
+        ? hgCfg.bulletPenLevel
+        : isDazhuang
+        ? dzCfg.punchPenLevel
+        : rank === 'boss'
         ? eCfg.boss.bulletPenLevel
         : rank === 'mercenary'
           ? eCfg.mercenary.bulletPenLevel
@@ -1731,7 +1964,11 @@ export class RaidScene extends Phaser.Scene {
                 ? mCfg.bat.penLevel
                 : eCfg.scavenger.bulletPenLevel;
 
-    const baseChase = isMilitiaPipe
+    const baseChase = isHeavyGunner
+      ? hgCfg.chaseSpeed
+      : isDazhuang
+      ? dzCfg.walkSpeed
+      : isMilitiaPipe
       ? mCfg.pipe.chaseSpeed
       : isMilitiaBat
         ? mCfg.bat.chaseSpeed
@@ -1742,7 +1979,11 @@ export class RaidScene extends Phaser.Scene {
             : rank === 'mercenary'
               ? eCfg.mercenary.chaseSpeed
               : eCfg.scavenger.chaseSpeed;
-    const basePatrol = isMilitia
+    const basePatrol = isHeavyGunner
+      ? hgCfg.patrolSpeed
+      : isDazhuang
+      ? dzCfg.patrolSpeed
+      : isMilitia
       ? mCfg.patrolSpeed
       : isSmuggler
         ? sCfg.patrolSpeed
@@ -1751,7 +1992,9 @@ export class RaidScene extends Phaser.Scene {
           : rank === 'mercenary'
             ? eCfg.mercenary.patrolSpeed
             : eCfg.scavenger.patrolSpeed;
-    let chaseSpeed = Math.round(baseChase * mult.speedMult);
+    let chaseSpeed = custom?.chaseSpeedOverride
+      ? Math.max(20, Math.round(custom.chaseSpeedOverride))
+      : Math.round(baseChase * mult.speedMult);
     let patrolSpeed = Math.round(basePatrol * mult.speedMult);
     if (affixes.includes('E3')) {
       chaseSpeed = Math.round(chaseSpeed * 1.25);
@@ -1761,19 +2004,30 @@ export class RaidScene extends Phaser.Scene {
       chaseSpeed = Math.round(chaseSpeed * 0.88);
     }
 
-    const attackRangePx = isMilitiaPipe
+    const attackRangePx = isHeavyGunner
+      ? hgCfg.attackRangePx
+      : isDazhuang
+      ? dzCfg.punchRangePx
+      : isMilitiaPipe
       ? mCfg.pipe.attackRangePx
       : isMilitiaBat
         ? mCfg.bat.attackRangePx
         : eCfg.attackRangePx;
-    const knockbackPx = isMilitiaPipe
+    const baseKnockback = isDazhuang
+      ? dzCfg.punchKnockbackPx
+      : isMilitiaPipe
       ? mCfg.pipe.knockbackPx
       : isMilitiaBat
         ? mCfg.bat.knockbackPx
         : 0;
+    const knockbackPx = affixes.includes('E14') ? baseKnockback * 2 : baseKnockback;
 
     const baseInterval =
-      rank === 'boss'
+      isHeavyGunner
+        ? hgCfg.fireIntervalMs
+        : isDazhuang
+        ? dzCfg.punchCooldownMs
+        : rank === 'boss'
         ? eCfg.boss.fireIntervalMs
         : rank === 'mercenary'
           ? eCfg.mercenary.fireIntervalMs
@@ -1784,10 +2038,15 @@ export class RaidScene extends Phaser.Scene {
               : isMilitiaBat
                 ? mCfg.bat.attackCooldownMs
                 : eCfg.scavenger.fireIntervalMs;
-    const fireIntervalMs = Math.max(250, Math.round(baseInterval * mult.attackIntervalMult));
+    const rapidMult = isMilitia && affixes.includes('E13') ? 0.75 : 1;
+    const fireIntervalMs = isHeavyGunner
+      ? Math.max(60, Math.round(baseInterval * mult.attackIntervalMult))
+      : Math.max(200, Math.round(baseInterval * mult.attackIntervalMult * rapidMult));
 
     const baseArmorDur =
-      rank === 'boss'
+      isHeavyGunner
+        ? hgCfg.armorDurability
+        : rank === 'boss'
         ? eCfg.boss.armorDurability
         : rank === 'mercenary'
           ? eCfg.mercenary.armorDurability
@@ -1798,7 +2057,10 @@ export class RaidScene extends Phaser.Scene {
               : isMilitiaBat
                 ? mCfg.bat.armorDurability
                 : eCfg.scavenger.armorDurability;
-    let finalArmorDur = Math.round(baseArmorDur * mult.armorDurabilityMult);
+    let finalArmorDur =
+      custom?.armorDurabilityOverride !== undefined
+        ? Math.max(0, Math.round(custom.armorDurabilityOverride))
+        : Math.round(baseArmorDur * mult.armorDurabilityMult);
     if (affixes.includes('E4')) {
       finalArmorDur = Math.round(finalArmorDur * 1.4);
     }
@@ -1823,7 +2085,23 @@ export class RaidScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(9201);
     const rawName =
-      rank === 'boss'
+      isHeavyGunner
+        ? `🔥 重机枪兵 Lv${armorLevel}`
+        : isDazhuang
+        ? `💪 精英·大壮 Lv${armorLevel}`
+        : isHound
+        ? `🐺 荒原猎犬 Lv${armorLevel}`
+        : isAcidBeast
+        ? `🧪 酸液囊兽 Lv${armorLevel}`
+        : isCrawler
+        ? `☣ 腐肉爬行者 Lv${armorLevel}`
+        : isNest
+        ? `🕳 穴居虫巢 Lv${armorLevel}`
+        : isBlackBug
+        ? `🐜 撕咬虫 Lv${armorLevel}`
+        : isRedBug
+        ? `💥 自爆虫 Lv${armorLevel}`
+        : rank === 'boss'
         ? `💀 首领铁砧 Lv${armorLevel}`
         : rank === 'mercenary'
           ? `⌖ 精英 Lv${armorLevel}`
@@ -1838,10 +2116,17 @@ export class RaidScene extends Phaser.Scene {
       affixes.length > 0
         ? `[${affixes.map((id) => ENEMY_AFFIX_DEFS[id].label).join('·')}] `
         : '';
-    const labelStr = `${prefix}${rawName}`;
+    const fKey = custom?.faction ?? getDefaultFactionForSpawn(rank);
+    const fDef = resolveFactionDef(fKey, this.activeFactions);
+    const fPrefix = !fDef.hostileToPlayer ? `[${fDef.shortLabel}] ` : '';
+    const labelStr = `${fPrefix}${prefix}${rawName}`;
     const labelColor = primaryAffix
       ? primaryAffix.colorHex
-      : rank === 'boss'
+      : isHeavyGunner
+        ? '#f87171'
+        : isDazhuang
+        ? '#f87171'
+        : rank === 'boss'
         ? '#ff9f40'
         : isMilitia
           ? '#ffad7a'
@@ -1857,12 +2142,27 @@ export class RaidScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(9202);
 
-    const magMax = isMilitia ? undefined : affixes.includes('E8') ? eCfg.magSize * 2 : eCfg.magSize;
-    const reloadTimeMs = affixes.includes('E8') ? Math.round(eCfg.reloadTimeMs * 1.4) : eCfg.reloadTimeMs;
+    const magMax = isHeavyGunner
+      ? affixes.includes('E8')
+        ? hgCfg.burstMagSize * 2
+        : hgCfg.burstMagSize
+      : isMilitia || isDazhuang
+        ? undefined
+        : affixes.includes('E8')
+          ? eCfg.magSize * 2
+          : eCfg.magSize;
+    const reloadTimeMs = isHeavyGunner
+      ? affixes.includes('E8')
+        ? Math.round(hgCfg.cooldownMs * 1.4)
+        : hgCfg.cooldownMs
+      : affixes.includes('E8')
+        ? Math.round(eCfg.reloadTimeMs * 1.4)
+        : eCfg.reloadTimeMs;
 
     this.enemies.push({
       sprite,
       rank,
+      faction: custom?.faction ?? getDefaultFactionForSpawn(rank),
       hpBarBg,
       hpBarFill,
       armorBarBg,
@@ -1891,8 +2191,33 @@ export class RaidScene extends Phaser.Scene {
         x + Phaser.Math.Between(-110, 110),
         y + Phaser.Math.Between(-110, 110)
       ),
+      patrolPoints:
+        custom?.patrolPoints && custom.patrolPoints.length > 0
+          ? custom.patrolPoints.map((pt) => ({ x: pt.x, y: pt.y }))
+          : undefined,
+      patrolMode: custom?.patrolMode ?? 'loop',
+      patrolWaitMs: custom?.patrolWaitMs ?? 0,
+      patrolIndex: 0,
+      patrolDir: 1,
+      patrolWaitUntil: 0,
       aiPhase: 'move',
       aiPhaseUntil: 0,
+      hgPhase: isHeavyGunner ? 'walk' : undefined,
+      hgAmmo: isHeavyGunner ? magMax : undefined,
+      mutantState: isCrawler ? 'dormant' : isHound || isAcidBeast || isBlackBug || isRedBug ? 'active' : undefined,
+      mutantUntil: 0,
+      mutantCooldownUntil: 0,
+      nestActivated: false,
+      nestNextSpawnAt: 0,
+      nestCfg: isNest
+        ? {
+            maxAliveBugs: custom?.nestMaxBugs ?? BURROW_NEST_CONFIG.maxAliveBugs,
+            blackBugRatio: custom?.nestBlackRatio ?? BURROW_NEST_CONFIG.blackBugRatio,
+            hpMult: custom?.nestBugHpMult ?? BURROW_NEST_CONFIG.spawnBugHpMult,
+            damageMult: custom?.nestBugDamageMult ?? BURROW_NEST_CONFIG.spawnBugDamageMult,
+            speedMult: custom?.nestBugSpeedMult ?? BURROW_NEST_CONFIG.spawnBugSpeedMult,
+          }
+        : undefined,
     });
   }
 
@@ -1973,6 +2298,56 @@ export class RaidScene extends Phaser.Scene {
       this.spawnEnemy(x, y, 'smuggler');
     }
 
+    // 4. 刷新精英怪「大壮」
+    const dzRange = RAID_COMBAT_CONFIG.dazhuang.spawnCountRange;
+    const dzCount = Phaser.Math.Between(dzRange[0], dzRange[1]);
+    for (let i = 0; i < dzCount; i++) {
+      const [dx, dy] = this.findEnemySpawn(900);
+      this.spawnEnemy(dx, dy, 'dazhuang');
+    }
+
+    // 5. 刷新精英怪「重机枪兵」
+    const hgRange = HEAVY_GUNNER_CONFIG.spawnCountRange;
+    const hgCount = Phaser.Math.Between(hgRange[0], hgRange[1]);
+    for (let i = 0; i < hgCount; i++) {
+      const [hx, hy] = this.findEnemySpawn(950);
+      this.spawnEnemy(hx, hy, 'heavy_gunner');
+    }
+
+    // 6. 刷新变异生物（荒原猎犬 / 酸液囊兽 / 腐肉爬行者）
+    const houndRange = WASTELAND_HOUND_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(houndRange[0], houndRange[1]); i++) {
+      const [mx, my] = this.findEnemySpawn(820);
+      this.spawnEnemy(mx, my, 'wasteland_hound');
+    }
+    const acidRange = ACID_SAC_BEAST_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(acidRange[0], acidRange[1]); i++) {
+      const [mx, my] = this.findEnemySpawn(920);
+      this.spawnEnemy(mx, my, 'acid_sac_beast');
+    }
+    const crawlerRange = CARRION_CRAWLER_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(crawlerRange[0], crawlerRange[1]); i++) {
+      const [mx, my] = this.findEnemySpawn(780);
+      this.spawnEnemy(mx, my, 'carrion_crawler');
+    }
+
+    // 7. 刷新穴居虫巢（独立建筑）及可能配置的独立黑/红虫
+    const nestRange = BURROW_NEST_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(nestRange[0], nestRange[1]); i++) {
+      const [nx, ny] = this.findEnemySpawn(1000);
+      this.spawnEnemy(nx, ny, 'burrow_nest');
+    }
+    const blackRange = BURROW_BLACK_BUG_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(blackRange[0], blackRange[1]); i++) {
+      const [bx, by] = this.findEnemySpawn(780);
+      this.spawnEnemy(bx, by, 'burrow_black_bug');
+    }
+    const redRange = BURROW_RED_BUG_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(redRange[0], redRange[1]); i++) {
+      const [rx, ry] = this.findEnemySpawn(820);
+      this.spawnEnemy(rx, ry, 'burrow_red_bug');
+    }
+
     if (!hasBoss) {
       const [bx, by] = this.findEnemySpawn(1800);
       this.spawnEnemy(bx, by, 'boss');
@@ -1990,6 +2365,17 @@ export class RaidScene extends Phaser.Scene {
       }),
       eventBus.on('player:use-med', ({ healAmount }) => {
         if (this.raidEnded || !this.sys?.isActive()) return;
+        if (this.time.now < this.playerPoisonMedUntil) {
+          this.playerPoisonMedUntil = 0;
+          eventBus.emit('raid:log', { text: '「淬毒」影响：药品生效延迟 1.2s！', tone: 'warn' });
+          this.time.delayedCall(1200, () => {
+            if (this.raidEnded || !this.sys?.isActive()) return;
+            this.hp = Math.min(this.maxHp, this.hp + healAmount);
+            soundEngine.playHeal();
+            this.syncHud();
+          });
+          return;
+        }
         this.hp = Math.min(this.maxHp, this.hp + healAmount);
         soundEngine.playHeal();
         this.syncHud();
@@ -2091,6 +2477,13 @@ export class RaidScene extends Phaser.Scene {
       return;
     }
 
+    if (this.godMode) {
+      this.hp = this.maxHp;
+      this.playerBleedUntil = 0;
+      if (this.headArmorState) this.headArmorState.currentDurability = this.headArmorState.maxDurability;
+      if (this.bodyArmorState) this.bodyArmorState.currentDurability = this.bodyArmorState.maxDurability;
+    }
+
     const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
 
     if (Phaser.Input.Keyboard.JustDown(this.keys.TAB)) {
@@ -2116,6 +2509,13 @@ export class RaidScene extends Phaser.Scene {
       this.playerBleedTickAt = time + 1000;
       this.hp = Math.max(0, this.hp - 3);
       this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 12, 3, true);
+      eventBus.emit('combat:log', {
+        side: 'enemy',
+        actor: '流血效果',
+        target: '玩家',
+        healthDamage: 3,
+        tags: ['流血'],
+      });
       if (this.hp <= 0) {
         this.finishRaid('kia');
         return;
@@ -2131,6 +2531,7 @@ export class RaidScene extends Phaser.Scene {
     this.handleInteract();
     this.updateBullets(time);
     this.updateEnemies(time);
+    this.updateTargetEnemyLock();
     this.updateExtraction(time, delta);
 
     this.hudSyncTimer += delta;
@@ -2192,7 +2593,11 @@ export class RaidScene extends Phaser.Scene {
       ? Math.min(0.85, 0.5 * (activeBallistics?.affixesAgg?.aimMoveMult ?? 1))
       : 1;
     const concussMult = this.time.now < this.playerSlowUntil ? 0.8 : 1;
-    const speed = baseSpeed * aimMult * concussMult * (1 - penalty);
+    const acidMult =
+      this.time.now < this.playerAcidSlowUntil
+        ? Math.max(0.3, 1 - ACID_SAC_BEAST_CONFIG.puddleSlowFactor)
+        : 1;
+    const speed = baseSpeed * aimMult * concussMult * acidMult * (1 - penalty);
     if (moving) {
       const len = Math.hypot(vx, vy);
       body.setVelocity((vx / len) * speed, (vy / len) * speed);
@@ -2457,7 +2862,7 @@ export class RaidScene extends Phaser.Scene {
     // 2. 与障碍物矩形截断
     let hitObstacle: Phaser.Physics.Arcade.Image | null = null;
     const fullLine = new Phaser.Geom.Line(sx, sy, sx + dx * hitDist, sy + dy * hitDist);
-    for (const obj of this.obstacles.getChildren()) {
+    for (const obj of [...this.obstacles.getChildren(), ...this.lowObstacles.getChildren()]) {
       const sprite = obj as Phaser.Physics.Arcade.Image;
       if (!sprite.active) continue;
       const body = sprite.body as Phaser.Physics.Arcade.StaticBody | undefined;
@@ -2541,11 +2946,19 @@ export class RaidScene extends Phaser.Scene {
     affixes?: AggregatedWeaponAffixes,
     bulletCaliber?: AmmoCaliber
   ): void {
+    if (!this.isFactionHostileToPlayer(enemy.faction)) return;
     const inFalloffRange = traveledPx <= falloffStartPx;
     let baseDmg = !inFalloffRange ? Math.round(damage * falloffMultiplier) : damage;
     // E11 铁壁（首领专属）：300px 外远程伤害减免 25%
     if (enemy.affixes.includes('E11') && traveledPx > 300) {
       baseDmg = Math.max(1, Math.round(baseDmg * 0.75));
+    }
+    // E24 铁皮：正面减伤 20%，背后受击 +25%
+    if (enemy.affixes.includes('E24')) {
+      const facingRight = !enemy.sprite.flipX;
+      const incomingFromRight = Math.cos(angle) < 0;
+      const isFrontHit = facingRight === incomingFromRight;
+      baseDmg = Math.max(1, Math.round(baseDmg * (isFrontHit ? 0.8 : 1.25)));
     }
 
     if (affixes) {
@@ -2584,36 +2997,47 @@ export class RaidScene extends Phaser.Scene {
     }
 
     let effectivePen = penLevel;
+    const hitTags: string[] = [];
+    if (penLevel > this.ammoLevel) {
+      hitTags.push('弹丸升级');
+    }
     if (affixes && affixes.hardenedPenChance > 0 && Math.random() < affixes.hardenedPenChance) {
       effectivePen = Math.min(6, effectivePen + 1);
+      hitTags.push('硬化钢芯');
     }
 
-    const hit = applyDamageToArmorState(enemy.armorState, baseDmg, effectivePen as GearTier);
+    const hit = applyDamageToArmorState(enemy.armorState, baseDmg, effectivePen as GearTier, 'playerToEnemy');
     enemy.hp -= hit.healthDamage;
     enemy.alertUntil = time + 5000;
-    const penetrated = hit.multiplier >= 1.0 || hit.armorDamage === 0;
+    const penetrated = hit.penetrated;
+    if (hit.armorBroken) hitTags.push('破甲');
     if (specialEffect?.kind === 'slowOnHit') {
       enemy.slowUntil = time + specialEffect.durationMs;
       enemy.slowFactor = specialEffect.slowPercent;
+      hitTags.push('减速');
     }
     // M4 冷冻盐弹
     if (affixes?.hasCryoSlow) {
       enemy.slowUntil = Math.max(enemy.slowUntil ?? 0, time + 2000);
       enemy.slowFactor = Math.max(enemy.slowFactor ?? 0, 0.22);
+      hitTags.push('冷冻盐弹');
     }
     // M5 震荡碎甲：短暂硬直
     if (affixes?.hasArmorShock && enemy.armorState.currentDurability > 0) {
       enemy.slowUntil = Math.max(enemy.slowUntil ?? 0, time + 450);
       enemy.slowFactor = Math.max(enemy.slowFactor ?? 0, 0.65);
+      hitTags.push('震荡碎甲');
     }
     // M3 撕裂锯齿：3 秒流血 DOT
     if (affixes?.hasBleedDot) {
       enemy.bleedUntil = time + 3000;
       enemy.bleedTickAt = enemy.bleedTickAt ?? time + 900;
       enemy.bleedDps = 6;
+      hitTags.push('撕裂流血');
     }
     // M9 爆裂引信：48px 小范围溅射 + 引爆油桶
     if (affixes?.hasExplosiveFuse) {
+      hitTags.push('爆裂引信');
       const splashDmg = Math.max(4, Math.round(baseDmg * 0.3));
       const ex = enemy.sprite.x;
       const ey = enemy.sprite.y;
@@ -2630,13 +3054,37 @@ export class RaidScene extends Phaser.Scene {
         if (Phaser.Math.Distance.Between(ex, ey, other.sprite.x, other.sprite.y) <= 48) {
           other.hp -= splashDmg;
           this.spawnDamageNumber(other.sprite.x, other.sprite.y, splashDmg, true);
+          const splashTags = ['爆裂溅射'];
           if (other.hp <= 0) {
+            splashTags.push('击杀');
             const oIdx = this.enemies.indexOf(other);
             if (oIdx !== -1) this.killEnemy(oIdx);
           }
+          eventBus.emit('combat:log', {
+            side: 'player',
+            actor: '玩家',
+            weapon: this.loadout.weapon ? getItemDef(this.loadout.weapon).shortName : '武器',
+            target: other.baseLabel ?? '敌人',
+            healthDamage: splashDmg,
+            tags: splashTags,
+          });
         }
       }
     }
+    if (enemy.hp <= 0) {
+      hitTags.push('击杀');
+    }
+    eventBus.emit('combat:log', {
+      side: 'player',
+      actor: '玩家',
+      weapon: this.loadout.weapon ? getItemDef(this.loadout.weapon).shortName : '武器',
+      bulletTier: effectivePen,
+      target: enemy.baseLabel ?? '敌人',
+      penetrated,
+      armorDamage: hit.armorDamage,
+      healthDamage: hit.healthDamage,
+      tags: hitTags.length > 0 ? hitTags : undefined,
+    });
     if (knockbackPx > 0 && !enemy.affixes.includes('E11')) {
       this.applyKnockbackSafely(
         enemy.sprite,
@@ -2834,17 +3282,27 @@ export class RaidScene extends Phaser.Scene {
         });
       }
     }
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const enemy = this.enemies[i];
+    for (const enemy of [...this.enemies]) {
+      if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
       const d = Phaser.Math.Distance.Between(bx, by, enemy.sprite.x, enemy.sprite.y);
       if (d <= radius) {
         const dmg = Math.round(110 * (1 - d / (radius * 1.3)));
         enemy.hp -= dmg;
         this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y, dmg, true);
         this.spawnHitEffects(enemy.sprite.x, enemy.sprite.y, 0, true);
+        const bTags = ['油桶爆炸'];
         if (enemy.hp <= 0) {
-          this.killEnemy(i);
+          bTags.push('击杀');
+          const curIdx = this.enemies.indexOf(enemy);
+          if (curIdx !== -1) this.killEnemy(curIdx);
         }
+        eventBus.emit('combat:log', {
+          side: 'env',
+          actor: '红油桶',
+          target: enemy.baseLabel ?? '敌人',
+          healthDamage: dmg,
+          tags: bTags,
+        });
       }
     }
 
@@ -2852,6 +3310,13 @@ export class RaidScene extends Phaser.Scene {
     if (playerDist <= radius) {
       const dmg = Math.round(55 * (1 - playerDist / (radius * 1.3)));
       this.hp = Math.max(0, this.hp - dmg);
+      eventBus.emit('combat:log', {
+        side: 'env',
+        actor: '红油桶',
+        target: '玩家',
+        healthDamage: dmg,
+        tags: ['油桶爆炸'],
+      });
       this.playerRig.flashHit();
       this.syncHud();
       if (this.hp <= 0) {
@@ -3197,11 +3662,25 @@ export class RaidScene extends Phaser.Scene {
         );
         const diff = Math.abs(Phaser.Math.Angle.Wrap(angleToEnemy - angle));
         if (diff <= 1.05) {
-          const hit = applyDamageToArmorState(enemy.armorState, MELEE_DAMAGE, MELEE_ARMOR_PEN_TIER);
+          const hit = applyDamageToArmorState(enemy.armorState, MELEE_DAMAGE, MELEE_ARMOR_PEN_TIER, 'playerToEnemy');
           const dmg = Math.max(1, hit.healthDamage || hit.totalHit);
           enemy.hp -= hit.healthDamage;
           enemy.alertUntil = this.time.now + 5000;
-          const penetrated = hit.multiplier >= 1.0 || hit.armorDamage === 0;
+          const penetrated = hit.penetrated;
+          const kTags: string[] = [];
+          if (hit.armorBroken) kTags.push('破甲');
+          if (enemy.hp <= 0) kTags.push('击杀');
+          eventBus.emit('combat:log', {
+            side: 'player',
+            actor: '玩家',
+            weapon: '战术匕首',
+            bulletTier: MELEE_ARMOR_PEN_TIER,
+            target: enemy.baseLabel ?? '敌人',
+            penetrated,
+            armorDamage: hit.armorDamage,
+            healthDamage: hit.healthDamage,
+            tags: kTags.length > 0 ? kTags : undefined,
+          });
           soundEngine.playHit(penetrated);
           this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y, dmg, penetrated);
           enemy.sprite.setTint(0xff6b6b);
@@ -3214,6 +3693,22 @@ export class RaidScene extends Phaser.Scene {
           });
           if (enemy.hp <= 0) {
             this.killEnemy(i);
+          }
+          // E23 荆棘：近战命中反弹 25% 伤害给玩家
+          if (enemy.affixes.includes('E23')) {
+            const reflect = Math.max(1, Math.round(dmg * 0.25));
+            this.hp = Math.max(0, this.hp - reflect);
+            this.playerRig.flashHit();
+            eventBus.emit('combat:log', {
+              side: 'enemy',
+              actor: enemy.baseLabel ?? '敌人',
+              target: '玩家',
+              healthDamage: reflect,
+              tags: ['荆棘反伤'],
+            });
+            if (this.hp <= 0) {
+              this.finishRaid('kia');
+            }
           }
         }
       }
@@ -3484,16 +3979,50 @@ export class RaidScene extends Phaser.Scene {
               this.bodyArmorState && this.bodyArmorState.currentDurability > 0
                 ? this.bodyArmorState
                 : this.headArmorState;
-            const hit = applyDamageToArmorState(activeArmor, b.damage, b.penLevel as GearTier);
+            const hit = applyDamageToArmorState(activeArmor, b.damage, b.penLevel as GearTier, 'enemyToPlayer');
+            let extraWear = 0;
+            const eTags: string[] = [];
             if (b.enemyArmorWearMult && b.enemyArmorWearMult > 1 && activeArmor && activeArmor.currentDurability > 0) {
-              const extraWear = Math.round(hit.armorDamage * (b.enemyArmorWearMult - 1));
+              extraWear = Math.round(hit.armorDamage * (b.enemyArmorWearMult - 1));
               activeArmor.currentDurability = Math.max(0, activeArmor.currentDurability - extraWear);
+              eTags.push('碎甲');
             }
             if (b.enemyConcussMs && b.enemyConcussMs > 0) {
               this.playerSlowUntil = Math.max(this.playerSlowUntil, time + b.enemyConcussMs);
+              eTags.push('震荡');
             }
-            const penetrated = hit.multiplier >= 1.0 || hit.armorDamage === 0;
+            if (b.enemyMarkPlayer) {
+              eTags.push('曳光标记');
+              for (const ally of this.enemies) {
+                if (ally.hp > 0 && Phaser.Math.Distance.Between(ally.sprite.x, ally.sprite.y, this.playerRig.x, this.playerRig.y) <= 420) {
+                  ally.alertUntil = Math.max(ally.alertUntil ?? 0, time + 3000);
+                }
+              }
+            }
+            if (hit.healthDamage > 0 && b.enemyLifestealOwner && b.enemyLifestealOwner.hp > 0 && b.enemyLifestealOwner.sprite?.active) {
+              const owner = b.enemyLifestealOwner;
+              if (!owner.lifestealCdUntil || time >= owner.lifestealCdUntil) {
+                owner.lifestealCdUntil = time + 3000;
+                const healAmt = Math.max(5, Math.round(owner.maxHp * 0.15));
+                owner.hp = Math.min(owner.maxHp, owner.hp + healAmt);
+                this.spawnDamageNumber(owner.sprite.x, owner.sprite.y - 14, healAmt, true);
+                eTags.push('嗜血');
+              }
+            }
+            if (hit.armorBroken) eTags.push('破甲');
+            const penetrated = hit.penetrated;
             this.hp = Math.max(0, this.hp - hit.healthDamage);
+            eventBus.emit('combat:log', {
+              side: 'enemy',
+              actor: b.shooterLabel ?? '敌方枪手',
+              weapon: '步枪',
+              bulletTier: b.penLevel,
+              target: '玩家',
+              penetrated,
+              armorDamage: hit.armorDamage + extraWear,
+              healthDamage: hit.healthDamage,
+              tags: eTags.length > 0 ? eTags : undefined,
+            });
             eventBus.emit('player:armor-sync', {
               headCurrent: this.headArmorState?.currentDurability ?? 0,
               bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
@@ -3527,7 +4056,39 @@ export class RaidScene extends Phaser.Scene {
     const ex = enemy.sprite.x;
     const ey = enemy.sprite.y;
     const rank = enemy.rank;
+    const eFlip = enemy.sprite.flipX;
+    const eScaleX = enemy.sprite.scaleX;
+    const eScaleY = enemy.sprite.scaleY;
+    const eOriginX = enemy.sprite.originX;
+    const eOriginY = enemy.sprite.originY;
     enemy.sprite.destroy();
+    if (
+      rank === 'wasteland_hound' ||
+      rank === 'acid_sac_beast' ||
+      rank === 'carrion_crawler' ||
+      rank === 'burrow_nest' ||
+      rank === 'burrow_black_bug' ||
+      rank === 'burrow_red_bug'
+    ) {
+      const deathKey = rank === 'burrow_nest' ? 'burrow_nest_destroy' : `${rank}_death`;
+      if (this.anims.exists(deathKey)) {
+        const corpse = this.add
+          .sprite(ex, ey, deathKey, 0)
+          .setOrigin(eOriginX, eOriginY)
+          .setScale(eScaleX, eScaleY)
+          .setFlipX(eFlip)
+          .setDepth(ey - 2);
+        corpse.play(deathKey, true);
+        corpse.once('animationcomplete', () => {
+          this.tweens.add({
+            targets: corpse,
+            alpha: 0,
+            duration: 600,
+            onComplete: () => corpse.destroy(),
+          });
+        });
+      }
+    }
     enemy.hpBarBg.destroy();
     enemy.hpBarFill.destroy();
     enemy.armorBarBg.destroy();
@@ -3535,12 +4096,57 @@ export class RaidScene extends Phaser.Scene {
     enemy.labelText.destroy();
     enemy.activeBubble?.destroy();
     enemy.auraCircle?.destroy();
+    enemy.chargeTelegraph?.destroy();
     this.enemies.splice(index, 1);
     this.kills += 1;
+
+    // E21 自爆：死亡 0.8s 延迟后红圈爆炸
+    if (enemy.affixes.includes('E21')) {
+      const blastR = 95;
+      const ring = this.add.circle(ex, ey, blastR, 0xff4d4f, 0.22).setStrokeStyle(2, 0xff4d4f, 0.9).setDepth(ey - 1);
+      this.tweens.add({ targets: ring, scale: { from: 0.45, to: 1 }, alpha: { from: 0.8, to: 0.3 }, duration: 800 });
+      this.time.delayedCall(800, () => {
+        ring.destroy();
+        if (this.raidEnded || !this.sys?.isActive()) return;
+        const boom = this.add.circle(ex, ey, blastR, 0xff8c1a, 0.5).setDepth(9500);
+        this.tweens.add({ targets: boom, alpha: 0, scale: 1.2, duration: 280, onComplete: () => boom.destroy() });
+        this.cameras.main.shake(180, 0.008);
+        soundEngine.playShot('weapon_shotgun');
+        const pDist = Phaser.Math.Distance.Between(ex, ey, this.playerRig.x, this.playerRig.y);
+        if (pDist <= blastR) {
+          const bDmg = 28;
+          this.hp = Math.max(0, this.hp - bDmg);
+          this.playerRig.flashHit();
+          eventBus.emit('combat:log', { side: 'enemy', actor: '自爆词条', target: '玩家', healthDamage: bDmg, tags: ['自爆'] });
+          if (this.hp <= 0) this.finishRaid('kia');
+        }
+        for (const other of [...this.enemies]) {
+          if (other.hp <= 0 || !other.sprite?.active) continue;
+          if (Phaser.Math.Distance.Between(ex, ey, other.sprite.x, other.sprite.y) <= blastR) {
+            other.hp -= 28;
+            const oIdx = this.enemies.indexOf(other);
+            if (other.hp <= 0 && oIdx !== -1) this.killEnemy(oIdx);
+          }
+        }
+      });
+    }
 
     const bag = this.physics.add.staticImage(ex, ey, 'loot_bag').setDepth(ey);
     const bodyLoot: InventoryItem[] = [];
     placeIn6x6(bodyLoot, 'loot_dogtag', 1, false);
+    // E25 贪财：必额外掉落 1 件紫色及以上高价值物品
+    if (enemy.affixes.includes('E25')) {
+      const highLoot = rollContainerLoot('high_tier_safe');
+      const rarePick =
+        highLoot.find((it) => {
+          const r = getItemDef(it.defId).rarity;
+          return r === 'epic' || r === 'legendary' || r === 'mythic';
+        }) ?? highLoot[0];
+      if (rarePick) {
+        placeIn6x6(bodyLoot, rarePick.defId, rarePick.quantity, false);
+        eventBus.emit('raid:log', { text: '击倒「贪财」敌人，额外掉落高稀有物品！', tone: 'loot' });
+      }
+    }
     if (rank === 'smuggler') {
       // 金色走私客保底：必掉 1 把随机词条武器或 1 件 4~6 级大金/大红，再附带 2 件军用物资
       if (Math.random() < 0.55) {
@@ -3559,6 +4165,14 @@ export class RaidScene extends Phaser.Scene {
         placeIn6x6(bodyLoot, extra.defId, extra.quantity, false);
       }
       eventBus.emit('raid:log', { text: '击倒金色「走私客」！掉落满载稀罕货的走私包！', tone: 'loot' });
+    } else if (rank === 'heavy_gunner') {
+      if (Math.random() < 0.35) {
+        placeIn6x6(bodyLoot, 'weapon_rpk', 1, false);
+      }
+      for (const extra of rollContainerLoot('high_tier_safe').slice(0, 3)) {
+        placeIn6x6(bodyLoot, extra.defId, extra.quantity, false);
+      }
+      eventBus.emit('raid:log', { text: '击倒精英「重机枪兵」！掉落重装军需战利品袋！', tone: 'loot' });
     } else if (rank === 'boss') {
       for (const extra of rollContainerLoot('high_tier_safe').slice(0, 4)) {
         placeIn6x6(bodyLoot, extra.defId, extra.quantity, false);
@@ -3772,6 +4386,971 @@ export class RaidScene extends Phaser.Scene {
     if (line) this.spawnSpeechBubble(enemy, line, time);
   }
 
+  private updateDazhuangAI(
+    enemy: EnemyEntity,
+    time: number,
+    dist: number,
+    slowMult: number
+  ): void {
+    const dzCfg = RAID_COMBAT_CONFIG.dazhuang;
+    const state = enemy.chargeState ?? 'idle';
+    const maxChargePx = dzCfg.chargeDistanceM * RAID_COMBAT_CONFIG.pxPerMeter;
+
+    // Stunned after hitting a solid stone/iron wall
+    if (state === 'stunned') {
+      enemy.sprite.setVelocity(0, 0);
+      enemy.sprite.play('dazhuang_idle', true);
+      if (time >= (enemy.chargeUntil ?? 0)) {
+        enemy.chargeState = 'idle';
+        enemy.sprite.clearTint();
+      }
+      return;
+    }
+
+    // Straight-line charge windup (locks direction + draws red telegraph arrow)
+    if (state === 'windup') {
+      enemy.sprite.setVelocity(0, 0);
+      const angle = enemy.chargeAngle ?? 0;
+      enemy.sprite.setFlipX(Math.cos(angle) < 0);
+      if (!enemy.chargeTelegraph) {
+        enemy.chargeTelegraph = this.add.graphics().setDepth(enemy.sprite.y - 6);
+      }
+      const g = enemy.chargeTelegraph;
+      g.clear();
+      const previewLen = Math.min(340, maxChargePx);
+      g.lineStyle(18, 0xef4444, 0.24);
+      g.beginPath();
+      g.moveTo(enemy.sprite.x, enemy.sprite.y + 8);
+      g.lineTo(enemy.sprite.x + Math.cos(angle) * previewLen, enemy.sprite.y + 8 + Math.sin(angle) * previewLen);
+      g.strokePath();
+      g.lineStyle(2, 0xf87171, 0.8);
+      g.beginPath();
+      g.moveTo(enemy.sprite.x, enemy.sprite.y + 8);
+      g.lineTo(enemy.sprite.x + Math.cos(angle) * previewLen, enemy.sprite.y + 8 + Math.sin(angle) * previewLen);
+      g.strokePath();
+
+      if (time >= (enemy.chargeUntil ?? 0)) {
+        enemy.chargeTelegraph?.destroy();
+        enemy.chargeTelegraph = null;
+        enemy.chargeState = 'charging';
+        enemy.chargeStartX = enemy.sprite.x;
+        enemy.chargeStartY = enemy.sprite.y;
+        enemy.sprite.play('dazhuang_charge_run', true);
+        this.cameras.main.shake(65, 0.0025);
+      }
+      return;
+    }
+
+    // Active straight-line bull rush (60m max, smashes wood walls/doors, stops on player)
+    if (state === 'charging') {
+      const angle = enemy.chargeAngle ?? 0;
+      const spd = dzCfg.chargeSpeed * slowMult;
+      const vx = Math.cos(angle) * spd;
+      const vy = Math.sin(angle) * spd;
+      enemy.sprite.setVelocity(vx, vy);
+      enemy.sprite.setFlipX(Math.cos(angle) < 0);
+      if (enemy.sprite.anims.currentAnim?.key !== 'dazhuang_charge_run') {
+        enemy.sprite.play('dazhuang_charge_run', true);
+      }
+
+      // Dust trail while charging
+      if (!enemy.chargeDustAt || time - enemy.chargeDustAt > 90) {
+        enemy.chargeDustAt = time;
+        const dust = this.add
+          .circle(enemy.sprite.x, enemy.sprite.y + 24, Phaser.Math.Between(5, 8), 0x8b7e6d, 0.48)
+          .setDepth(enemy.sprite.y - 4);
+        this.tweens.add({
+          targets: dust,
+          scale: 2.1,
+          alpha: 0,
+          duration: 300,
+          onComplete: () => dust.destroy(),
+        });
+      }
+
+      // Check wood doors & wood walls straight ahead -> SMASH through them!
+      const probeX = enemy.sprite.x + Math.cos(angle) * 44;
+      const probeY = enemy.sprite.y + Math.sin(angle) * 44;
+      let smashedWood = false;
+      for (const obs of [...this.obstacles.getChildren()]) {
+        if (!obs.active) continue;
+        if (obs.getData('woodDoorRef') || obs.getData('woodWallHp') !== undefined) {
+          const go = obs as Phaser.GameObjects.Zone;
+          if (Phaser.Math.Distance.Between(probeX, probeY, go.x, go.y) < 52) {
+            this.damageDestructibleObstacle(obs, 999);
+            smashedWood = true;
+          }
+        }
+      }
+
+      // Hit player -> deal heavy damage, knockback & STOP immediately
+      if (dist < 56) {
+        const activeArmor =
+          this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+            ? this.bodyArmorState
+            : this.headArmorState;
+        const hit = applyDamageToArmorState(activeArmor, dzCfg.chargeDamage, dzCfg.chargePenLevel as GearTier);
+        this.hp = Math.max(0, this.hp - hit.healthDamage);
+        eventBus.emit('player:armor-sync', {
+          headCurrent: this.headArmorState?.currentDurability ?? 0,
+          bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+        });
+        this.playerRig.flashHit();
+        this.applyKnockbackSafely(
+          this.playerRig,
+          Math.cos(angle) * dzCfg.chargeKnockbackPx,
+          Math.sin(angle) * dzCfg.chargeKnockbackPx
+        );
+        this.cameras.main.shake(140, 0.006);
+        soundEngine.playHit(hit.multiplier >= 1.0 || hit.armorDamage === 0);
+        enemy.sprite.setVelocity(0, 0);
+        enemy.chargeState = 'idle';
+        enemy.chargeCooldownUntil = time + dzCfg.chargeCooldownMs;
+        if (this.hp <= 0) this.finishRaid('kia');
+        return;
+      }
+
+      // Stop if reached 60m straight-line max distance
+      const traveled = Phaser.Math.Distance.Between(
+        enemy.chargeStartX ?? enemy.sprite.x,
+        enemy.chargeStartY ?? enemy.sprite.y,
+        enemy.sprite.x,
+        enemy.sprite.y
+      );
+      if (traveled >= maxChargePx) {
+        enemy.sprite.setVelocity(0, 0);
+        enemy.chargeState = 'idle';
+        enemy.chargeCooldownUntil = time + dzCfg.chargeCooldownMs;
+        return;
+      }
+
+      // Hit solid stone/iron wall or world bounds -> stop & stun
+      const body = enemy.sprite.body as Phaser.Physics.Arcade.Body | null;
+      const blocked =
+        !smashedWood &&
+        body &&
+        (body.blocked.left || body.blocked.right || body.blocked.up || body.blocked.down);
+      if (blocked) {
+        enemy.sprite.setVelocity(0, 0);
+        enemy.chargeState = 'stunned';
+        enemy.chargeUntil = time + dzCfg.chargeStunMs;
+        enemy.chargeCooldownUntil = time + dzCfg.chargeCooldownMs;
+        enemy.sprite.setTint(0xfde68a);
+        this.cameras.main.shake(100, 0.004);
+      }
+      return;
+    }
+
+    // Idle / chase / punch / initiate charge
+    const hasLoS =
+      dist < dzCfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(
+        enemy.sprite.x,
+        enemy.sprite.y,
+        this.playerRig.x,
+        this.playerRig.y
+      );
+
+    if (hasLoS) {
+      enemy.alertUntil = time + 5000;
+      const isPunching = Boolean(enemy.isAttackingUntil && time < enemy.isAttackingUntil);
+      if (isPunching) {
+        enemy.sprite.setVelocity(0, 0);
+        return;
+      }
+
+      // Trigger straight-line charge when mid-range & cooldown ready
+      if (
+        dist >= dzCfg.chargeMinRangePx &&
+        dist <= dzCfg.chargeMaxRangePx &&
+        time >= (enemy.chargeCooldownUntil ?? 0)
+      ) {
+        enemy.chargeState = 'windup';
+        enemy.chargeAngle = Phaser.Math.Angle.Between(
+          enemy.sprite.x,
+          enemy.sprite.y,
+          this.playerRig.x,
+          this.playerRig.y
+        );
+        enemy.chargeUntil = time + dzCfg.chargeWindupMs;
+        enemy.sprite.setVelocity(0, 0);
+        enemy.sprite.play('dazhuang_charge_windup', true);
+        return;
+      }
+
+      if (dist <= dzCfg.punchRangePx) {
+        enemy.sprite.setVelocity(0, 0);
+        enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+        if (time - enemy.lastShotAt >= dzCfg.punchCooldownMs) {
+          enemy.lastShotAt = time;
+          enemy.isAttackingUntil = time + 420;
+          enemy.sprite.play('dazhuang_punch', true);
+          this.time.delayedCall(dzCfg.punchHitDelayMs, () => {
+            if (this.raidEnded || this.isPausedByUi || !enemy.sprite.active || enemy.hp <= 0) return;
+            const curDist = Phaser.Math.Distance.Between(
+              enemy.sprite.x,
+              enemy.sprite.y,
+              this.playerRig.x,
+              this.playerRig.y
+            );
+            if (curDist <= dzCfg.punchRangePx + 18) {
+              const activeArmor =
+                this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+                  ? this.bodyArmorState
+                  : this.headArmorState;
+              const hit = applyDamageToArmorState(
+                activeArmor,
+                dzCfg.punchDamage,
+                dzCfg.punchPenLevel as GearTier
+              );
+              this.hp = Math.max(0, this.hp - hit.healthDamage);
+              eventBus.emit('player:armor-sync', {
+                headCurrent: this.headArmorState?.currentDurability ?? 0,
+                bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+              });
+              this.playerRig.flashHit();
+              const hitAngle = Phaser.Math.Angle.Between(
+                enemy.sprite.x,
+                enemy.sprite.y,
+                this.playerRig.x,
+                this.playerRig.y
+              );
+              this.applyKnockbackSafely(
+                this.playerRig,
+                Math.cos(hitAngle) * dzCfg.punchKnockbackPx,
+                Math.sin(hitAngle) * dzCfg.punchKnockbackPx
+              );
+              this.cameras.main.shake(90, 0.004);
+              soundEngine.playHit(hit.multiplier >= 1.0 || hit.armorDamage === 0);
+              if (this.hp <= 0) this.finishRaid('kia');
+            }
+          });
+        }
+      } else {
+        this.physics.moveToObject(enemy.sprite, this.playerRig, dzCfg.walkSpeed * slowMult);
+        enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+        if (enemy.sprite.anims.currentAnim?.key !== 'dazhuang_walk') {
+          enemy.sprite.play('dazhuang_walk', true);
+        }
+      }
+    } else {
+      // Follow authored patrol path if present, otherwise gentle random patrol
+      if (!this.stepEnemyPatrol(enemy, time, dzCfg.patrolSpeed, slowMult)) {
+        const pd = Phaser.Math.Distance.Between(
+          enemy.sprite.x,
+          enemy.sprite.y,
+          enemy.patrolTarget.x,
+          enemy.patrolTarget.y
+        );
+        if (pd < 18) {
+          enemy.patrolTarget.set(
+            enemy.patrolOrigin.x + Phaser.Math.Between(-110, 110),
+            enemy.patrolOrigin.y + Phaser.Math.Between(-110, 110)
+          );
+        }
+        this.physics.moveTo(
+          enemy.sprite,
+          enemy.patrolTarget.x,
+          enemy.patrolTarget.y,
+          dzCfg.patrolSpeed * slowMult
+        );
+        enemy.sprite.setFlipX(enemy.patrolTarget.x < enemy.sprite.x);
+      }
+      const b = enemy.sprite.body as Phaser.Physics.Arcade.Body | null;
+      if (b && b.velocity.length() > 6 && enemy.sprite.anims.currentAnim?.key !== 'dazhuang_walk') {
+        enemy.sprite.play('dazhuang_walk', true);
+      }
+    }
+  }
+
+  private stepEnemyPatrol(enemy: EnemyEntity, time: number, speed: number, slowMult: number): boolean {
+    const pts = enemy.patrolPoints;
+    if (!pts || pts.length === 0) return false;
+    if (enemy.patrolWaitUntil && time < enemy.patrolWaitUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return true;
+    }
+    const idx = Math.max(0, Math.min(pts.length - 1, enemy.patrolIndex ?? 0));
+    const wp = pts[idx];
+    const dist = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, wp.x, wp.y);
+    if (dist < 18) {
+      if (pts.length > 1) {
+        const mode = enemy.patrolMode ?? 'loop';
+        if (mode === 'pingpong') {
+          let dir: 1 | -1 = enemy.patrolDir ?? 1;
+          let next = idx + dir;
+          if (next >= pts.length) {
+            dir = -1;
+            next = pts.length - 2;
+          } else if (next < 0) {
+            dir = 1;
+            next = 1;
+          }
+          enemy.patrolDir = dir;
+          enemy.patrolIndex = next;
+        } else {
+          enemy.patrolIndex = (idx + 1) % pts.length;
+        }
+      }
+      if (enemy.patrolWaitMs && enemy.patrolWaitMs > 0) {
+        enemy.patrolWaitUntil = time + enemy.patrolWaitMs;
+        enemy.sprite.setVelocity(0, 0);
+        return true;
+      }
+    }
+    const target = pts[Math.max(0, Math.min(pts.length - 1, enemy.patrolIndex ?? 0))];
+    this.physics.moveTo(enemy.sprite, target.x, target.y, speed * slowMult);
+    enemy.sprite.setFlipX(target.x < enemy.sprite.x);
+    return true;
+  }
+
+  private updateHoundAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = WASTELAND_HOUND_CONFIG;
+    if (enemy.isAttackingUntil && time < enemy.isAttackingUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+    const hasLoS =
+      dist < cfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+
+    if (hasLoS) {
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      if (dist <= cfg.attackRangePx) {
+        enemy.sprite.setVelocity(0, 0);
+        if (time - enemy.lastShotAt >= cfg.attackCooldownMs) {
+          enemy.lastShotAt = time;
+          enemy.isAttackingUntil = time + 420;
+          enemy.sprite.play('wasteland_hound_bite', true);
+          this.time.delayedCall(180, () => {
+            if (!enemy.sprite?.active || enemy.hp <= 0 || this.raidEnded) return;
+            const d = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+            if (d <= cfg.attackRangePx + 24) {
+              const activeArmor =
+                this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+                  ? this.bodyArmorState
+                  : this.headArmorState;
+              const hit = applyDamageToArmorState(activeArmor, enemy.damage, cfg.penLevel as GearTier);
+              this.hp = Math.max(0, this.hp - hit.healthDamage);
+              eventBus.emit('player:armor-sync', {
+                headCurrent: this.headArmorState?.currentDurability ?? 0,
+                bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+              });
+              this.playerRig.flashHit();
+              const ang = Phaser.Math.Angle.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+              this.applyKnockbackSafely(this.playerRig, Math.cos(ang) * cfg.knockbackPx, Math.sin(ang) * cfg.knockbackPx);
+              soundEngine.playHit(hit.multiplier >= 1.0 || hit.armorDamage === 0);
+              if (this.hp <= 0) this.finishRaid('kia');
+            }
+          });
+        }
+      } else {
+        this.physics.moveToObject(enemy.sprite, this.playerRig, cfg.chaseSpeed * slowMult);
+        if (enemy.sprite.anims.currentAnim?.key !== 'wasteland_hound_run') {
+          enemy.sprite.play('wasteland_hound_run', true);
+        }
+      }
+    } else {
+      if (!this.stepEnemyPatrol(enemy, time, cfg.patrolSpeed, slowMult)) {
+        const pd = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, enemy.patrolTarget.x, enemy.patrolTarget.y);
+        if (pd < 18) {
+          enemy.patrolTarget.set(
+            enemy.patrolOrigin.x + Phaser.Math.Between(-120, 120),
+            enemy.patrolOrigin.y + Phaser.Math.Between(-120, 120)
+          );
+        }
+        this.physics.moveTo(enemy.sprite, enemy.patrolTarget.x, enemy.patrolTarget.y, cfg.patrolSpeed * slowMult);
+        enemy.sprite.setFlipX(enemy.patrolTarget.x < enemy.sprite.x);
+      }
+      const b = enemy.sprite.body as Phaser.Physics.Arcade.Body | null;
+      if (b && b.velocity.length() > 6 && enemy.sprite.anims.currentAnim?.key !== 'wasteland_hound_walk') {
+        enemy.sprite.play('wasteland_hound_walk', true);
+      }
+    }
+  }
+
+  private updateAcidBeastAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = ACID_SAC_BEAST_CONFIG;
+    if (enemy.mutantState === 'windup') {
+      enemy.sprite.setVelocity(0, 0);
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      if (time >= (enemy.mutantUntil ?? 0)) {
+        enemy.mutantState = 'active';
+        enemy.mutantCooldownUntil = time + cfg.attackCooldownMs;
+        enemy.isAttackingUntil = time + 450;
+        enemy.sprite.play('acid_sac_beast_spit', true);
+        this.fireAcidProjectile(enemy.sprite.x, enemy.sprite.y - 36, this.playerRig.x, this.playerRig.y, enemy.damage);
+      }
+      return;
+    }
+    if (enemy.isAttackingUntil && time < enemy.isAttackingUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+
+    const hasLoS =
+      dist < cfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+    if (hasLoS) {
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      if (dist <= cfg.attackRangePx && time >= (enemy.mutantCooldownUntil ?? 0)) {
+        enemy.sprite.setVelocity(0, 0);
+        enemy.mutantState = 'windup';
+        enemy.mutantUntil = time + cfg.windupMs;
+        enemy.sprite.play('acid_sac_beast_windup', true);
+      } else if (dist > cfg.attackRangePx * 0.72) {
+        this.physics.moveToObject(enemy.sprite, this.playerRig, cfg.chaseSpeed * slowMult);
+        if (enemy.sprite.anims.currentAnim?.key !== 'acid_sac_beast_crawl') {
+          enemy.sprite.play('acid_sac_beast_crawl', true);
+        }
+      } else {
+        enemy.sprite.setVelocity(0, 0);
+        if (enemy.sprite.anims.currentAnim?.key !== 'acid_sac_beast_idle') {
+          enemy.sprite.play('acid_sac_beast_idle', true);
+        }
+      }
+    } else {
+      if (!this.stepEnemyPatrol(enemy, time, cfg.patrolSpeed, slowMult)) {
+        const pd = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, enemy.patrolTarget.x, enemy.patrolTarget.y);
+        if (pd < 18) {
+          enemy.patrolTarget.set(
+            enemy.patrolOrigin.x + Phaser.Math.Between(-90, 90),
+            enemy.patrolOrigin.y + Phaser.Math.Between(-90, 90)
+          );
+        }
+        this.physics.moveTo(enemy.sprite, enemy.patrolTarget.x, enemy.patrolTarget.y, cfg.patrolSpeed * slowMult);
+        enemy.sprite.setFlipX(enemy.patrolTarget.x < enemy.sprite.x);
+      }
+      const b = enemy.sprite.body as Phaser.Physics.Arcade.Body | null;
+      if (b && b.velocity.length() > 6 && enemy.sprite.anims.currentAnim?.key !== 'acid_sac_beast_crawl') {
+        enemy.sprite.play('acid_sac_beast_crawl', true);
+      }
+    }
+  }
+
+  private fireAcidProjectile(startX: number, startY: number, targetX: number, targetY: number, damage: number): void {
+    const cfg = ACID_SAC_BEAST_CONFIG;
+    const proj = this.add.sprite(startX, startY, 'acid_projectile', 0).setDepth(9000);
+    proj.play('acid_projectile', true);
+    const arcHeight = Math.max(58, Math.min(130, Phaser.Math.Distance.Between(startX, startY, targetX, targetY) * 0.34));
+    const ctrlX = (startX + targetX) / 2;
+    const ctrlY = Math.min(startY, targetY) - arcHeight;
+    let prevX = startX;
+    let prevY = startY;
+    const prog = { t: 0 };
+    this.tweens.add({
+      targets: prog,
+      t: 1,
+      duration: cfg.flightTimeMs,
+      ease: 'Linear',
+      onUpdate: () => {
+        if (!proj.active) return;
+        const u = 1 - prog.t;
+        const nx = u * u * startX + 2 * u * prog.t * ctrlX + prog.t * prog.t * targetX;
+        const ny = u * u * startY + 2 * u * prog.t * ctrlY + prog.t * prog.t * targetY;
+        const dx = nx - prevX;
+        const dy = ny - prevY;
+        if (Math.abs(dx) + Math.abs(dy) > 0.2) {
+          proj.setRotation(Math.atan2(dy, dx));
+        }
+        proj.setPosition(nx, ny);
+        prevX = nx;
+        prevY = ny;
+      },
+      onComplete: () => {
+        proj.destroy();
+        if (this.raidEnded) return;
+        const impact = this.add.sprite(targetX, targetY, 'acid_impact', 0).setOrigin(0.5, 0.90625).setScale(1.3).setDepth(targetY + 10);
+        impact.play('acid_impact', true);
+        impact.once('animationcomplete', () => impact.destroy());
+
+        // Direct hit damage
+        const hd = Phaser.Math.Distance.Between(targetX, targetY, this.playerRig.x, this.playerRig.y);
+        if (hd <= cfg.puddleRadiusPx) {
+          const activeArmor =
+            this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+              ? this.bodyArmorState
+              : this.headArmorState;
+          const hit = applyDamageToArmorState(activeArmor, damage, cfg.projectilePenLevel as GearTier);
+          this.hp = Math.max(0, this.hp - hit.healthDamage);
+          eventBus.emit('player:armor-sync', {
+            headCurrent: this.headArmorState?.currentDurability ?? 0,
+            bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+          });
+          this.playerRig.flashHit();
+          if (this.hp <= 0) this.finishRaid('kia');
+        }
+        this.spawnAcidPuddle(targetX, targetY);
+      },
+    });
+  }
+
+  private spawnAcidPuddle(x: number, y: number): void {
+    const cfg = ACID_SAC_BEAST_CONFIG;
+    const puddle = this.add
+      .sprite(x, y, 'acid_puddle', 0)
+      .setOrigin(0.5, 0.90625)
+      .setScale(1.5)
+      .setAlpha(0.88)
+      .setDepth(-30);
+    puddle.play('acid_puddle', true);
+    const tickEvent = this.time.addEvent({
+      delay: cfg.puddleTickMs,
+      repeat: Math.floor(cfg.puddleDurationMs / cfg.puddleTickMs),
+      callback: () => {
+        if (!puddle.active || this.raidEnded) return;
+        const d = Phaser.Math.Distance.Between(x, y, this.playerRig.x, this.playerRig.y);
+        if (d <= cfg.puddleRadiusPx) {
+          this.hp = Math.max(0, this.hp - cfg.puddleDamage);
+          this.playerAcidSlowUntil = Math.max(this.playerAcidSlowUntil, this.time.now + cfg.puddleTickMs + 250);
+          this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 26, cfg.puddleDamage, false);
+          this.playerRig.flashHit();
+          soundEngine.playHit(false);
+          if (this.hp <= 0) this.finishRaid('kia');
+        }
+      },
+    });
+    this.time.delayedCall(cfg.puddleDurationMs, () => {
+      tickEvent.remove(false);
+      this.tweens.add({
+        targets: puddle,
+        alpha: 0,
+        duration: 450,
+        onComplete: () => puddle.destroy(),
+      });
+    });
+  }
+
+  private updateCrawlerAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = CARRION_CRAWLER_CONFIG;
+    // Dormant ambush: wake up when player comes close or when damaged
+    if (enemy.mutantState === 'dormant') {
+      enemy.sprite.setVelocity(0, 0);
+      if (enemy.sprite.anims.currentAnim?.key !== 'carrion_crawler_dormant') {
+        enemy.sprite.play('carrion_crawler_dormant', true);
+      }
+      if (dist <= cfg.awakenRangePx || enemy.hp < enemy.maxHp) {
+        enemy.mutantState = 'awaken';
+        enemy.mutantUntil = time + cfg.awakenMs;
+        enemy.sprite.play('carrion_crawler_awaken', true);
+      }
+      return;
+    }
+    if (enemy.mutantState === 'awaken') {
+      enemy.sprite.setVelocity(0, 0);
+      if (time >= (enemy.mutantUntil ?? 0)) {
+        enemy.mutantState = 'active';
+      }
+      return;
+    }
+    if (enemy.mutantState === 'pounce') {
+      const ang = enemy.pounceAngle ?? 0;
+      enemy.sprite.setVelocity(Math.cos(ang) * cfg.pounceSpeed, Math.sin(ang) * cfg.pounceSpeed);
+      if (dist < 48) {
+        const activeArmor =
+          this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+            ? this.bodyArmorState
+            : this.headArmorState;
+        const hit = applyDamageToArmorState(activeArmor, enemy.damage, cfg.penLevel as GearTier);
+        this.hp = Math.max(0, this.hp - hit.healthDamage);
+        eventBus.emit('player:armor-sync', {
+          headCurrent: this.headArmorState?.currentDurability ?? 0,
+          bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+        });
+        this.playerRig.flashHit();
+        this.applyKnockbackSafely(this.playerRig, Math.cos(ang) * cfg.knockbackPx, Math.sin(ang) * cfg.knockbackPx);
+        soundEngine.playHit(hit.multiplier >= 1.0 || hit.armorDamage === 0);
+        enemy.mutantState = 'active';
+        enemy.sprite.setVelocity(0, 0);
+        if (this.hp <= 0) this.finishRaid('kia');
+        return;
+      }
+      if (time >= (enemy.mutantUntil ?? 0)) {
+        enemy.mutantState = 'active';
+      }
+      return;
+    }
+
+    const hasLoS =
+      dist < 480 &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+    if (hasLoS) {
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      if (dist <= cfg.pounceRangePx && time >= (enemy.mutantCooldownUntil ?? 0)) {
+        enemy.mutantState = 'pounce';
+        enemy.mutantUntil = time + 420;
+        enemy.mutantCooldownUntil = time + cfg.pounceCooldownMs;
+        enemy.pounceAngle = Phaser.Math.Angle.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+        enemy.sprite.play('carrion_crawler_pounce', true);
+      } else {
+        this.physics.moveToObject(enemy.sprite, this.playerRig, cfg.chaseSpeed * slowMult);
+        if (enemy.sprite.anims.currentAnim?.key !== 'carrion_crawler_crawl') {
+          enemy.sprite.play('carrion_crawler_crawl', true);
+        }
+      }
+    } else if (this.stepEnemyPatrol(enemy, time, cfg.patrolSpeed, slowMult)) {
+      if (enemy.sprite.anims.currentAnim?.key !== 'carrion_crawler_crawl') {
+        enemy.sprite.play('carrion_crawler_crawl', true);
+      }
+    } else {
+      enemy.sprite.setVelocity(0, 0);
+    }
+  }
+
+  private updateBurrowNestAI(enemy: EnemyEntity, time: number, dist: number): void {
+    const cfg = BURROW_NEST_CONFIG;
+    enemy.sprite.setVelocity(0, 0);
+    const nCfg = enemy.nestCfg ?? {
+      maxAliveBugs: cfg.maxAliveBugs,
+      blackBugRatio: cfg.blackBugRatio,
+      hpMult: cfg.spawnBugHpMult,
+      damageMult: cfg.spawnBugDamageMult,
+      speedMult: cfg.spawnBugSpeedMult,
+    };
+    const inTrigger = dist <= cfg.triggerRangePx;
+    if (!enemy.nestActivated) {
+      if (inTrigger || enemy.hp < enemy.maxHp) {
+        enemy.nestActivated = true;
+        // 首次触发立即生成 initialSpawnCount（默认 2 只）
+        for (let i = 0; i < cfg.initialSpawnCount; i++) {
+          this.spawnBugFromNest(enemy, nCfg);
+        }
+        enemy.nestNextSpawnAt =
+          time + Phaser.Math.Between(cfg.spawnIntervalMsRange[0], cfg.spawnIntervalMsRange[1]);
+      }
+      return;
+    }
+
+    // 之后仅当玩家在巢穴触发范围内且存活虫子 < maxAliveBugs 时才出虫
+    if (inTrigger && time >= (enemy.nestNextSpawnAt ?? 0)) {
+      const aliveCount = this.enemies.filter((e) => e.ownerNest === enemy && e.hp > 0 && e.sprite?.active).length;
+      if (aliveCount < nCfg.maxAliveBugs) {
+        this.spawnBugFromNest(enemy, nCfg);
+      }
+      enemy.nestNextSpawnAt =
+        time + Phaser.Math.Between(cfg.spawnIntervalMsRange[0], cfg.spawnIntervalMsRange[1]);
+    }
+  }
+
+  private spawnBugFromNest(
+    nest: EnemyEntity,
+    nCfg: { maxAliveBugs: number; blackBugRatio: number; hpMult: number; damageMult: number; speedMult: number }
+  ): void {
+    const aliveCount = this.enemies.filter((e) => e.ownerNest === nest && e.hp > 0 && e.sprite?.active).length;
+    if (aliveCount >= nCfg.maxAliveBugs) return;
+    if (this.anims.exists('burrow_nest_spawn')) {
+      nest.sprite.play('burrow_nest_spawn', true);
+      nest.sprite.once('animationcomplete', () => {
+        if (nest.sprite?.active && nest.hp > 0) {
+          nest.sprite.play('burrow_nest_idle', true);
+        }
+      });
+    }
+    const isBlack = Math.random() < nCfg.blackBugRatio;
+    const rank: EnemyRank = isBlack ? 'burrow_black_bug' : 'burrow_red_bug';
+    const baseCfg = isBlack ? BURROW_BLACK_BUG_CONFIG : BURROW_RED_BUG_CONFIG;
+    const spawnX = nest.sprite.x + Phaser.Math.Between(-28, 36);
+    const spawnY = nest.sprite.y + Phaser.Math.Between(6, 26);
+    const bugDamage = isBlack ? BURROW_BLACK_BUG_CONFIG.damage : BURROW_RED_BUG_CONFIG.explosionDamage;
+    const levelOverride =
+      BURROW_NEST_CONFIG.spawnBugLevel > 0
+        ? (Math.max(1, Math.min(6, BURROW_NEST_CONFIG.spawnBugLevel)) as GearTier)
+        : undefined;
+    this.spawnEnemy(spawnX, spawnY, rank, [], {
+      level: levelOverride,
+      faction: nest.faction,
+      hpOverride: Math.max(1, Math.round(baseCfg.hp * nCfg.hpMult)),
+      damageOverride: Math.max(1, Math.round(bugDamage * nCfg.damageMult)),
+      chaseSpeedOverride: Math.max(40, Math.round(baseCfg.chaseSpeed * nCfg.speedMult)),
+    });
+    const spawned = this.enemies[this.enemies.length - 1];
+    if (spawned) {
+      spawned.ownerNest = nest;
+    }
+  }
+
+  private updateBlackBugAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = BURROW_BLACK_BUG_CONFIG;
+    if (enemy.isAttackingUntil && time < enemy.isAttackingUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+    const hasLoS =
+      dist < cfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+    if (hasLoS) {
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      if (dist <= cfg.attackRangePx) {
+        enemy.sprite.setVelocity(0, 0);
+        if (time - enemy.lastShotAt >= cfg.attackCooldownMs) {
+          enemy.lastShotAt = time;
+          enemy.isAttackingUntil = time + 360;
+          enemy.sprite.play('burrow_black_bug_bite', true);
+          this.time.delayedCall(150, () => {
+            if (!enemy.sprite?.active || enemy.hp <= 0 || this.raidEnded) return;
+            const d = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+            if (d <= cfg.attackRangePx + 22) {
+              const activeArmor =
+                this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+                  ? this.bodyArmorState
+                  : this.headArmorState;
+              const hit = applyDamageToArmorState(activeArmor, enemy.damage, cfg.penLevel as GearTier);
+              this.hp = Math.max(0, this.hp - hit.healthDamage);
+              eventBus.emit('player:armor-sync', {
+                headCurrent: this.headArmorState?.currentDurability ?? 0,
+                bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+              });
+              this.playerRig.flashHit();
+              const ang = Phaser.Math.Angle.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+              this.applyKnockbackSafely(this.playerRig, Math.cos(ang) * cfg.knockbackPx, Math.sin(ang) * cfg.knockbackPx);
+              soundEngine.playHit(hit.multiplier >= 1.0 || hit.armorDamage === 0);
+              if (this.hp <= 0) this.finishRaid('kia');
+            }
+          });
+        }
+      } else {
+        this.physics.moveToObject(enemy.sprite, this.playerRig, enemy.chaseSpeed * slowMult);
+        if (enemy.sprite.anims.currentAnim?.key !== 'burrow_black_bug_rush') {
+          enemy.sprite.play('burrow_black_bug_rush', true);
+        }
+      }
+    } else if (this.stepEnemyPatrol(enemy, time, cfg.patrolSpeed, slowMult)) {
+      if (enemy.sprite.anims.currentAnim?.key !== 'burrow_black_bug_walk') {
+        enemy.sprite.play('burrow_black_bug_walk', true);
+      }
+    } else {
+      enemy.sprite.setVelocity(0, 0);
+    }
+  }
+
+  private updateRedBugAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = BURROW_RED_BUG_CONFIG;
+    if (enemy.mutantState === 'warning') {
+      enemy.sprite.setVelocity(0, 0);
+      enemy.sprite.setTint(Math.floor(time / 90) % 2 === 0 ? 0xff4d4f : 0xffffff);
+      if (time >= (enemy.mutantUntil ?? 0)) {
+        this.detonateRedBug(enemy);
+      }
+      return;
+    }
+
+    const hasLoS =
+      dist < cfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+    if (hasLoS) {
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      if (dist <= cfg.warningTriggerRangePx) {
+        enemy.mutantState = 'warning';
+        enemy.mutantUntil = time + cfg.warningDurationMs;
+        enemy.sprite.setVelocity(0, 0);
+        enemy.sprite.play('burrow_red_bug_warning', true);
+      } else {
+        this.physics.moveToObject(enemy.sprite, this.playerRig, enemy.chaseSpeed * slowMult);
+        if (enemy.sprite.anims.currentAnim?.key !== 'burrow_red_bug_rush') {
+          enemy.sprite.play('burrow_red_bug_rush', true);
+        }
+      }
+    } else if (this.stepEnemyPatrol(enemy, time, cfg.patrolSpeed, slowMult)) {
+      if (enemy.sprite.anims.currentAnim?.key !== 'burrow_red_bug_walk') {
+        enemy.sprite.play('burrow_red_bug_walk', true);
+      }
+    } else {
+      enemy.sprite.setVelocity(0, 0);
+    }
+  }
+
+  private detonateRedBug(enemy: EnemyEntity): void {
+    if (!enemy.sprite?.active || enemy.hp <= 0) return;
+    const cfg = BURROW_RED_BUG_CONFIG;
+    const bx = enemy.sprite.x;
+    const by = enemy.sprite.y;
+    const blastDmg = enemy.damage;
+
+    // Cleanup self directly (NOT killEnemy -> no loot bag explosion loop)
+    const idx = this.enemies.indexOf(enemy);
+    enemy.sprite.destroy();
+    enemy.hpBarBg.destroy();
+    enemy.hpBarFill.destroy();
+    enemy.armorBarBg.destroy();
+    enemy.armorBarFill.destroy();
+    enemy.labelText.destroy();
+    enemy.activeBubble?.destroy();
+    enemy.auraCircle?.destroy();
+    enemy.chargeTelegraph?.destroy();
+    if (idx !== -1) this.enemies.splice(idx, 1);
+
+    // Explosion VFX (blast + smoke)
+    soundEngine.playExplosion();
+    this.cameras.main.shake(170, 0.008);
+    const blast = this.add.sprite(bx, by, 'burrow_explosion_blast', 0).setOrigin(0.5, 0.9167).setScale(1.35).setDepth(9450);
+    blast.play('burrow_explosion_blast', true);
+    blast.once('animationcomplete', () => blast.destroy());
+    const smoke = this.add.sprite(bx, by, 'burrow_explosion_smoke', 0).setOrigin(0.5, 0.9167).setScale(1.45).setDepth(9449);
+    smoke.play('burrow_explosion_smoke', true);
+    smoke.once('animationcomplete', () => smoke.destroy());
+
+    // Damage & knockback player
+    const pd = Phaser.Math.Distance.Between(bx, by, this.playerRig.x, this.playerRig.y);
+    if (pd <= cfg.blastRadiusPx) {
+      const activeArmor =
+        this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+          ? this.bodyArmorState
+          : this.headArmorState;
+      const hit = applyDamageToArmorState(activeArmor, blastDmg, cfg.explosionPenLevel as GearTier);
+      this.hp = Math.max(0, this.hp - hit.healthDamage);
+      eventBus.emit('player:armor-sync', {
+        headCurrent: this.headArmorState?.currentDurability ?? 0,
+        bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+      });
+      this.playerRig.flashHit();
+      const ang = Phaser.Math.Angle.Between(bx, by, this.playerRig.x, this.playerRig.y);
+      this.applyKnockbackSafely(this.playerRig, Math.cos(ang) * cfg.playerKnockbackPx, Math.sin(ang) * cfg.playerKnockbackPx);
+      if (this.hp <= 0) this.finishRaid('kia');
+    }
+
+    // Splash nearby enemies: 10% damage + 3m (96px) knockback
+    const splashDmg = Math.max(1, Math.round(blastDmg * cfg.enemySplashDamageRatio));
+    for (const other of [...this.enemies]) {
+      if (!other || !other.sprite?.active || other.hp <= 0) continue;
+      const ed = Phaser.Math.Distance.Between(bx, by, other.sprite.x, other.sprite.y);
+      if (ed <= cfg.blastRadiusPx) {
+        other.hp -= splashDmg;
+        this.spawnDamageNumber(other.sprite.x, other.sprite.y - 24, splashDmg, false);
+        if (other.rank !== 'burrow_nest') {
+          const ang = Phaser.Math.Angle.Between(bx, by, other.sprite.x, other.sprite.y);
+          this.applyKnockbackSafely(other.sprite, Math.cos(ang) * cfg.enemyKnockbackPx, Math.sin(ang) * cfg.enemyKnockbackPx);
+        }
+        if (other.hp <= 0) {
+          const oi = this.enemies.indexOf(other);
+          if (oi !== -1) this.killEnemy(oi);
+        }
+      }
+    }
+  }
+
+  private isFactionHostileToPlayer(factionId: EnemyFaction): boolean {
+    return resolveFactionDef(factionId, this.activeFactions).hostileToPlayer;
+  }
+
+  private findNearestHostileTarget(
+    enemy: EnemyEntity,
+    maxRange: number
+  ):
+    | { kind: 'player'; dist: number }
+    | { kind: 'enemy'; target: EnemyEntity; dist: number }
+    | null {
+    let bestEnemy: EnemyEntity | null = null;
+    let bestDist = maxRange;
+
+    for (const other of this.enemies) {
+      if (!other || other === enemy || !other.sprite?.active || other.hp <= 0) continue;
+      if (other.faction === enemy.faction) continue;
+      const d = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, other.sprite.x, other.sprite.y);
+      if (d < bestDist && this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, other.sprite.x, other.sprite.y)) {
+        bestDist = d;
+        bestEnemy = other;
+      }
+    }
+
+    if (this.isFactionHostileToPlayer(enemy.faction)) {
+      const pd = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+      if (pd < bestDist && this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y)) {
+        return { kind: 'player', dist: pd };
+      }
+    }
+
+    if (bestEnemy) {
+      return { kind: 'enemy', target: bestEnemy, dist: bestDist };
+    }
+    return null;
+  }
+
+  private updateFactionDuelAI(
+    enemy: EnemyEntity,
+    target: EnemyEntity,
+    dist: number,
+    time: number,
+    slowMult: number
+  ): void {
+    const tx = target.sprite.x;
+    const ty = target.sprite.y;
+    enemy.sprite.setFlipX(tx < enemy.sprite.x);
+
+    // Red self-destruct bug blows up on enemy faction targets too
+    if (enemy.rank === 'burrow_red_bug') {
+      if (dist <= BURROW_RED_BUG_CONFIG.warningTriggerRangePx) {
+        this.detonateRedBug(enemy);
+      } else {
+        this.physics.moveTo(enemy.sprite, tx, ty, enemy.chaseSpeed * slowMult);
+        if (enemy.sprite.anims.currentAnim?.key !== 'burrow_red_bug_rush') {
+          enemy.sprite.play('burrow_red_bug_rush', true);
+        }
+      }
+      return;
+    }
+
+    const isMelee =
+      enemy.rank === 'militia_pipe' ||
+      enemy.rank === 'militia_bat' ||
+      enemy.rank === 'dazhuang' ||
+      enemy.rank === 'wasteland_hound' ||
+      enemy.rank === 'carrion_crawler' ||
+      enemy.rank === 'burrow_black_bug';
+
+    if (isMelee) {
+      const atkRange = Math.max(46, enemy.attackRangePx);
+      if (dist <= atkRange) {
+        enemy.sprite.setVelocity(0, 0);
+        if (time - enemy.lastShotAt >= Math.max(400, enemy.fireIntervalMs)) {
+          enemy.lastShotAt = time;
+          this.damageEnemyFromFaction(enemy, target, enemy.damage, 14);
+        }
+      } else {
+        this.physics.moveTo(enemy.sprite, tx, ty, enemy.chaseSpeed * slowMult);
+      }
+      return;
+    }
+
+    // Ranged / Acid / Heavy gunner duel
+    const holdRange = Math.min(enemy.attackRangePx * 0.72, 260);
+    if (dist > holdRange) {
+      this.physics.moveTo(enemy.sprite, tx, ty, enemy.chaseSpeed * slowMult);
+    } else {
+      enemy.sprite.setVelocity(0, 0);
+    }
+    if (time - enemy.lastShotAt >= enemy.fireIntervalMs) {
+      enemy.lastShotAt = time;
+      const angle = Phaser.Math.Angle.Between(enemy.sprite.x, enemy.sprite.y - 16, tx, ty - 16);
+      const mx = enemy.sprite.x + Math.cos(angle) * 20;
+      const my = enemy.sprite.y - 16 + Math.sin(angle) * 20;
+      this.spawnMuzzleFlash(mx, my, angle);
+      this.damageEnemyFromFaction(enemy, target, enemy.damage, 6);
+    }
+  }
+
+  private damageEnemyFromFaction(
+    attacker: EnemyEntity,
+    target: EnemyEntity,
+    damage: number,
+    knockbackPx: number
+  ): void {
+    if (!target || !target.sprite?.active || target.hp <= 0) return;
+    target.hp -= damage;
+    this.spawnDamageNumber(target.sprite.x, target.sprite.y - 24, damage, false);
+    target.sprite.setTint(0xffffff);
+    this.time.delayedCall(60, () => {
+      if (target.sprite?.active) target.sprite.clearTint();
+    });
+    if (target.rank !== 'burrow_nest' && knockbackPx > 0) {
+      const ang = Phaser.Math.Angle.Between(attacker.sprite.x, attacker.sprite.y, target.sprite.x, target.sprite.y);
+      this.applyKnockbackSafely(target.sprite, Math.cos(ang) * knockbackPx, Math.sin(ang) * knockbackPx);
+    }
+    if (target.hp <= 0) {
+      const oi = this.enemies.indexOf(target);
+      if (oi !== -1) this.killEnemy(oi);
+    }
+  }
+
   private updateEnemies(time: number): void {
     for (const enemy of [...this.enemies]) {
       if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
@@ -3783,11 +5362,33 @@ export class RaidScene extends Phaser.Scene {
           this.setDoorOpen(door, true);
         }
       }
-      enemy.hpBarBg.setPosition(enemy.sprite.x, enemy.sprite.y - 48);
-      enemy.hpBarFill.setPosition(enemy.sprite.x - 22, enemy.sprite.y - 48);
+      const baseOffsetY =
+        enemy.rank === 'heavy_gunner'
+          ? 134 * (enemy.sprite.scaleY / HEAVY_GUNNER_CONFIG.defaultScale)
+          : enemy.rank === 'dazhuang'
+            ? 72 * (enemy.sprite.scaleY / RAID_COMBAT_CONFIG.dazhuang.defaultScale)
+            : enemy.rank === 'wasteland_hound'
+              ? 80 * (enemy.sprite.scaleY / WASTELAND_HOUND_CONFIG.defaultScale)
+              : enemy.rank === 'acid_sac_beast'
+                ? 88 * (enemy.sprite.scaleY / ACID_SAC_BEAST_CONFIG.defaultScale)
+                : enemy.rank === 'carrion_crawler'
+                  ? 68 * (enemy.sprite.scaleY / CARRION_CRAWLER_CONFIG.defaultScale)
+                  : enemy.rank === 'burrow_nest'
+                    ? 100 * (enemy.sprite.scaleY / BURROW_NEST_CONFIG.defaultScale)
+                    : enemy.rank === 'burrow_black_bug'
+                      ? 46 * (enemy.sprite.scaleY / BURROW_BLACK_BUG_CONFIG.defaultScale)
+                      : enemy.rank === 'burrow_red_bug'
+                        ? 48 * (enemy.sprite.scaleY / BURROW_RED_BUG_CONFIG.defaultScale)
+                        : 48 * (enemy.sprite.scaleY / (enemy.rank === 'boss' ? RAID_COMBAT_CONFIG.enemy.boss.defaultScale : RAID_COMBAT_CONFIG.enemy.scavenger.defaultScale));
+      const barBaseY = enemy.sprite.y - Math.round(baseOffsetY);
+      const armorBarY = barBaseY - 6;
+      const labelY = barBaseY - 16;
+      const bubbleY = barBaseY - 38;
+      enemy.hpBarBg.setPosition(enemy.sprite.x, barBaseY);
+      enemy.hpBarFill.setPosition(enemy.sprite.x - 22, barBaseY);
       enemy.hpBarFill.width = Math.max(0, (enemy.hp / enemy.maxHp) * 44);
-      enemy.armorBarBg.setPosition(enemy.sprite.x, enemy.sprite.y - 54);
-      enemy.armorBarFill.setPosition(enemy.sprite.x - 22, enemy.sprite.y - 54);
+      enemy.armorBarBg.setPosition(enemy.sprite.x, armorBarY);
+      enemy.armorBarFill.setPosition(enemy.sprite.x - 22, armorBarY);
       const armRatio =
         enemy.armorState.maxDurability > 0
           ? Math.max(0, enemy.armorState.currentDurability / enemy.armorState.maxDurability)
@@ -3795,21 +5396,22 @@ export class RaidScene extends Phaser.Scene {
       enemy.armorBarFill.width = armRatio * 44;
       enemy.armorBarBg.setVisible(enemy.armorState.maxDurability > 0);
       enemy.armorBarFill.setVisible(armRatio > 0);
-      enemy.labelText.setPosition(enemy.sprite.x, enemy.sprite.y - 64);
+      enemy.labelText.setPosition(enemy.sprite.x, labelY);
       if (enemy.activeBubble?.active) {
-        enemy.activeBubble.setPosition(enemy.sprite.x, enemy.sprite.y - 86);
+        enemy.activeBubble.setPosition(enemy.sprite.x, bubbleY);
       }
 
       if (enemy.auraCircle?.active) {
-        enemy.auraCircle.setPosition(enemy.sprite.x, enemy.sprite.y + 18).setDepth(enemy.sprite.y - 5);
-      }
-
-      // Enemies automatically open closed doors in front of them
-      for (const door of this.doors) {
-        if (door.isOpen) continue;
-        if (Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, door.x, door.y) < 82) {
-          this.setDoorOpen(door, true);
-        }
+        const isBottomOrigin =
+          enemy.rank === 'heavy_gunner' ||
+          enemy.rank === 'wasteland_hound' ||
+          enemy.rank === 'acid_sac_beast' ||
+          enemy.rank === 'carrion_crawler' ||
+          enemy.rank === 'burrow_nest' ||
+          enemy.rank === 'burrow_black_bug' ||
+          enemy.rank === 'burrow_red_bug';
+        const auraY = isBottomOrigin ? enemy.sprite.y - 4 : enemy.sprite.y + 18;
+        enemy.auraCircle.setPosition(enemy.sprite.x, auraY).setDepth(enemy.sprite.y - 5);
       }
 
       const dist = Phaser.Math.Distance.Between(
@@ -3855,19 +5457,82 @@ export class RaidScene extends Phaser.Scene {
         const bleedDmg = enemy.bleedDps ?? 6;
         enemy.hp -= bleedDmg;
         this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 6, bleedDmg, true);
+        const bleedTags = ['流血'];
         if (enemy.hp <= 0) {
+          bleedTags.push('击杀');
           const curIdx = this.enemies.indexOf(enemy);
           if (curIdx !== -1) {
             this.killEnemy(curIdx);
           }
+          eventBus.emit('combat:log', {
+            side: 'player',
+            actor: '撕裂流血',
+            target: enemy.baseLabel ?? '敌人',
+            healthDamage: bleedDmg,
+            tags: bleedTags,
+          });
           continue;
         }
+        eventBus.emit('combat:log', {
+          side: 'player',
+          actor: '撕裂流血',
+          target: enemy.baseLabel ?? '敌人',
+          healthDamage: bleedDmg,
+          tags: bleedTags,
+        });
       }
 
+      if (enemy.rank === 'burrow_nest') {
+        this.updateBurrowNestAI(enemy, time, dist);
+        continue;
+      }
+
+      // Faction vs Faction: always attack the nearest hostile target (other faction AI or player)
+      const nearest = this.findNearestHostileTarget(enemy, 560);
+      if (nearest?.kind === 'enemy') {
+        this.updateFactionDuelAI(enemy, nearest.target, nearest.dist, time, slowMult);
+        continue;
+      }
+      // Ally units never attack the player; patrol when no enemy faction target is in range
+      if (!this.isFactionHostileToPlayer(enemy.faction)) {
+        if (!this.stepEnemyPatrol(enemy, time, enemy.patrolSpeed, slowMult)) {
+          enemy.sprite.setVelocity(0, 0);
+        }
+        continue;
+      }
+
+      if (enemy.rank === 'dazhuang') {
+        this.updateDazhuangAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'wasteland_hound') {
+        this.updateHoundAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'acid_sac_beast') {
+        this.updateAcidBeastAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'carrion_crawler') {
+        this.updateCrawlerAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'burrow_black_bug') {
+        this.updateBlackBugAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'burrow_red_bug') {
+        this.updateRedBugAI(enemy, time, dist, slowMult);
+        continue;
+      }
+
+      const isHeavyGunner = enemy.rank === 'heavy_gunner';
       const isMilitia = enemy.rank === 'militia_pipe' || enemy.rank === 'militia_bat';
-      const aggroRange = isMilitia
-        ? RAID_COMBAT_CONFIG.militia.aggroRangePx
-        : RAID_COMBAT_CONFIG.enemy.aggroRangePx;
+      const aggroRange = isHeavyGunner
+        ? HEAVY_GUNNER_CONFIG.aggroRangePx
+        : isMilitia
+          ? RAID_COMBAT_CONFIG.militia.aggroRangePx
+          : RAID_COMBAT_CONFIG.enemy.aggroRangePx;
 
       const inRange = dist < aggroRange;
       const hasLoS =
@@ -3930,6 +5595,108 @@ export class RaidScene extends Phaser.Scene {
       }
 
       if (isAlerted) {
+        if (isHeavyGunner) {
+          const hgCfg = HEAVY_GUNNER_CONFIG;
+          const phase = enemy.hgPhase ?? 'walk';
+          if (phase === 'cooldown') {
+            enemy.sprite.setVelocity(0, 0);
+            enemy.sprite.play('heavy_gunner_idle', true);
+            if (enemy.baseLabel) {
+              enemy.labelText.setText(`${enemy.baseLabel} [散热中]`);
+              enemy.labelText.setColor('#38bdf8');
+            }
+            if (!enemy.hgPhaseUntil || time >= enemy.hgPhaseUntil) {
+              enemy.hgAmmo = enemy.magMax ?? hgCfg.burstMagSize;
+              enemy.hgPhase = 'windup';
+              enemy.hgPhaseUntil = time + hgCfg.windupMs;
+            }
+            continue;
+          }
+          if (!hasLoS || dist > enemy.attackRangePx) {
+            if (enemy.baseLabel) {
+              enemy.labelText.setText(enemy.baseLabel);
+              enemy.labelText.setColor(enemy.baseLabelColor ?? '#f87171');
+            }
+            enemy.hgPhase = 'walk';
+            this.moveEnemyToward(enemy, this.playerRig.x, this.playerRig.y, enemy.chaseSpeed * slowMult, time);
+            enemy.sprite.play('heavy_gunner_walk', true);
+            continue;
+          }
+          enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+          enemy.sprite.setVelocity(0, 0);
+          if (phase === 'walk') {
+            enemy.hgPhase = 'windup';
+            enemy.hgPhaseUntil = time + hgCfg.windupMs;
+            if (enemy.baseLabel) {
+              enemy.labelText.setText(`${enemy.baseLabel} [预热中]`);
+              enemy.labelText.setColor('#facc15');
+            }
+            enemy.sprite.play('heavy_gunner_idle', true);
+            continue;
+          }
+          if (phase === 'windup') {
+            enemy.sprite.play('heavy_gunner_idle', true);
+            if (enemy.baseLabel) {
+              enemy.labelText.setText(`${enemy.baseLabel} [预热中]`);
+              enemy.labelText.setColor('#facc15');
+            }
+            if (!enemy.hgPhaseUntil || time >= enemy.hgPhaseUntil) {
+              enemy.hgPhase = 'fire';
+              if (enemy.baseLabel) {
+                enemy.labelText.setText(enemy.baseLabel);
+                enemy.labelText.setColor(enemy.baseLabelColor ?? '#f87171');
+              }
+            }
+            continue;
+          }
+          // phase === 'fire': 站桩扫射（移速 = 0）
+          enemy.sprite.play('heavy_gunner_fire', true);
+          if (time - enemy.lastShotAt >= enemy.fireIntervalMs) {
+            enemy.lastShotAt = time;
+            this.maybeTriggerCombatBark(enemy, false, time);
+            this.shotPings.push({ x: enemy.sprite.x, y: enemy.sprite.y, expiresAt: time + 1800 });
+            const facing = enemy.sprite.flipX ? -1 : 1;
+            const mx = enemy.sprite.x + facing * 56 * enemy.sprite.scaleX;
+            const my = enemy.sprite.y - 44 * enemy.sprite.scaleY;
+            const angle = Phaser.Math.Angle.Between(mx, my, this.playerRig.x, this.playerRig.y);
+            const spreadDeg = hgCfg.spreadDeg * (enemy.affixes.includes('E18') ? 0.5 : 1);
+            const spread = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-spreadDeg, spreadDeg));
+            const hgSpeed = hgCfg.bulletSpeedPx * (enemy.affixes.includes('E18') ? 1.25 : 1);
+            const hgDmg = enemy.affixes.includes('E20') ? Math.max(1, Math.round(enemy.damage * 0.9)) : enemy.damage;
+            this.spawnMuzzleFlash(mx, my, angle);
+            this.spawnShellCasing(
+              enemy.sprite.x + facing * 8 * enemy.sprite.scaleX,
+              my,
+              angle,
+              'weapon_rpk'
+            );
+            this.spawnBullet(
+              mx,
+              my,
+              angle + spread,
+              hgSpeed,
+              hgDmg,
+              enemy.attackRangePx,
+              false,
+              enemy.penLevel
+            );
+            const lastEnemyBullet = this.enemyBullets.getLast(true) as Bullet | null;
+            if (lastEnemyBullet && lastEnemyBullet.active) {
+              lastEnemyBullet.enemyArmorWearMult =
+                (enemy.affixes.includes('E7') ? 1.35 : 1) * (enemy.affixes.includes('E19') ? 1.2 : 1);
+              lastEnemyBullet.enemyConcussMs = enemy.affixes.includes('E9') ? 800 : 0;
+              lastEnemyBullet.enemyMarkPlayer = enemy.affixes.includes('E20');
+              lastEnemyBullet.enemyLifestealOwner = enemy.affixes.includes('E22') ? enemy : undefined;
+              lastEnemyBullet.shooterLabel = enemy.baseLabel ?? '重机枪兵';
+            }
+            enemy.hgAmmo = (enemy.hgAmmo ?? enemy.magMax ?? hgCfg.burstMagSize) - 1;
+            if (enemy.hgAmmo <= 0) {
+              enemy.hgPhase = 'cooldown';
+              enemy.hgPhaseUntil = time + (enemy.reloadTimeMs ?? hgCfg.cooldownMs);
+            }
+          }
+          continue;
+        }
         if (isMilitia) {
           // E1 战吼光环：附近 180px 内存在带 E1 的民兵小队长时，移速+20%、攻击间隔-15%
           const hasWarcryBuff =
@@ -3949,13 +5716,30 @@ export class RaidScene extends Phaser.Scene {
           if (isSwinging) {
             enemy.sprite.setVelocity(0, 0);
           } else if (!hasLoS || dist > enemy.attackRangePx) {
-            this.moveEnemyToward(
-              enemy,
-              this.playerRig.x,
-              this.playerRig.y,
-              enemy.chaseSpeed * slowMult * warcrySpeedMult,
-              time
-            );
+            // E15 扑击：进入 180px 内每 4s 短距离猛冲一段
+            if (
+              hasLoS &&
+              dist <= 180 &&
+              enemy.affixes.includes('E15') &&
+              (!enemy.pounceCooldownUntil || time >= enemy.pounceCooldownUntil)
+            ) {
+              enemy.pounceCooldownUntil = time + 4000;
+              const pAng = Phaser.Math.Angle.Between(
+                enemy.sprite.x,
+                enemy.sprite.y,
+                this.playerRig.x,
+                this.playerRig.y
+              );
+              enemy.sprite.setVelocity(Math.cos(pAng) * 340, Math.sin(pAng) * 340);
+            } else {
+              this.moveEnemyToward(
+                enemy,
+                this.playerRig.x,
+                this.playerRig.y,
+                enemy.chaseSpeed * slowMult * warcrySpeedMult,
+                time
+              );
+            }
           } else {
             enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
             enemy.sprite.setVelocity(0, 0);
@@ -3988,9 +5772,47 @@ export class RaidScene extends Phaser.Scene {
                   const hit = applyDamageToArmorState(
                     activeArmor,
                     enemy.damage,
-                    enemy.penLevel as GearTier
+                    enemy.penLevel as GearTier,
+                    'enemyToPlayer'
                   );
-                  const penetrated = hit.multiplier >= 1.0 || hit.armorDamage === 0;
+                  const penetrated = hit.penetrated;
+                  const mTags: string[] = [];
+                  // E7 碎甲（通用）：近战命中同样额外磨损护甲 +35%
+                  if (enemy.affixes.includes('E7') && activeArmor && activeArmor.currentDurability > 0) {
+                    const extraWear = Math.round(hit.armorDamage * 0.35);
+                    if (extraWear > 0) {
+                      activeArmor.currentDurability = Math.max(0, activeArmor.currentDurability - extraWear);
+                    }
+                    mTags.push('碎甲');
+                  }
+                  // E9 震荡（通用）：近战命中同样减速玩家 0.8s
+                  if (enemy.affixes.includes('E9')) {
+                    this.playerSlowUntil = Math.max(this.playerSlowUntil, this.time.now + 800);
+                    mTags.push('震荡');
+                  }
+                  // E14 重击：额外消耗玩家 15 点体力
+                  if (enemy.affixes.includes('E14')) {
+                    this.stamina = Math.max(0, this.stamina - 15);
+                    mTags.push('重击');
+                  }
+                  // E16 淬毒：使玩家 5s 内下一次用药疗效延迟
+                  if (enemy.affixes.includes('E16')) {
+                    this.playerPoisonMedUntil = Math.max(this.playerPoisonMedUntil, this.time.now + 5000);
+                    mTags.push('淬毒');
+                  }
+                  // E22 嗜血：造成生命伤害时回复 15% 生命（3s CD）
+                  if (
+                    hit.healthDamage > 0 &&
+                    enemy.affixes.includes('E22') &&
+                    (!enemy.lifestealCdUntil || this.time.now >= enemy.lifestealCdUntil)
+                  ) {
+                    enemy.lifestealCdUntil = this.time.now + 3000;
+                    const healAmt = Math.max(5, Math.round(enemy.maxHp * 0.15));
+                    enemy.hp = Math.min(enemy.maxHp, enemy.hp + healAmt);
+                    this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 14, healAmt, true);
+                    mTags.push('嗜血');
+                  }
+                  if (hit.armorBroken) mTags.push('破甲');
                   this.hp = Math.max(0, this.hp - hit.healthDamage);
                   eventBus.emit('player:armor-sync', {
                     headCurrent: this.headArmorState?.currentDurability ?? 0,
@@ -4003,7 +5825,19 @@ export class RaidScene extends Phaser.Scene {
                     if (!this.playerBleedTickAt || this.playerBleedTickAt < this.time.now) {
                       this.playerBleedTickAt = this.time.now + 900;
                     }
+                    mTags.push('锯齿流血');
                   }
+                  eventBus.emit('combat:log', {
+                    side: 'enemy',
+                    actor: enemy.baseLabel ?? '民兵',
+                    weapon: enemy.rank === 'militia_pipe' ? '钢管' : '狼牙棒',
+                    bulletTier: enemy.penLevel,
+                    target: '玩家',
+                    penetrated,
+                    armorDamage: hit.armorDamage,
+                    healthDamage: hit.healthDamage,
+                    tags: mTags.length > 0 ? mTags : undefined,
+                  });
                   const hitAngle = Phaser.Math.Angle.Between(
                     enemy.sprite.x,
                     enemy.sprite.y,
@@ -4086,26 +5920,42 @@ export class RaidScene extends Phaser.Scene {
                     this.playerRig.x,
                     this.playerRig.y
                   );
-                  const maxSpread = isMovingInCombat ? 12 : 5;
+                  const maxSpread = (isMovingInCombat ? 12 : 5) * (enemy.affixes.includes('E18') ? 0.5 : 1);
+                  const shotSpeed = RAID_COMBAT_CONFIG.enemy.bulletSpeedPx * (enemy.affixes.includes('E18') ? 1.25 : 1);
+                  const shotDmg = enemy.affixes.includes('E20') ? Math.max(1, Math.round(enemy.damage * 0.9)) : enemy.damage;
+                  const armorWearMult = (enemy.affixes.includes('E7') ? 1.35 : 1) * (enemy.affixes.includes('E19') ? 1.2 : 1);
+                  const fireOne = (angOffset: number) => {
+                    const mx = enemy.sprite.x + Math.cos(angle) * 18;
+                    const my = enemy.sprite.y - 4 + Math.sin(angle) * 18;
+                    this.spawnMuzzleFlash(mx, my, angle);
+                    this.spawnShellCasing(enemy.sprite.x, enemy.sprite.y, angle, 'weapon_ak74');
+                    this.spawnBullet(
+                      mx,
+                      my,
+                      angle + angOffset,
+                      shotSpeed,
+                      shotDmg,
+                      enemy.attackRangePx,
+                      false,
+                      enemy.penLevel
+                    );
+                    const lastEnemyBullet = this.enemyBullets.getLast(true) as Bullet | null;
+                    if (lastEnemyBullet && lastEnemyBullet.active) {
+                      lastEnemyBullet.enemyArmorWearMult = armorWearMult;
+                      lastEnemyBullet.enemyConcussMs = enemy.affixes.includes('E9') ? 800 : 0;
+                      lastEnemyBullet.enemyMarkPlayer = enemy.affixes.includes('E20');
+                      lastEnemyBullet.enemyLifestealOwner = enemy.affixes.includes('E22') ? enemy : undefined;
+                      lastEnemyBullet.shooterLabel = enemy.baseLabel ?? '敌方枪手';
+                    }
+                  };
                   const spread = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-maxSpread, maxSpread));
-                  const mx = enemy.sprite.x + Math.cos(angle) * 18;
-                  const my = enemy.sprite.y - 4 + Math.sin(angle) * 18;
-                  this.spawnMuzzleFlash(mx, my, angle);
-                  this.spawnShellCasing(enemy.sprite.x, enemy.sprite.y, angle, 'weapon_ak74');
-                  this.spawnBullet(
-                    enemy.sprite.x,
-                    enemy.sprite.y - 4,
-                    angle + spread,
-                    RAID_COMBAT_CONFIG.enemy.bulletSpeedPx,
-                    enemy.damage,
-                    enemy.attackRangePx,
-                    false,
-                    enemy.penLevel
-                  );
-                  const lastEnemyBullet = this.enemyBullets.getLast(true) as Bullet | null;
-                  if (lastEnemyBullet && lastEnemyBullet.active) {
-                    lastEnemyBullet.enemyArmorWearMult = enemy.affixes.includes('E7') ? 1.35 : 1;
-                    lastEnemyBullet.enemyConcussMs = enemy.affixes.includes('E9') ? 800 : 0;
+                  fireOne(spread);
+                  // E17 连发：30% 概率补射一发二连射
+                  if (enemy.affixes.includes('E17') && Math.random() < 0.3) {
+                    this.time.delayedCall(120, () => {
+                      if (this.raidEnded || !enemy.sprite.active || enemy.hp <= 0) return;
+                      fireOne(Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-maxSpread, maxSpread)));
+                    });
                   }
                   const magMax = enemy.magMax ?? RAID_COMBAT_CONFIG.enemy.magSize;
                   enemy.ammoInMag = (enemy.ammoInMag ?? magMax) - 1;
@@ -4118,7 +5968,7 @@ export class RaidScene extends Phaser.Scene {
             }
           }
         }
-      } else {
+      } else if (!this.stepEnemyPatrol(enemy, time, enemy.patrolSpeed, slowMult)) {
         const pd = Phaser.Math.Distance.Between(
           enemy.sprite.x,
           enemy.sprite.y,
@@ -4154,12 +6004,16 @@ export class RaidScene extends Phaser.Scene {
         // Attack animation already playing
       } else if (body && body.velocity.length() > 8) {
         const walkKey =
-          enemy.rank === 'militia_pipe'
-            ? 'militia_pipe_walk'
-            : enemy.rank === 'militia_bat'
-              ? 'militia_bat_walk'
-              : 'enemy_walk';
+          enemy.rank === 'heavy_gunner'
+            ? 'heavy_gunner_walk'
+            : enemy.rank === 'militia_pipe'
+              ? 'militia_pipe_walk'
+              : enemy.rank === 'militia_bat'
+                ? 'militia_bat_walk'
+                : 'enemy_walk';
         enemy.sprite.play(walkKey, true);
+      } else if (enemy.rank === 'heavy_gunner') {
+        enemy.sprite.play('heavy_gunner_idle', true);
       } else {
         enemy.sprite.stop();
         const idleTex =
@@ -4235,6 +6089,10 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private finishRaid(status: 'extracted' | 'kia'): void {
+    if (this.godMode && status === 'kia') {
+      this.hp = this.maxHp;
+      return;
+    }
     if (this.raidEnded) return;
     this.raidEnded = true;
     this.reloadTimer?.remove(false);

@@ -10,20 +10,22 @@ import RaidResultModal from '@/components/RaidResultModal.vue';
 import TitleScreen from '@/components/TitleScreen.vue';
 import { eventBus } from '@/core/eventBus';
 import { useGameStore } from '@/core/gameStore';
-import type { MapDocument } from '@/data/mapCatalog';
+import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
 import { createPhaserGame } from '@/game/createGame';
 
 const store = useGameStore();
 const showTitle = ref(true);
 const showEditor = ref(false);
 const customMapDoc = ref<MapDocument | null>(null);
+const playtestOpts = ref<PlaytestOptions | null>(null);
 const phaserContainer = ref<HTMLElement | null>(null);
 const raidLoading = ref(false);
 const raidReady = ref(false);
 let gameInstance: Phaser.Game | null = null;
 
-function handlePlaytestMap(doc: MapDocument): void {
+function handlePlaytestMap(doc: MapDocument, opts?: PlaytestOptions): void {
   customMapDoc.value = doc;
+  playtestOpts.value = opts ?? null;
   showEditor.value = false;
   showTitle.value = false;
   store.startRaid();
@@ -48,17 +50,20 @@ watch(
       raidReady.value = false;
       await nextTick();
       if (phaserContainer.value && !gameInstance) {
+        const pt = playtestOpts.value;
         gameInstance = createPhaserGame(
           phaserContainer.value,
-          store.loadout,
-          store.activeAmmoDef.ammoLevel ?? 1,
-          store.activeAmmoDef.shortName,
+          pt ? pt.loadout : store.loadout,
+          pt ? pt.ammoLevel : (store.activeAmmoDef.ammoLevel ?? 1),
+          pt ? pt.ammoName : store.activeAmmoDef.shortName,
           customMapDoc.value,
-          store.realReserveAmmo
+          pt ? pt.reserveAmmo : store.realReserveAmmo,
+          Boolean(pt?.godMode)
         );
       }
     } else {
       customMapDoc.value = null;
+      playtestOpts.value = null;
       raidLoading.value = false;
       raidReady.value = false;
       if (gameInstance) {

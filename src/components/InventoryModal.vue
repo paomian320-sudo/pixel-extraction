@@ -4,10 +4,6 @@ import { soundEngine } from '@/audio/soundEngine';
 import { RARITY_CONFIG } from '@/config/gameConfig';
 import {
   getEffSize,
-  POCKET_COLS,
-  POCKET_ROWS,
-  SAFE_COLS,
-  SAFE_ROWS,
   useGameStore,
 } from '@/core/gameStore';
 import { getItemDef } from '@/data/items';
@@ -589,22 +585,22 @@ function previewStyle(
         <div class="carry-split">
           <div class="bag-section flex-1">
             <div class="bag-head">
-              <span>随身口袋 ({{ POCKET_COLS }}×{{ POCKET_ROWS }})</span>
+              <span>随身口袋 ({{ store.pocketCols }}×{{ store.pocketRows }})</span>
             </div>
             <div class="bag-grid-wrap">
               <div
                 class="bag-grid"
                 :style="{
-                  width: `${POCKET_COLS * CARRY_CELL_PX}px`,
-                  height: `${POCKET_ROWS * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${POCKET_COLS}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${POCKET_ROWS}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.pocketCols * CARRY_CELL_PX}px`,
+                  height: `${store.pocketRows * CARRY_CELL_PX}px`,
+                  gridTemplateColumns: `repeat(${store.pocketCols}, ${CARRY_CELL_PX}px)`,
+                  gridTemplateRows: `repeat(${store.pocketRows}, ${CARRY_CELL_PX}px)`,
                 }"
-                @dragover="onDragOverTarget($event, 'pocket', POCKET_COLS, POCKET_ROWS)"
+                @dragover="onDragOverTarget($event, 'pocket', store.pocketCols, store.pocketRows)"
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropTarget('pocket')"
               >
-                <div v-for="idx in POCKET_COLS * POCKET_ROWS" :key="idx" class="bag-cell"></div>
+                <div v-for="idx in store.pocketCols * store.pocketRows" :key="idx" class="bag-cell"></div>
                 <div
                   v-if="activeDrag && hoverGrid?.target === 'pocket'"
                   class="drop-preview"
@@ -641,22 +637,22 @@ function previewStyle(
 
           <div class="bag-section safe-box-panel">
             <div class="bag-head">
-              <span class="safe-lbl">安全箱 (2×2)</span>
+              <span class="safe-lbl">安全箱 ({{ store.safeCols }}×{{ store.safeRows }})</span>
             </div>
             <div class="bag-grid-wrap">
               <div
                 class="bag-grid safe-border"
                 :style="{
-                  width: `${SAFE_COLS * CARRY_CELL_PX}px`,
-                  height: `${SAFE_ROWS * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${SAFE_COLS}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${SAFE_ROWS}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.safeCols * CARRY_CELL_PX}px`,
+                  height: `${store.safeRows * CARRY_CELL_PX}px`,
+                  gridTemplateColumns: `repeat(${store.safeCols}, ${CARRY_CELL_PX}px)`,
+                  gridTemplateRows: `repeat(${store.safeRows}, ${CARRY_CELL_PX}px)`,
                 }"
-                @dragover="onDragOverTarget($event, 'safe', SAFE_COLS, SAFE_ROWS)"
+                @dragover="onDragOverTarget($event, 'safe', store.safeCols, store.safeRows)"
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropTarget('safe')"
               >
-                <div v-for="idx in SAFE_COLS * SAFE_ROWS" :key="idx" class="bag-cell"></div>
+                <div v-for="idx in store.safeCols * store.safeRows" :key="idx" class="bag-cell"></div>
                 <div
                   v-if="activeDrag && hoverGrid?.target === 'safe'"
                   class="drop-preview"

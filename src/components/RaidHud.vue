@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { soundEngine } from '@/audio/soundEngine';
-import { eventBus, type CrosshairUpdatePayload } from '@/core/eventBus';
+import { eventBus, type CombatLogEntry, type CrosshairUpdatePayload, type TargetEnemyInfo } from '@/core/eventBus';
 import { useGameStore } from '@/core/gameStore';
 
 const store = useGameStore();
@@ -22,6 +22,43 @@ let isAiming = false;
 let isVisible = false;
 let rafId: number | null = null;
 let unbindCrosshair: (() => void) | null = null;
+let unbindCombatLog: (() => void) | null = null;
+let unbindTarget: (() => void) | null = null;
+
+const lockedTarget = ref<TargetEnemyInfo | null>(null);
+const targetHpPct = computed(() =>
+  lockedTarget.value && lockedTarget.value.maxHp > 0
+    ? Math.max(0, Math.min(100, (lockedTarget.value.hp / lockedTarget.value.maxHp) * 100))
+    : 0
+);
+const targetArmorPct = computed(() =>
+  lockedTarget.value && lockedTarget.value.maxArmor > 0
+    ? Math.max(0, Math.min(100, (lockedTarget.value.armor / lockedTarget.value.maxArmor) * 100))
+    : 0
+);
+
+const combatLogs = ref<CombatLogEntry[]>([]);
+const showCombatLog = ref(true);
+let combatLogSeq = 1;
+const MAX_COMBAT_LOGS = 9;
+
+const BULLET_TIER_COLORS: Record<number, string> = {
+  1: '#d8dee6',
+  2: '#2ecc71',
+  3: '#3498db',
+  4: '#b469ff',
+  5: '#f3c64f',
+  6: '#ff4d4f',
+};
+
+function getBulletTierHex(tier?: number): string {
+  if (!tier) return '#d8dee6';
+  return BULLET_TIER_COLORS[Math.max(1, Math.min(6, Math.round(tier)))] ?? '#d8dee6';
+}
+
+function clearCombatLogs(): void {
+  combatLogs.value = [];
+}
 
 const hpRatio = computed(() =>
   store.hud.maxHp > 0 ? Math.max(0, Math.min(1, store.hud.hp / store.hud.maxHp)) : 0
@@ -30,7 +67,6 @@ const isLowHp = computed(() => hpRatio.value <= 0.33);
 const armorRatio = computed(() =>
   store.hud.maxArmor > 0 ? Math.max(0, Math.min(1, store.hud.armor / store.hud.maxArmor)) : 0
 );
-const latestLog = computed(() => store.raidLogs[0] ?? null);
 
 /** 生成 3 段式生命条每段填充百分比（0~100） */
 function segmentFill(ratio: number, segIndex: number, totalSegs: number): number {
@@ -136,10 +172,21 @@ function handleCrosshairEvent(payload: CrosshairUpdatePayload): void {
 
 onMounted(() => {
   unbindCrosshair = eventBus.on('crosshair:update', handleCrosshairEvent);
+  unbindCombatLog = eventBus.on('combat:log', (entry) => {
+    combatLogs.value.push({ ...entry, id: combatLogSeq++ });
+    if (combatLogs.value.length > MAX_COMBAT_LOGS) {
+      combatLogs.value.splice(0, combatLogs.value.length - MAX_COMBAT_LOGS);
+    }
+  });
+  unbindTarget = eventBus.on('target:update', (info) => {
+    lockedTarget.value = info;
+  });
 });
 
 onUnmounted(() => {
   unbindCrosshair?.();
+  unbindCombatLog?.();
+  unbindTarget?.();
   if (rafId !== null) cancelAnimationFrame(rafId);
   document.body.style.cursor = '';
 });
@@ -235,9 +282,9 @@ function toggleMute(): void {
       </div>
     </div>
 
-    <!-- 中上：ISAC 战术播报条 & 撤离连接进度 -->
-    <div class="top-center-stack">
-      <div v-if="store.hud.isExtracting" class="extract-banner">
+    <!-- 中上：撤离连接进度（已移除 ISAC 提醒播报条） -->
+    <div v-if="store.hud.isExtracting" class="top-center-stack">
+      <div class="extract-banner">
         <div class="ex-row">
           <span class="isac-ring"></span>
           <span class="ex-title">ISAC // 正在连接撤离信标</span>
@@ -246,12 +293,6 @@ function toggleMute(): void {
         <div class="ex-track">
           <div class="ex-fill" :style="{ width: `${store.hud.extractProgress * 100}%` }"></div>
         </div>
-      </div>
-
-      <div v-else-if="latestLog" class="isac-ticker" :class="latestLog.tone">
-        <span class="isac-ring"></span>
-        <span class="isac-prefix">ISAC //</span>
-        <span class="isac-msg">{{ latestLog.text }}</span>
       </div>
     </div>
 
@@ -336,6 +377,111 @@ function toggleMute(): void {
           <span class="q-key">5</span>
           <span class="q-lbl">绷带</span>
           <span class="q-count">×{{ store.medBandageCount }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 顶部居中：右键瞄准锁定敌人信息卡（参考图二布局） -->
+    <div v-if="lockedTarget" class="target-card">
+      <div class="tc-avatar-wrap">
+        <span class="tc-role-lv">Lv.{{ lockedTarget.level }}</span>
+        <div
+          class="tc-avatar pixel-art"
+          :style="{
+            backgroundImage: `url(${lockedTarget.avatarSrc})`,
+            backgroundSize: lockedTarget.isSheet ? '400% 100%' : 'contain',
+          }"
+        ></div>
+      </div>
+
+      <div class="tc-info">
+        <div class="tc-row-top">
+          <div v-if="lockedTarget.affixes.length > 0" class="tc-affixes">
+            <span
+              v-for="(af, idx) in lockedTarget.affixes"
+              :key="idx"
+              class="tc-af-tag"
+              :style="{ borderColor: af.color, color: af.color }"
+            >
+              {{ af.label }}
+            </span>
+          </div>
+          <span v-else class="tc-af-tag plain">普通</span>
+          <span class="tc-name">{{ lockedTarget.name }}</span>
+        </div>
+
+        <div class="tc-row-mid">
+          <span
+            class="tc-arm-lv"
+            :style="{
+              borderColor: getBulletTierHex(lockedTarget.armorLevel),
+              color: getBulletTierHex(lockedTarget.armorLevel),
+            }"
+          >
+            {{ lockedTarget.armorLevel }}级甲
+          </span>
+          <div class="tc-bar-wrap armor">
+            <div class="tc-bar-fill armor" :style="{ width: `${targetArmorPct}%` }"></div>
+            <span class="tc-bar-txt">护甲 {{ lockedTarget.armor }} / {{ lockedTarget.maxArmor }}</span>
+          </div>
+        </div>
+
+        <div class="tc-bar-wrap hp">
+          <div class="tc-bar-fill hp" :style="{ width: `${targetHpPct}%` }"></div>
+          <span class="tc-bar-txt">血量 {{ lockedTarget.hp }} / {{ lockedTarget.maxHp }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 左下：全境封锁风战术战斗伤害日志 -->
+    <div class="combat-log-panel">
+      <div class="cl-head">
+        <span class="cl-title">● 战斗日志</span>
+        <div class="cl-btns">
+          <button v-if="showCombatLog && combatLogs.length > 0" class="cl-mini" @click="clearCombatLogs">清空</button>
+          <button class="cl-mini" @click="showCombatLog = !showCombatLog">
+            {{ showCombatLog ? '隐藏' : `展开(${combatLogs.length})` }}
+          </button>
+        </div>
+      </div>
+      <div v-if="showCombatLog" class="cl-body">
+        <div v-if="combatLogs.length === 0" class="cl-empty">等待交火数据...</div>
+        <div
+          v-for="row in combatLogs"
+          :key="row.id"
+          class="cl-line"
+          :class="`side-${row.side}`"
+        >
+          <span class="cl-actor">{{ row.actor }}</span>
+          <template v-if="row.weapon">
+            <span class="cl-dim"> 使用 </span>
+            <span class="cl-weapon">{{ row.weapon }}</span>
+          </template>
+          <span
+            v-if="row.bulletTier"
+            class="cl-tier"
+            :style="{ color: getBulletTierHex(row.bulletTier) }"
+          >
+            [{{ row.bulletTier }}级弹]
+          </span>
+          <span class="cl-dim"> 击中 </span>
+          <span class="cl-target">{{ row.target }}</span>
+          <span
+            v-if="row.penetrated !== undefined"
+            class="cl-pen"
+            :class="row.penetrated ? 'pen-yes' : 'pen-no'"
+          >
+            {{ row.penetrated ? ' 穿透护甲' : ' 未穿透护甲' }}
+          </span>
+          <span v-if="row.armorDamage && row.armorDamage > 0" class="cl-dmg-arm">
+            {{ row.armorDamage }}甲伤
+          </span>
+          <span v-if="row.healthDamage && row.healthDamage > 0" class="cl-dmg-hp">
+            {{ row.healthDamage }}肉伤
+          </span>
+          <span v-for="(tag, tIdx) in row.tags" :key="`${row.id}_${tIdx}`" class="cl-tag">
+            {{ tag }}
+          </span>
         </div>
       </div>
     </div>
@@ -730,5 +876,268 @@ function toggleMute(): void {
   border: 1px solid rgba(255, 140, 26, 0.45);
   color: #ff9f40;
   font-size: 11px;
+}
+.combat-log-panel {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  width: min(410px, 38vw);
+  background: rgba(10, 14, 18, 0.72);
+  border: 1px solid rgba(255, 140, 26, 0.32);
+  border-left: 3px solid #ff8c1a;
+  border-radius: 4px;
+  padding: 6px 8px;
+  pointer-events: none;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 3px;
+}
+.cl-title {
+  font-size: 10px;
+  font-weight: 800;
+  color: #ff9f40;
+  letter-spacing: 0.06em;
+}
+.cl-btns {
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+}
+.cl-mini {
+  padding: 1px 6px;
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cl-mini:hover {
+  background: rgba(255, 140, 26, 0.25);
+  color: #fff;
+}
+.cl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 158px;
+  overflow: hidden;
+}
+.cl-empty {
+  font-size: 10px;
+  color: #6f7d8c;
+  font-style: italic;
+}
+.cl-line {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #dbe4ee;
+  padding: 1px 4px;
+  border-left: 2px solid transparent;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 2px;
+  word-break: break-all;
+}
+.cl-line.side-player {
+  border-left-color: #2ecc71;
+}
+.cl-line.side-enemy {
+  border-left-color: #ff4d4f;
+  background: rgba(255, 77, 79, 0.09);
+}
+.cl-line.side-env {
+  border-left-color: #f3c64f;
+  background: rgba(243, 198, 79, 0.08);
+}
+.cl-actor {
+  font-weight: 700;
+  color: #f8fafc;
+}
+.cl-dim {
+  color: #8b98a6;
+}
+.cl-weapon {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+.cl-tier {
+  margin-left: 3px;
+  font-weight: 800;
+}
+.cl-target {
+  color: #fde68a;
+  font-weight: 600;
+}
+.cl-pen {
+  font-weight: 700;
+}
+.cl-pen.pen-yes {
+  color: #5ef29d;
+}
+.cl-pen.pen-no {
+  color: #60a5fa;
+}
+.cl-dmg-arm {
+  margin-left: 4px;
+  color: #7dd3fc;
+  font-weight: 700;
+}
+.cl-dmg-hp {
+  margin-left: 4px;
+  color: #fb923c;
+  font-weight: 700;
+}
+.cl-tag {
+  margin-left: 4px;
+  padding: 0 3px;
+  font-size: 9px;
+  border-radius: 2px;
+  background: rgba(243, 198, 79, 0.16);
+  border: 1px solid rgba(243, 198, 79, 0.45);
+  color: #f3c64f;
+}
+.target-card {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, 46vw);
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(10, 14, 18, 0.88);
+  border: 1px solid rgba(255, 140, 26, 0.5);
+  border-top: 2px solid #ff8c1a;
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 25;
+}
+.tc-avatar-wrap {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  background: #141a22;
+  border: 1px solid #394859;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.tc-role-lv {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  z-index: 2;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #f3c64f;
+  background: rgba(8, 11, 15, 0.88);
+  border: 1px solid rgba(243, 198, 79, 0.5);
+  border-radius: 2px;
+}
+.tc-avatar {
+  width: 100%;
+  height: 100%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+}
+.tc-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.tc-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tc-affixes {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.tc-af-tag {
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid #475569;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+}
+.tc-af-tag.plain {
+  color: #94a3b8;
+  border-color: #334155;
+}
+.tc-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-row-mid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tc-arm-lv {
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid #60a5fa;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tc-bar-wrap {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  background: #1b222c;
+  border: 1px solid #2e3b4a;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.tc-bar-wrap.hp {
+  height: 16px;
+}
+.tc-bar-fill {
+  height: 100%;
+  transition: width 0.12s ease;
+}
+.tc-bar-fill.armor {
+  background: linear-gradient(90deg, #3b82f6, #60a5fa);
+}
+.tc-bar-fill.hp {
+  background: linear-gradient(90deg, #dc2626, #f97316);
+}
+.tc-bar-txt {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 2px #000;
+  font-family: monospace;
 }
 </style>

@@ -10,7 +10,8 @@ export function createPhaserGame(
   ammoLevel = 1,
   ammoName = 'Lv1弹',
   customMapDoc: MapDocument | null = null,
-  reserveAmmo = 0
+  reserveAmmo = 0,
+  godMode = false
 ): Phaser.Game {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -39,5 +40,6 @@ export function createPhaserGame(
   game.registry.set('initialAmmoName', ammoName);
   game.registry.set('customMapDocument', customMapDoc);
   game.registry.set('initialReserveAmmo', reserveAmmo);
+  game.registry.set('playtestGodMode', godMode);
   return game;
 }

@@ -1,3 +1,4 @@
+import { RAID_COMBAT_CONFIG } from '@/config/gameConfig';
 import { isArmorEffective, type ArmorState, type GearTier } from '@/data/armor';
 
 export const MELEE_ARMOR_PEN_TIER = 3 as GearTier;
@@ -8,6 +9,7 @@ export interface ArmorHitResult {
   armorDamage: number;
   healthDamage: number;
   armorBroken: boolean;
+  penetrated: boolean;
   multiplier: number;
 }
 
@@ -27,7 +29,8 @@ export function calcBulletDamageMultiplier(bulletTier: GearTier, armorTier: Gear
 export function applyDamageToArmorState(
   armor: ArmorState | null | undefined,
   baseDamage: number,
-  bulletTier: GearTier
+  bulletTier: GearTier,
+  direction: 'playerToEnemy' | 'enemyToPlayer' = 'playerToEnemy'
 ): ArmorHitResult {
   if (!isArmorEffective(armor)) {
     return {
@@ -35,24 +38,40 @@ export function applyDamageToArmorState(
       armorDamage: 0,
       healthDamage: baseDamage,
       armorBroken: false,
+      penetrated: true,
       multiplier: 1.0,
     };
   }
 
   const mult = calcBulletDamageMultiplier(bulletTier, armor.tier);
   const effectiveDamage = Math.max(1, Math.round(baseDamage * mult));
+  const penetrated = bulletTier >= armor.tier;
 
-  const absorbed = Math.min(effectiveDamage, armor.currentDurability);
-  armor.currentDurability = Math.max(0, armor.currentDurability - absorbed);
+  const ratios = penetrated
+    ? RAID_COMBAT_CONFIG.penetratedDamageRatio
+    : RAID_COMBAT_CONFIG.blockedDamageRatio;
+  const hpRatio = direction === 'playerToEnemy' ? ratios.playerToEnemyHp : ratios.enemyToPlayerHp;
+  const wearRatio =
+    direction === 'playerToEnemy' ? ratios.playerToEnemyArmorWear : ratios.enemyToPlayerArmorWear;
 
-  const overflow = effectiveDamage - absorbed;
-  const healthDamage = Math.min(overflow, baseDamage);
+  const rawArmorWear = Math.max(1, Math.round(effectiveDamage * wearRatio));
+  const armorDamage = Math.min(rawArmorWear, armor.currentDurability);
+  armor.currentDurability = Math.max(0, armor.currentDurability - armorDamage);
+  const armorBroken = armor.currentDurability <= 0;
+
+  let healthDamage = Math.round(effectiveDamage * hpRatio);
+  if (armorBroken) {
+    // 护甲被打碎时，未被吸收的甲伤溢出部分也转为肉伤
+    const overflow = Math.max(0, rawArmorWear - armorDamage);
+    healthDamage += overflow;
+  }
 
   return {
-    totalHit: effectiveDamage,
-    armorDamage: absorbed,
+    totalHit: armorDamage + healthDamage,
+    armorDamage,
     healthDamage,
-    armorBroken: armor.currentDurability <= 0,
+    armorBroken,
+    penetrated,
     multiplier: mult,
   };
 }

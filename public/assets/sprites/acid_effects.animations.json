@@ -1,0 +1,33 @@
+{
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "frameCount": 4,
+  "animations": {
+    "projectile": {
+      "texture": "acid_projectile",
+      "frameRate": 10,
+      "origin": [
+        0.5,
+        0.5
+      ]
+    },
+    "impact": {
+      "texture": "acid_impact",
+      "frameRate": 10,
+      "origin": [
+        0.5,
+        0.90625
+      ]
+    },
+    "puddle": {
+      "texture": "acid_puddle",
+      "frameRate": 10,
+      "origin": [
+        0.5,
+        0.90625
+      ]
+    }
+  },
+  "trajectoryIntent": "独立弹体，抛物线飞行，朝向沿切线旋转",
+  "status": "素材及离线预览"
+}

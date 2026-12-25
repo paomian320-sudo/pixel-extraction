@@ -24,7 +24,7 @@ import {
 
 /** 1. 初始经济、仓库与口袋容量配置 */
 export const ECONOMY_AND_STORAGE_CONFIG = {
-  /** 新存档初始卢布余额 */
+  /** 新存档初始金币余额 */
   initialRoubles: 35000,
   /** 特勤格子仓库列数（默认 15 列） */
   stashCols: 15,
@@ -34,9 +34,11 @@ export const ECONOMY_AND_STORAGE_CONFIG = {
   pocketCols: 5,
   /** 随身口袋行数（默认 1 行） */
   pocketRows: 1,
-  /** 安全箱（保险箱）列数/行数（默认 2x2 = 4 格，阵亡不掉落） */
+  /** 安全箱初始等级（1=1×2, 2=2×2, 3=2×3, 4=3×3，可在配置中心下拉修改） */
+  initialSafeBoxLevel: 1 as 1 | 2 | 3 | 4,
+  /** 兼容兜底的安全箱列数/行数 */
   safeCols: 2,
-  safeRows: 2,
+  safeRows: 1,
   /** 战局初始随身备弹数（当口袋/背包无实体弹药时的兜底） */
   initialReserveAmmo: 0,
   /** 新存档初始穿戴装备 */
@@ -257,6 +259,33 @@ export const RAID_COMBAT_CONFIG = {
       '有种别用枪！',
       '跑得挺快，有种别走！',
     ],
+  },
+  /** 精英怪「大壮」参数（直线狂暴冲锋 60 米，可撞碎木墙木门，撞到玩家停下） */
+  dazhuang: {
+    spawnCountRange: [1, 2] as [number, number],
+    hp: 260,
+    armorLevelRange: [1, 2] as [number, number],
+    walkSpeed: 88,
+    patrolSpeed: 55,
+    aggroRangePx: 540,
+    chargeMinRangePx: 140,
+    chargeMaxRangePx: 520,
+    chargeDistanceM: 60,
+    chargeSpeed: 330,
+    chargeWindupMs: 380,
+    chargeCooldownMs: 5500,
+    chargeDamage: 26,
+    chargePenLevel: 3,
+    chargeKnockbackPx: 36,
+    chargeStunMs: 1100,
+    /** 默认体型/高度缩放倍率 */
+    defaultScale: 1.06,
+    punchRangePx: 76,
+    punchCooldownMs: 1050,
+    punchHitDelayMs: 190,
+    punchDamage: 22,
+    punchPenLevel: 2,
+    punchKnockbackPx: 22,
   },
   /** 米到像素的换算比例（1米 = 36像素） */
   pxPerMeter: 36,

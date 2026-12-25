@@ -31,6 +31,90 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 96,
       frameHeight: 96,
     });
+    // Elite brute enemy: 大壮 (128x128, 4 frames each)
+    this.load.spritesheet('dazhuang_idle', '/assets/sprites/dazhuang_idle.png', {
+      frameWidth: 128,
+      frameHeight: 128,
+    });
+    this.load.spritesheet('dazhuang_walk', '/assets/sprites/dazhuang_walk.png', {
+      frameWidth: 128,
+      frameHeight: 128,
+    });
+    this.load.spritesheet('dazhuang_charge', '/assets/sprites/dazhuang_charge.png', {
+      frameWidth: 128,
+      frameHeight: 128,
+    });
+    this.load.spritesheet('dazhuang_punch', '/assets/sprites/dazhuang_punch.png', {
+      frameWidth: 128,
+      frameHeight: 128,
+    });
+    // Heavy Gunner elite spritesheets (160x128 x 4 frames)
+    this.load.spritesheet('heavy_gunner_idle', '/assets/sprites/heavy_gunner_idle.png', {
+      frameWidth: 160,
+      frameHeight: 128,
+    });
+    this.load.spritesheet('heavy_gunner_walk', '/assets/sprites/heavy_gunner_walk.png', {
+      frameWidth: 160,
+      frameHeight: 128,
+    });
+    this.load.spritesheet('heavy_gunner_fire', '/assets/sprites/heavy_gunner_fire.png', {
+      frameWidth: 160,
+      frameHeight: 128,
+    });
+
+    // Mutants: 荒原猎犬 / 酸液囊兽 / 腐肉爬行者 (128x112, 4 frames)
+    const mutantSheets = [
+      'wasteland_hound_idle',
+      'wasteland_hound_walk',
+      'wasteland_hound_run',
+      'wasteland_hound_bite',
+      'wasteland_hound_hurt',
+      'wasteland_hound_death',
+      'acid_sac_beast_idle',
+      'acid_sac_beast_crawl',
+      'acid_sac_beast_windup',
+      'acid_sac_beast_spit',
+      'acid_sac_beast_hurt',
+      'acid_sac_beast_death',
+      'carrion_crawler_dormant',
+      'carrion_crawler_awaken',
+      'carrion_crawler_crawl',
+      'carrion_crawler_pounce',
+      'carrion_crawler_hurt',
+      'carrion_crawler_death',
+    ];
+    for (const key of mutantSheets) {
+      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 128, frameHeight: 112 });
+    }
+    const acidVfxSheets = ['acid_projectile', 'acid_impact', 'acid_puddle'];
+    for (const key of acidVfxSheets) {
+      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 64, frameHeight: 64 });
+    }
+
+    // Burrow Nest & Bugs + Explosion VFX
+    const nestSheets = ['burrow_nest_idle', 'burrow_nest_spawn', 'burrow_nest_destroy'];
+    for (const key of nestSheets) {
+      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 128, frameHeight: 112 });
+    }
+    const bugSheets = [
+      'burrow_black_bug_idle',
+      'burrow_black_bug_walk',
+      'burrow_black_bug_rush',
+      'burrow_black_bug_bite',
+      'burrow_black_bug_hurt',
+      'burrow_black_bug_death',
+      'burrow_red_bug_idle',
+      'burrow_red_bug_walk',
+      'burrow_red_bug_rush',
+      'burrow_red_bug_warning',
+      'burrow_red_bug_detonate',
+      'burrow_red_bug_death',
+    ];
+    for (const key of bugSheets) {
+      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 64, frameHeight: 64 });
+    }
+    this.load.spritesheet('burrow_explosion_blast', '/assets/sprites/burrow_explosion_blast.png', { frameWidth: 96, frameHeight: 96 });
+    this.load.spritesheet('burrow_explosion_smoke', '/assets/sprites/burrow_explosion_smoke.png', { frameWidth: 96, frameHeight: 96 });
 
     // Gear overlays (Lv1-6 helmets & armors + backpacks)
     for (let lv = 1; lv <= 6; lv++) {
@@ -114,6 +198,30 @@ export class BootScene extends Phaser.Scene {
       'prop_branches',
       'prop_planter',
       'prop_reeds',
+      'prop_forklift',
+      'prop_forklift_h',
+      'prop_forklift_v',
+      'prop_conveyor_h',
+      'prop_conveyor_v',
+      'prop_pipe_bundle_h',
+      'prop_pipe_bundle_v',
+      'prop_warehouse_shelf_h',
+      'prop_warehouse_shelf_v',
+      'prop_barrier_striped_h',
+      'prop_barrier_striped_v',
+      'prop_tire_stack_h',
+      'prop_tire_stack_v',
+      'prop_conveyor',
+      'prop_generator',
+      'prop_pipe_bundle',
+      'prop_electrical_cabinet',
+      'prop_warehouse_shelf',
+      'prop_machinery_rubble',
+      'prop_concrete_rubble',
+      'prop_barrel_cluster',
+      'prop_sandbag_stack',
+      'prop_barrier_striped',
+      'prop_tire_stack',
     ];
     for (const key of mapProps) {
       this.load.image(key, `/assets/map/props/${key}.png`);
@@ -160,6 +268,124 @@ export class BootScene extends Phaser.Scene {
           repeat: 0,
         });
       }
+    }
+
+    // Elite brute: 大壮
+    if (!this.anims.exists('dazhuang_idle')) {
+      this.anims.create({
+        key: 'dazhuang_idle',
+        frames: this.anims.generateFrameNumbers('dazhuang_idle', { start: 0, end: 3 }),
+        frameRate: 5,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('dazhuang_walk')) {
+      this.anims.create({
+        key: 'dazhuang_walk',
+        frames: this.anims.generateFrameNumbers('dazhuang_walk', { start: 0, end: 3 }),
+        frameRate: 8,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('dazhuang_charge_windup')) {
+      this.anims.create({
+        key: 'dazhuang_charge_windup',
+        frames: this.anims.generateFrameNumbers('dazhuang_charge', { start: 0, end: 1 }),
+        frameRate: 8,
+        repeat: 0,
+      });
+    }
+    if (!this.anims.exists('dazhuang_charge_run')) {
+      this.anims.create({
+        key: 'dazhuang_charge_run',
+        frames: this.anims.generateFrameNumbers('dazhuang_charge', { start: 2, end: 3 }),
+        frameRate: 12,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('dazhuang_punch')) {
+      this.anims.create({
+        key: 'dazhuang_punch',
+        frames: this.anims.generateFrameNumbers('dazhuang_punch', { start: 0, end: 3 }),
+        frameRate: 10,
+        repeat: 0,
+      });
+    }
+    if (!this.anims.exists('heavy_gunner_idle')) {
+      this.anims.create({
+        key: 'heavy_gunner_idle',
+        frames: this.anims.generateFrameNumbers('heavy_gunner_idle', { start: 0, end: 3 }),
+        frameRate: 5,
+        repeat: -1,
+      });
+    }
+
+    // Mutants & Acid VFX animations (matching *.animations.json)
+    const mutantAnims: { key: string; rate: number; repeat: number }[] = [
+      { key: 'wasteland_hound_idle', rate: 5, repeat: -1 },
+      { key: 'wasteland_hound_walk', rate: 5, repeat: -1 },
+      { key: 'wasteland_hound_run', rate: 8, repeat: -1 },
+      { key: 'wasteland_hound_bite', rate: 8, repeat: 0 },
+      { key: 'wasteland_hound_hurt', rate: 8, repeat: 0 },
+      { key: 'wasteland_hound_death', rate: 8, repeat: 0 },
+      { key: 'acid_sac_beast_idle', rate: 5, repeat: -1 },
+      { key: 'acid_sac_beast_crawl', rate: 8, repeat: -1 },
+      { key: 'acid_sac_beast_windup', rate: 5, repeat: 0 },
+      { key: 'acid_sac_beast_spit', rate: 8, repeat: 0 },
+      { key: 'acid_sac_beast_hurt', rate: 8, repeat: 0 },
+      { key: 'acid_sac_beast_death', rate: 8, repeat: 0 },
+      { key: 'carrion_crawler_dormant', rate: 5, repeat: -1 },
+      { key: 'carrion_crawler_awaken', rate: 5, repeat: 0 },
+      { key: 'carrion_crawler_crawl', rate: 8, repeat: -1 },
+      { key: 'carrion_crawler_pounce', rate: 8, repeat: 0 },
+      { key: 'carrion_crawler_hurt', rate: 8, repeat: 0 },
+      { key: 'carrion_crawler_death', rate: 8, repeat: 0 },
+      { key: 'acid_projectile', rate: 10, repeat: -1 },
+      { key: 'acid_impact', rate: 10, repeat: 0 },
+      { key: 'acid_puddle', rate: 10, repeat: -1 },
+      { key: 'burrow_nest_idle', rate: 5, repeat: -1 },
+      { key: 'burrow_nest_spawn', rate: 8, repeat: 0 },
+      { key: 'burrow_nest_destroy', rate: 8, repeat: 0 },
+      { key: 'burrow_black_bug_idle', rate: 5, repeat: -1 },
+      { key: 'burrow_black_bug_walk', rate: 8, repeat: -1 },
+      { key: 'burrow_black_bug_rush', rate: 8, repeat: -1 },
+      { key: 'burrow_black_bug_bite', rate: 8, repeat: 0 },
+      { key: 'burrow_black_bug_hurt', rate: 8, repeat: 0 },
+      { key: 'burrow_black_bug_death', rate: 8, repeat: 0 },
+      { key: 'burrow_red_bug_idle', rate: 5, repeat: -1 },
+      { key: 'burrow_red_bug_walk', rate: 8, repeat: -1 },
+      { key: 'burrow_red_bug_rush', rate: 8, repeat: -1 },
+      { key: 'burrow_red_bug_warning', rate: 5, repeat: 0 },
+      { key: 'burrow_red_bug_detonate', rate: 8, repeat: 0 },
+      { key: 'burrow_red_bug_death', rate: 8, repeat: 0 },
+      { key: 'burrow_explosion_blast', rate: 8, repeat: 0 },
+      { key: 'burrow_explosion_smoke', rate: 8, repeat: 0 },
+    ];
+    for (const a of mutantAnims) {
+      if (!this.anims.exists(a.key)) {
+        this.anims.create({
+          key: a.key,
+          frames: this.anims.generateFrameNumbers(a.key, { start: 0, end: 3 }),
+          frameRate: a.rate,
+          repeat: a.repeat,
+        });
+      }
+    }
+    if (!this.anims.exists('heavy_gunner_walk')) {
+      this.anims.create({
+        key: 'heavy_gunner_walk',
+        frames: this.anims.generateFrameNumbers('heavy_gunner_walk', { start: 0, end: 3 }),
+        frameRate: 4,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('heavy_gunner_fire')) {
+      this.anims.create({
+        key: 'heavy_gunner_fire',
+        frames: this.anims.generateFrameNumbers('heavy_gunner_fire', { start: 0, end: 3 }),
+        frameRate: 10,
+        repeat: -1,
+      });
     }
   }
 
