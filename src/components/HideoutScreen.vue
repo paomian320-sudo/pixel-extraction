@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import ModeSelectModal from '@/components/ModeSelectModal.vue';
 import QuestShowcaseModal from '@/components/QuestShowcaseModal.vue';
 import TraderModal from '@/components/TraderModal.vue';
-import ConfigSettingsModal from '@/components/ConfigSettingsModal.vue';
+import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
 import WeaponUpgradeModal from '@/components/WeaponUpgradeModal.vue';
+
+const ConfigSettingsModal = SHOW_DEV_TOOLS
+  ? defineAsyncComponent(() => import('@/components/ConfigSettingsModal.vue'))
+  : null;
 import {
   getEffSize,
   type GridContainerKind,
@@ -302,10 +306,10 @@ function previewRectStyle(
         <h1>废土余生 // 特勤整备仓库</h1>
       </div>
       <div class="topbar-right">
-        <button class="quest-open-btn" @click="configOpen = true">
+        <button v-if="SHOW_DEV_TOOLS" class="quest-open-btn" @click="configOpen = true">
           ⚙️ 配置设置
         </button>
-        <button class="quest-open-btn" @click="emit('open-editor')">
+        <button v-if="SHOW_DEV_TOOLS" class="quest-open-btn" @click="emit('open-editor')">
           地图编辑器
         </button>
         <button class="quest-open-btn" @click="questOpen = true">
@@ -767,7 +771,7 @@ function previewRectStyle(
       :uid="upgradeTarget.uid"
       @close="upgradeTarget = null"
     />
-    <ConfigSettingsModal v-if="configOpen" @close="configOpen = false" />
+    <component :is="ConfigSettingsModal" v-if="SHOW_DEV_TOOLS && ConfigSettingsModal && configOpen" @close="configOpen = false" />
     <SafeBoxUpgradeModal v-if="safeBoxModalOpen" @close="safeBoxModalOpen = false" />
   </div>
 </template>

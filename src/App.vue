@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, watch } from 'vue';
+import { defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue';
 import type Phaser from 'phaser';
 import HideoutScreen from '@/components/HideoutScreen.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
-import MapEditor from '@/components/MapEditor.vue';
 import RaidHud from '@/components/RaidHud.vue';
 import RaidLoadingOverlay from '@/components/RaidLoadingOverlay.vue';
 import RaidResultModal from '@/components/RaidResultModal.vue';
 import TitleScreen from '@/components/TitleScreen.vue';
+import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { eventBus } from '@/core/eventBus';
 import { useGameStore } from '@/core/gameStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
 import { createPhaserGame } from '@/game/createGame';
+
+const MapEditor = SHOW_DEV_TOOLS
+  ? defineAsyncComponent(() => import('@/components/MapEditor.vue'))
+  : null;
 
 const store = useGameStore();
 const showTitle = ref(true);
@@ -85,16 +89,17 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <TitleScreen v-if="showTitle && !showEditor && !store.inRaid" @enter="showTitle = false" />
-  <MapEditor
-    v-else-if="showEditor && !store.inRaid"
+  <TitleScreen v-if="showTitle && !(SHOW_DEV_TOOLS && showEditor) && !store.inRaid" @enter="showTitle = false" />
+  <component
+    :is="MapEditor"
+    v-else-if="SHOW_DEV_TOOLS && MapEditor && showEditor && !store.inRaid"
     @close="showEditor = false"
     @playtest="handlePlaytestMap"
   />
   <HideoutScreen
     v-else-if="!store.inRaid"
     @back-title="showTitle = true"
-    @open-editor="showEditor = true"
+    @open-editor="SHOW_DEV_TOOLS && (showEditor = true)"
   />
 
   <div v-else class="raid-viewport">

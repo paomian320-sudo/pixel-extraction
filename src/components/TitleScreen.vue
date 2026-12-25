@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import ConfigSettingsModal from '@/components/ConfigSettingsModal.vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
+import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { useGameStore } from '@/core/gameStore';
+
+const ConfigSettingsModal = SHOW_DEV_TOOLS
+  ? defineAsyncComponent(() => import('@/components/ConfigSettingsModal.vue'))
+  : null;
 
 const emit = defineEmits<{ enter: [] }>();
 const store = useGameStore();
@@ -70,7 +74,7 @@ function handleResetProfile(): void {
         <button class="enter-btn" @click="emit('enter')">
           进入整备仓库 // ENTER HIDEOUT
         </button>
-        <button class="sec-btn" @click="showConfigModal = true">
+        <button v-if="SHOW_DEV_TOOLS" class="sec-btn" @click="showConfigModal = true">
           ⚙️ 配置设置
         </button>
         <button class="sec-btn" @click="showControls = !showControls">
@@ -97,7 +101,7 @@ function handleResetProfile(): void {
       </div>
     </div>
 
-    <ConfigSettingsModal v-if="showConfigModal" @close="showConfigModal = false" />
+    <component :is="ConfigSettingsModal" v-if="SHOW_DEV_TOOLS && ConfigSettingsModal && showConfigModal" @close="showConfigModal = false" />
   </div>
 </template>
 
