@@ -1651,6 +1651,135 @@ function addItemToGrid(
     return false;
   }
 
+  let isMpRaidActive = false;
+  const pendingContainerTakes = new Map<
+    string,
+    { targetContainer?: 'pocket' | 'safe' | 'bag'; gx?: number; gy?: number; rotated?: boolean; name: string }
+  >();
+
+  eventBus.on('mp:raid-start', () => {
+    isMpRaidActive = true;
+    pendingContainerTakes.clear();
+  });
+
+  eventBus.on('mp:exit-raid', () => {
+    isMpRaidActive = false;
+    pendingContainerTakes.clear();
+  });
+
+  eventBus.on('raid:end', () => {
+    isMpRaidActive = false;
+    pendingContainerTakes.clear();
+  });
+
+  function hasSpaceForItem(
+    item: InventoryItem,
+    targetContainer?: 'pocket' | 'safe' | 'bag',
+    gx?: number,
+    gy?: number,
+    rotated?: boolean
+  ): boolean {
+    const nextRot = rotated ?? Boolean(item.rotated);
+    if (targetContainer === 'pocket') {
+      if (gx !== undefined && gy !== undefined) {
+        return canPlaceInGrid(pockets.value, pocketCols.value, pocketRows.value, item.defId, gx, gy, nextRot);
+      }
+      return canFitAnywhere(pockets.value, pocketCols.value, pocketRows.value, item.defId, nextRot);
+    }
+    if (targetContainer === 'safe') {
+      if (gx !== undefined && gy !== undefined) {
+        return canPlaceInGrid(safeBox.value, safeCols.value, safeRows.value, item.defId, gx, gy, nextRot);
+      }
+      return canFitAnywhere(safeBox.value, safeCols.value, safeRows.value, item.defId, nextRot);
+    }
+    if (targetContainer === 'bag') {
+      if (bagCols.value <= 0) return false;
+      if (gx !== undefined && gy !== undefined) {
+        return canPlaceInGrid(raidBackpack.value, bagCols.value, bagRows.value, item.defId, gx, gy, nextRot);
+      }
+      return canFitAnywhere(raidBackpack.value, bagCols.value, bagRows.value, item.defId, nextRot);
+    }
+    return (
+      canFitAnywhere(pockets.value, pocketCols.value, pocketRows.value, item.defId, nextRot) ||
+      (bagCols.value > 0 && canFitAnywhere(raidBackpack.value, bagCols.value, bagRows.value, item.defId, nextRot))
+    );
+  }
+
+  function canFitAnywhere(
+    list: InventoryItem[],
+    cols: number,
+    rows: number,
+    defId: string,
+    rotated: boolean
+  ): boolean {
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (canPlaceInGrid(list, cols, rows, defId, x, y, rotated)) return true;
+      }
+    }
+    if (getEffSize(defId, false).w !== getEffSize(defId, false).h) {
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (canPlaceInGrid(list, cols, rows, defId, x, y, !rotated)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function placeContainerItem(
+    item: InventoryItem,
+    targetContainer?: 'pocket' | 'safe' | 'bag',
+    gx?: number,
+    gy?: number,
+    rotated?: boolean
+  ): boolean {
+    const nextRot = rotated ?? Boolean(item.rotated);
+    if (targetContainer === 'pocket') {
+      return addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
+    }
+    if (targetContainer === 'safe') {
+      return addItemToGrid(safeBox.value, safeCols.value, safeRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
+    }
+    if (targetContainer === 'bag' && bagCols.value > 0) {
+      return addItemToGrid(raidBackpack.value, bagCols.value, bagRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
+    }
+    return addItemToCarry({ ...item });
+  }
+
+  eventBus.on('mp:container-take-ok', ({ containerId, item }) => {
+    const key = `${containerId}:${item.uid}`;
+    const pending = pendingContainerTakes.get(key);
+    pendingContainerTakes.delete(key);
+
+    if (activeContainer.value?.id === containerId) {
+      const idx = activeContainer.value.items.findIndex((i) => i.uid === item.uid);
+      if (idx !== -1) activeContainer.value.items.splice(idx, 1);
+    }
+
+    const placed =
+      placeContainerItem(item, pending?.targetContainer, pending?.gx, pending?.gy, pending?.rotated) ||
+      addItemToCarry({ ...item });
+
+    if (placed) {
+      if (pending?.targetContainer === 'safe') saveProfile();
+      const def = getItemDef(item.defId);
+      pushLog(`获得战利品: ${def.name}`, 'loot');
+    } else {
+      pushLog(`背包已满，未能存放: ${pending?.name ?? item.defId}`, 'warn');
+    }
+  });
+
+  eventBus.on('mp:container-take-denied', ({ containerId, itemUid }) => {
+    const key = `${containerId}:${itemUid}`;
+    pendingContainerTakes.delete(key);
+    if (activeContainer.value?.id === containerId) {
+      const idx = activeContainer.value.items.findIndex((i) => i.uid === itemUid);
+      if (idx !== -1) activeContainer.value.items.splice(idx, 1);
+    }
+    pushLog('该物品已被队友拾取！', 'warn');
+  });
+
   function transferFromContainer(
     uid: string,
     targetContainer?: 'pocket' | 'safe' | 'bag',
@@ -1664,24 +1793,30 @@ function addItemToGrid(
     const item = activeContainer.value.items[idx];
     if (item.revealed === false) return;
     const def = getItemDef(item.defId);
-    const nextRot = rotated ?? Boolean(item.rotated);
 
-    let placed = false;
-    if (targetContainer === 'pocket') {
-      placed = addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
-    } else if (targetContainer === 'safe') {
-      placed = addItemToGrid(safeBox.value, safeCols.value, safeRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
-    } else if (targetContainer === 'bag' && bagCols.value > 0) {
-      placed = addItemToGrid(raidBackpack.value, bagCols.value, bagRows.value, item.defId, item.quantity, gx, gy, nextRot, item);
-    } else {
-      placed = addItemToCarry({ ...item });
+    // 联机模式：规则1——先校验空间并请求服务端确认，收到 take_ok 才真正入包，彻底杜绝抢物复制
+    if (isMpRaidActive) {
+      const cid = activeContainer.value.id;
+      const key = `${cid}:${item.uid}`;
+      if (pendingContainerTakes.has(key)) return;
+      if (!hasSpaceForItem(item, targetContainer, gx, gy, rotated)) {
+        pushLog('目标格子空间不足！', 'warn');
+        return;
+      }
+      pendingContainerTakes.set(key, {
+        targetContainer,
+        gx,
+        gy,
+        rotated,
+        name: def.name,
+      });
+      eventBus.emit('mp:container-take', { containerId: cid, itemUid: item.uid });
+      return;
     }
 
+    const placed = placeContainerItem(item, targetContainer, gx, gy, rotated);
     if (placed) {
-      const takenUid = item.uid;
-      const cid = activeContainer.value.id;
       activeContainer.value.items.splice(idx, 1);
-      eventBus.emit('mp:container-take', { containerId: cid, itemUid: takenUid });
       if (targetContainer === 'safe') saveProfile();
       pushLog(`获得战利品: ${def.name}`, 'loot');
     } else {

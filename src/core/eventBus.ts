@@ -1,6 +1,7 @@
 import type {
   EquipmentLoadout,
   HudSnapshot,
+  InventoryItem,
   LootContainerData,
   RaidSummary,
 } from '@/data/types';
@@ -84,6 +85,8 @@ export interface GameEvents {
   };
   'mp:raid-start': undefined;
   'mp:container-take': { containerId: string; itemUid: string };
+  'mp:container-take-ok': { containerId: string; item: InventoryItem };
+  'mp:container-take-denied': { containerId: string; itemUid: string };
   'mp:exit-raid': undefined;
 }
 

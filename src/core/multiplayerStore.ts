@@ -172,6 +172,17 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
           return;
         }
         if (t.startsWith('raid:')) {
+          if (t === 'raid:container_take_ok') {
+            eventBus.emit('mp:container-take-ok', {
+              containerId: String(msg.containerId || ''),
+              item: msg.item as NonNullable<import('@/data/types').InventoryItem>,
+            });
+          } else if (t === 'raid:container_take_denied') {
+            eventBus.emit('mp:container-take-denied', {
+              containerId: String(msg.containerId || ''),
+              itemUid: String(msg.itemUid || ''),
+            });
+          }
           raidListeners.forEach((fn) => fn(msg));
         }
       };
