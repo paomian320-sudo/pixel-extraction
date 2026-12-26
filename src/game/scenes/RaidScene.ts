@@ -156,6 +156,9 @@ function getObstacleMaterial(key: string): ObstacleMaterial {
 }
 
 interface EnemyEntity {
+  netId?: number;
+  mpTargetX?: number;
+  mpTargetY?: number;
   sprite: Phaser.Physics.Arcade.Sprite;
   rank: EnemyRank;
   hpBarBg: Phaser.GameObjects.Rectangle;
@@ -567,6 +570,17 @@ export class RaidScene extends Phaser.Scene {
   >();
   private mpStateSyncAt = 0;
   private mpEnemySyncAt = 0;
+  private nextEnemyNetId = 0;
+
+  private getMpSpawnPos(spawnIndex: number): { x: number; y: number } {
+    const base = { x: 240, y: Math.round(WORLD_H / 2) };
+    const col = spawnIndex % 2;
+    const row = Math.floor(spawnIndex / 2);
+    return {
+      x: base.x + (col === 0 ? 0 : 48),
+      y: base.y + (row === 0 ? 0 : row % 2 === 1 ? -48 : 48),
+    };
+  }
 
   constructor() {
     super({ key: 'RaidScene' });
@@ -624,6 +638,8 @@ export class RaidScene extends Phaser.Scene {
     this.extractTimerMs = 0;
     this.raidStartTime = this.time.now;
     this.enemies = [];
+    this.nextEnemyNetId = 0;
+    this.mpEnemySyncAt = 0;
     this.containers = [];
     this.doors = [];
     this.randomWallCols = Math.ceil(WORLD_W / 64);
@@ -659,19 +675,9 @@ export class RaidScene extends Phaser.Scene {
       if (customMap) {
         this.loadCustomMap(customMap);
       } else {
-        const mpSpawns = [
-          { x: 240, y: Math.round(WORLD_H / 2) },
-          { x: WORLD_W - 240, y: Math.round(WORLD_H / 2) },
-          { x: Math.round(WORLD_W / 2), y: 240 },
-          { x: Math.round(WORLD_W / 2), y: WORLD_H - 240 },
-          { x: 320, y: 320 },
-          { x: WORLD_W - 320, y: WORLD_H - 320 },
-          { x: WORLD_W - 320, y: 320 },
-          { x: 320, y: WORLD_H - 320 },
-        ];
         if (isMp) {
-          const idx = (mp.selfMember?.spawnIndex ?? 0) % mpSpawns.length;
-          this.playerSpawn = { ...mpSpawns[idx] };
+          // 所有联机队友使用同一复活基点，确保地图排除区和刷怪完全一致
+          this.playerSpawn = { x: 240, y: Math.round(WORLD_H / 2) };
         } else {
           this.playerSpawn = {
             x: Phaser.Math.Between(180, 320),
@@ -691,10 +697,13 @@ export class RaidScene extends Phaser.Scene {
 
         // Layered Paper-Doll Player Rig (must exist before createMapLayout adds colliders)
         const opDefEarly = getOperatorDef(this.selectedOperatorId);
+        const startPos = isMp
+          ? this.getMpSpawnPos(mp.selfMember?.spawnIndex ?? 0)
+          : this.playerSpawn;
         this.playerRig = new CharacterRig(
           this,
-          this.playerSpawn.x,
-          this.playerSpawn.y,
+          startPos.x,
+          startPos.y,
           this.loadout,
           opDefEarly.sheetKey,
           opDefEarly.walkAnimKey
@@ -704,25 +713,25 @@ export class RaidScene extends Phaser.Scene {
         this.pathfinder = new GridPathfinder(WORLD_W, WORLD_H, 64);
         this.pathfinder.buildFromObstacles(this.obstacles);
       }
+
+      this.playerBullets = this.physics.add.group({ maxSize: 80 });
+      this.enemyBullets = this.physics.add.group({ maxSize: 80 });
+
+      if (customMap) {
+        for (const g of this.pendingCompoundGuards) {
+          this.spawnEnemy(
+            g.x,
+            g.y,
+            g.rank,
+            g.custom?.affixes && g.custom.affixes.length > 0 ? g.custom.affixes : undefined,
+            g.custom
+          );
+        }
+      } else {
+        this.spawnEnemies();
+      }
     } finally {
       Math.random = origRandom;
-    }
-
-    this.playerBullets = this.physics.add.group({ maxSize: 80 });
-    this.enemyBullets = this.physics.add.group({ maxSize: 80 });
-
-    if (customMap) {
-      for (const g of this.pendingCompoundGuards) {
-        this.spawnEnemy(
-          g.x,
-          g.y,
-          g.rank,
-          g.custom?.affixes && g.custom.affixes.length > 0 ? g.custom.affixes : undefined,
-          g.custom
-        );
-      }
-    } else {
-      this.spawnEnemies();
     }
 
     this.physics.add.collider(this.playerRig, this.obstacles);
@@ -2462,6 +2471,7 @@ export class RaidScene extends Phaser.Scene {
         : eCfg.reloadTimeMs;
 
     this.enemies.push({
+      netId: this.nextEnemyNetId++,
       sprite,
       rank,
       faction: custom?.faction ?? getDefaultFactionForSpawn(rank),
@@ -2846,9 +2856,10 @@ export class RaidScene extends Phaser.Scene {
       if (m.userId === selfId) continue;
       const opDef = getOperatorDef(m.operatorId || 'default');
       const loadout = m.loadout ?? { head: null, body: null, weapon: 'weapon_pistol', backpack: null };
-      const rig = new CharacterRig(this, this.playerSpawn.x, this.playerSpawn.y, loadout, opDef.sheetKey, opDef.walkAnimKey);
+      const teammateSpawn = this.getMpSpawnPos(m.spawnIndex ?? 0);
+      const rig = new CharacterRig(this, teammateSpawn.x, teammateSpawn.y, loadout, opDef.sheetKey, opDef.walkAnimKey);
       const nameText = this.add
-        .text(this.playerSpawn.x, this.playerSpawn.y - 68, `👤 ${m.username}`, {
+        .text(teammateSpawn.x, teammateSpawn.y - 68, `👤 ${m.username}`, {
           fontFamily: 'sans-serif',
           fontSize: '11px',
           fontStyle: 'bold',
@@ -2858,8 +2869,8 @@ export class RaidScene extends Phaser.Scene {
         })
         .setOrigin(0.5)
         .setDepth(9500);
-      const hpBarBg = this.add.rectangle(this.playerSpawn.x, this.playerSpawn.y - 54, 42, 4, 0x1e293b).setDepth(9500);
-      const hpBarFill = this.add.rectangle(this.playerSpawn.x - 21, this.playerSpawn.y - 54, 42, 4, 0x2ecc71).setOrigin(0, 0.5).setDepth(9501);
+      const hpBarBg = this.add.rectangle(teammateSpawn.x, teammateSpawn.y - 54, 42, 4, 0x1e293b).setDepth(9500);
+      const hpBarFill = this.add.rectangle(teammateSpawn.x - 21, teammateSpawn.y - 54, 42, 4, 0x2ecc71).setOrigin(0, 0.5).setDepth(9501);
       this.remotePlayers.set(m.userId, {
         userId: m.userId,
         username: m.username,
@@ -2867,8 +2878,8 @@ export class RaidScene extends Phaser.Scene {
         nameText,
         hpBarBg,
         hpBarFill,
-        targetX: this.playerSpawn.x,
-        targetY: this.playerSpawn.y,
+        targetX: teammateSpawn.x,
+        targetY: teammateSpawn.y,
         targetAim: 0,
         moving: false,
         alive: true,
@@ -3012,6 +3023,65 @@ export class RaidScene extends Phaser.Scene {
         return;
       }
 
+      if (t === 'raid:enemies_state') {
+        if (mp.isHost) return;
+        const list = Array.isArray(msg.enemies) ? (msg.enemies as Array<Record<string, unknown>>) : [];
+        const snapshot = new Map<number, Record<string, unknown>>();
+        for (const item of list) {
+          const id = Number(item.id);
+          if (Number.isFinite(id)) snapshot.set(id, item);
+        }
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+          const enemy = this.enemies[i];
+          if (!enemy || enemy.netId === undefined) continue;
+          const st = snapshot.get(enemy.netId);
+          if (!st || Number(st.hp) <= 0) {
+            this.killEnemy(i);
+            continue;
+          }
+          enemy.mpTargetX = Number(st.x);
+          enemy.mpTargetY = Number(st.y);
+          enemy.hp = Math.max(0, Number(st.hp));
+          if (Number(st.maxHp) > 0) enemy.maxHp = Number(st.maxHp);
+          if (st.arm !== undefined) {
+            enemy.armorState.currentDurability = Math.max(0, Number(st.arm));
+          }
+          if (st.maxArm !== undefined && Number(st.maxArm) >= 0) {
+            enemy.armorState.maxDurability = Number(st.maxArm);
+          }
+          if (st.flipX !== undefined) {
+            enemy.sprite.setFlipX(Boolean(st.flipX));
+          }
+        }
+        return;
+      }
+
+      if (t === 'raid:enemy_hit_relay') {
+        if (!mp.isHost) return;
+        const netId = Number(msg.enemyIndex);
+        const dmg = Math.max(1, Number(msg.damage) || 10);
+        const idx = this.enemies.findIndex((e) => e.netId === netId && e.sprite?.active && e.hp > 0);
+        if (idx === -1) return;
+        const enemy = this.enemies[idx];
+        const hit = applyDamageToArmorState(enemy.armorState, dmg, 1, 'playerToEnemy');
+        enemy.hp -= hit.healthDamage;
+        enemy.alertUntil = this.time.now + 5000;
+        this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y, Math.max(1, hit.healthDamage || hit.totalHit), hit.penetrated);
+        enemy.sprite.setTint(hit.penetrated ? 0xff6b6b : 0x5dade2);
+        this.time.delayedCall(80, () => {
+          if (enemy.sprite.active) {
+            if (enemy.rank === 'mercenary') enemy.sprite.setTint(0x9bc4ff);
+            else if (enemy.rank === 'boss') enemy.sprite.setTint(0xffb86c);
+            else if (enemy.rank === 'smuggler') enemy.sprite.setTint(0xf3c64f);
+            else enemy.sprite.clearTint();
+          }
+        });
+        if (enemy.hp <= 0) {
+          this.killEnemy(idx);
+        }
+        return;
+      }
+
       if (t === 'raid:player_left' || t === 'raid:player_extracted') {
         const uid = Number(msg.userId);
         const rp = this.remotePlayers.get(uid);
@@ -3076,6 +3146,26 @@ export class RaidScene extends Phaser.Scene {
         loadout: this.loadout,
         operatorId: this.selectedOperatorId,
       });
+    }
+
+    // 房主每 100ms 同步一次敌人位置/血量/护甲给所有队友
+    if (mp.isHost && time - this.mpEnemySyncAt >= 100) {
+      this.mpEnemySyncAt = time;
+      const enemiesPayload = [];
+      for (const e of this.enemies) {
+        if (!e || !e.sprite?.active || e.hp <= 0 || e.netId === undefined) continue;
+        enemiesPayload.push({
+          id: e.netId,
+          x: Math.round(e.sprite.x),
+          y: Math.round(e.sprite.y),
+          hp: Math.round(e.hp),
+          maxHp: Math.round(e.maxHp),
+          arm: Math.round(e.armorState.currentDurability),
+          maxArm: Math.round(e.armorState.maxDurability),
+          flipX: e.sprite.flipX ? 1 : 0,
+        });
+      }
+      mp.sendWs('raid:enemies_sync', { enemies: enemiesPayload });
     }
   }
 
@@ -3849,6 +3939,17 @@ export class RaidScene extends Phaser.Scene {
     const hit = applyDamageToArmorState(enemy.armorState, baseDmg, effectivePen as GearTier, 'playerToEnemy');
     enemy.hp -= hit.healthDamage;
     enemy.alertUntil = time + 5000;
+    {
+      const mp = useMultiplayerStore();
+      if (mp.isMultiplayerRaid && !mp.isHost && enemy.netId !== undefined) {
+        mp.sendWs('raid:enemy_hit', {
+          enemyIndex: enemy.netId,
+          damage: baseDmg,
+          x: Math.round(enemy.sprite.x),
+          y: Math.round(enemy.sprite.y),
+        });
+      }
+    }
     const penetrated = hit.penetrated;
     if (hit.armorBroken) hitTags.push('破甲');
     if (specialEffect?.kind === 'slowOnHit') {
@@ -4527,6 +4628,17 @@ export class RaidScene extends Phaser.Scene {
           const dmg = Math.max(1, hit.healthDamage || hit.totalHit);
           enemy.hp -= hit.healthDamage;
           enemy.alertUntil = this.time.now + 5000;
+          {
+            const mp = useMultiplayerStore();
+            if (mp.isMultiplayerRaid && !mp.isHost && enemy.netId !== undefined) {
+              mp.sendWs('raid:enemy_hit', {
+                enemyIndex: enemy.netId,
+                damage: MELEE_DAMAGE,
+                x: Math.round(enemy.sprite.x),
+                y: Math.round(enemy.sprite.y),
+              });
+            }
+          }
           const penetrated = hit.penetrated;
           const kTags: string[] = [];
           if (hit.armorBroken) kTags.push('破甲');
@@ -6669,8 +6781,16 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private updateEnemies(time: number): void {
+    const mp = useMultiplayerStore();
+    const isMpFollower = mp.isMultiplayerRaid && !mp.isHost;
     for (const enemy of [...this.enemies]) {
       if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
+      if (isMpFollower && enemy.mpTargetX !== undefined && enemy.mpTargetY !== undefined) {
+        const nextX = Phaser.Math.Linear(enemy.sprite.x, enemy.mpTargetX, 0.35);
+        const nextY = Phaser.Math.Linear(enemy.sprite.y, enemy.mpTargetY, 0.35);
+        enemy.sprite.setPosition(nextX, nextY);
+        enemy.sprite.setVelocity(0, 0);
+      }
       enemy.sprite.setDepth(enemy.sprite.y);
       // Enemies automatically open closed doors right in front of them
       for (const door of this.doors) {
@@ -6738,6 +6858,11 @@ export class RaidScene extends Phaser.Scene {
           enemy.rank === 'burrow_red_bug';
         const auraY = isBottomOrigin ? enemy.sprite.y - 4 : enemy.sprite.y + 18;
         enemy.auraCircle.setPosition(enemy.sprite.x, auraY).setDepth(enemy.sprite.y - 5);
+      }
+
+      if (isMpFollower) {
+        enemy.sprite.setVelocity(0, 0);
+        continue;
       }
 
       const dist = Phaser.Math.Distance.Between(
