@@ -1678,7 +1678,10 @@ function addItemToGrid(
     }
 
     if (placed) {
+      const takenUid = item.uid;
+      const cid = activeContainer.value.id;
       activeContainer.value.items.splice(idx, 1);
+      eventBus.emit('mp:container-take', { containerId: cid, itemUid: takenUid });
       if (targetContainer === 'safe') saveProfile();
       pushLog(`获得战利品: ${def.name}`, 'loot');
     } else {
@@ -1833,6 +1836,7 @@ function addItemToGrid(
   function exitToHideout(): void {
     inRaid.value = false;
     raidSummary.value = null;
+    eventBus.emit('mp:exit-raid', undefined);
   }
 
   eventBus.on('hud:update', (snapshot) => {

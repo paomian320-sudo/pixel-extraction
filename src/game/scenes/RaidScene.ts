@@ -32,7 +32,10 @@ import {
   type OperatorSkillLevels,
 } from '@/config/operatorConfig';
 import { getOperatorDef } from '@/data/operators';
+import { useAuthStore } from '@/core/authStore';
 import { eventBus } from '@/core/eventBus';
+import { useGameStore } from '@/core/gameStore';
+import { useMultiplayerStore } from '@/core/multiplayerStore';
 import { getRandomPoolPrefabs } from '@/data/prefabDatabase';
 import { calcAmmoDamage } from '@/data/ammo';
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
@@ -543,6 +546,27 @@ export class RaidScene extends Phaser.Scene {
   private lastCrosshairVisible = false;
   private crosshairRecoil = 0;
   private lastFootDustAt = 0;
+  private remotePlayers = new Map<
+    number,
+    {
+      userId: number;
+      username: string;
+      rig: CharacterRig;
+      nameText: Phaser.GameObjects.Text;
+      hpBarBg: Phaser.GameObjects.Rectangle;
+      hpBarFill: Phaser.GameObjects.Rectangle;
+      targetX: number;
+      targetY: number;
+      targetAim: number;
+      moving: boolean;
+      alive: boolean;
+      hp: number;
+      maxHp: number;
+      operatorId: string;
+    }
+  >();
+  private mpStateSyncAt = 0;
+  private mpEnemySyncAt = 0;
 
   constructor() {
     super({ key: 'RaidScene' });
@@ -617,38 +641,71 @@ export class RaidScene extends Phaser.Scene {
     this.obstacles = this.physics.add.staticGroup();
     this.lowObstacles = this.physics.add.staticGroup();
 
-    if (customMap) {
-      this.loadCustomMap(customMap);
-    } else {
-      this.playerSpawn = {
-        x: Phaser.Math.Between(180, 320),
-        y: Phaser.Math.Between(1650, WORLD_H - 1650),
+    const mp = useMultiplayerStore();
+    const isMp = mp.isMultiplayerRaid && Boolean(mp.currentRoom);
+    const origRandom = Math.random;
+    if (isMp && mp.currentRoom) {
+      let s = mp.currentRoom.seed >>> 0;
+      Math.random = () => {
+        s = (s + 0x6d2b79f5) | 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
-      this.reserveRect(this.playerSpawn.x, this.playerSpawn.y, 360, 360);
+      Phaser.Math.RND.sow([String(mp.currentRoom.seed)]);
+    }
 
-      this.roadY1 = Phaser.Math.Between(20, 24) * 64;
-      this.roadY2 = Phaser.Math.Between(44, 48) * 64;
-      this.roadX1 = Phaser.Math.Between(30, 35) * 64;
-      this.roadX2 = Phaser.Math.Between(66, 72) * 64;
+    try {
+      if (customMap) {
+        this.loadCustomMap(customMap);
+      } else {
+        const mpSpawns = [
+          { x: 240, y: Math.round(WORLD_H / 2) },
+          { x: WORLD_W - 240, y: Math.round(WORLD_H / 2) },
+          { x: Math.round(WORLD_W / 2), y: 240 },
+          { x: Math.round(WORLD_W / 2), y: WORLD_H - 240 },
+          { x: 320, y: 320 },
+          { x: WORLD_W - 320, y: WORLD_H - 320 },
+          { x: WORLD_W - 320, y: 320 },
+          { x: 320, y: WORLD_H - 320 },
+        ];
+        if (isMp) {
+          const idx = (mp.selfMember?.spawnIndex ?? 0) % mpSpawns.length;
+          this.playerSpawn = { ...mpSpawns[idx] };
+        } else {
+          this.playerSpawn = {
+            x: Phaser.Math.Between(180, 320),
+            y: Phaser.Math.Between(1650, WORLD_H - 1650),
+          };
+        }
+        this.reserveRect(this.playerSpawn.x, this.playerSpawn.y, 360, 360);
 
-      this.physics.world.setBounds(0, 0, WORLD_W, WORLD_H);
-      this.createExtractionZones();
-      this.buildWastelandTerrain();
+        this.roadY1 = Phaser.Math.Between(20, 24) * 64;
+        this.roadY2 = Phaser.Math.Between(44, 48) * 64;
+        this.roadX1 = Phaser.Math.Between(30, 35) * 64;
+        this.roadX2 = Phaser.Math.Between(66, 72) * 64;
 
-      // Layered Paper-Doll Player Rig (must exist before createMapLayout adds colliders)
-      const opDefEarly = getOperatorDef(this.selectedOperatorId);
-      this.playerRig = new CharacterRig(
-        this,
-        this.playerSpawn.x,
-        this.playerSpawn.y,
-        this.loadout,
-        opDefEarly.sheetKey,
-        opDefEarly.walkAnimKey
-      );
-      this.createHeadAmmoWidgets();
-      this.createMapLayout();
-      this.pathfinder = new GridPathfinder(WORLD_W, WORLD_H, 64);
-      this.pathfinder.buildFromObstacles(this.obstacles);
+        this.physics.world.setBounds(0, 0, WORLD_W, WORLD_H);
+        this.createExtractionZones();
+        this.buildWastelandTerrain();
+
+        // Layered Paper-Doll Player Rig (must exist before createMapLayout adds colliders)
+        const opDefEarly = getOperatorDef(this.selectedOperatorId);
+        this.playerRig = new CharacterRig(
+          this,
+          this.playerSpawn.x,
+          this.playerSpawn.y,
+          this.loadout,
+          opDefEarly.sheetKey,
+          opDefEarly.walkAnimKey
+        );
+        this.createHeadAmmoWidgets();
+        this.createMapLayout();
+        this.pathfinder = new GridPathfinder(WORLD_W, WORLD_H, 64);
+        this.pathfinder.buildFromObstacles(this.obstacles);
+      }
+    } finally {
+      Math.random = origRandom;
     }
 
     this.playerBullets = this.physics.add.group({ maxSize: 80 });
@@ -712,6 +769,7 @@ export class RaidScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
 
     this.bindEvents();
+    this.setupMultiplayer();
     this.syncHud();
     this.updateHeadAmmoUi();
     if (this.godMode) {
@@ -1336,9 +1394,15 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
-  private setDoorOpen(door: WorldDoor, open: boolean): void {
+  private setDoorOpen(door: WorldDoor, open: boolean, fromNetwork = false): void {
     if (door.isOpen === open) return;
     door.isOpen = open;
+    if (!fromNetwork) {
+      const mp = useMultiplayerStore();
+      if (mp.isMultiplayerRaid) {
+        mp.sendWs('raid:door_toggle', { doorId: door.id, isOpen: open });
+      }
+    }
     const body = door.collider.body as Phaser.Physics.Arcade.StaticBody | undefined;
     if (body) {
       body.enable = !open;
@@ -2772,6 +2836,249 @@ export class RaidScene extends Phaser.Scene {
     });
   }
 
+  private setupMultiplayer(): void {
+    const mp = useMultiplayerStore();
+    const auth = useAuthStore();
+    if (!mp.isMultiplayerRaid || !mp.currentRoom) return;
+
+    const selfId = auth.user?.id;
+    for (const m of mp.currentRoom.members) {
+      if (m.userId === selfId) continue;
+      const opDef = getOperatorDef(m.operatorId || 'default');
+      const loadout = m.loadout ?? { head: null, body: null, weapon: 'weapon_pistol', backpack: null };
+      const rig = new CharacterRig(this, this.playerSpawn.x, this.playerSpawn.y, loadout, opDef.sheetKey, opDef.walkAnimKey);
+      const nameText = this.add
+        .text(this.playerSpawn.x, this.playerSpawn.y - 68, `👤 ${m.username}`, {
+          fontFamily: 'sans-serif',
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#7dd3fc',
+          backgroundColor: '#0b0e12cc',
+          padding: { x: 4, y: 1 },
+        })
+        .setOrigin(0.5)
+        .setDepth(9500);
+      const hpBarBg = this.add.rectangle(this.playerSpawn.x, this.playerSpawn.y - 54, 42, 4, 0x1e293b).setDepth(9500);
+      const hpBarFill = this.add.rectangle(this.playerSpawn.x - 21, this.playerSpawn.y - 54, 42, 4, 0x2ecc71).setOrigin(0, 0.5).setDepth(9501);
+      this.remotePlayers.set(m.userId, {
+        userId: m.userId,
+        username: m.username,
+        rig,
+        nameText,
+        hpBarBg,
+        hpBarFill,
+        targetX: this.playerSpawn.x,
+        targetY: this.playerSpawn.y,
+        targetAim: 0,
+        moving: false,
+        alive: true,
+        hp: 100,
+        maxHp: 100,
+        operatorId: m.operatorId || 'default',
+      });
+    }
+
+    const unsubMp = mp.onRaidMessage((msg) => {
+      if (!this.sys?.isActive() || this.raidEnded) return;
+      const t = String(msg.type || '');
+      if (t === 'raid:player_state') {
+        const uid = Number(msg.userId);
+        const rp = this.remotePlayers.get(uid);
+        if (!rp) return;
+        rp.targetX = Number(msg.x) || rp.targetX;
+        rp.targetY = Number(msg.y) || rp.targetY;
+        rp.targetAim = Number(msg.aimAngle) || 0;
+        rp.moving = Boolean(msg.moving);
+        rp.hp = Number(msg.hp) ?? rp.hp;
+        rp.maxHp = Number(msg.maxHp) || rp.maxHp;
+        rp.alive = msg.alive !== false;
+        if (msg.loadout) {
+          const l = msg.loadout as EquipmentLoadout;
+          rp.rig.setLoadout(msg.usingKnife ? { ...l, weapon: null } : l);
+        }
+        return;
+      }
+
+      if (t === 'raid:player_shoot') {
+        const uid = Number(msg.userId);
+        const rp = this.remotePlayers.get(uid);
+        if (!rp || !rp.alive) return;
+        const sx = Number(msg.x) || rp.rig.x;
+        const sy = Number(msg.y) || rp.rig.y;
+        const ang = Number(msg.angle) || 0;
+        if (msg.isKnife) {
+          rp.rig.triggerMeleeSlash();
+          return;
+        }
+        soundEngine.playGunshot((msg.weaponId as string) || 'weapon_pistol');
+        const endX = sx + Math.cos(ang) * 460;
+        const endY = sy + Math.sin(ang) * 460;
+        const tracer = this.add.graphics().setDepth(9200);
+        tracer.lineStyle(2, 0xfbbf24, 0.75);
+        tracer.lineBetween(sx, sy, endX, endY);
+        this.tweens.add({ targets: tracer, alpha: 0, duration: 90, onComplete: () => tracer.destroy() });
+        return;
+      }
+
+      if (t === 'raid:player_damaged') {
+        const targetId = Number(msg.targetId);
+        const hpDmg = Number(msg.hpDmg) || 0;
+        const armorDmg = Number(msg.armorDmg) || 0;
+        if (targetId === selfId) {
+          this.hp = Math.max(0, Number(msg.hp) ?? this.hp);
+          this.playerRig.flashHit();
+          this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 24, hpDmg + armorDmg, true);
+          eventBus.emit('combat:log', {
+            side: 'enemy',
+            actor: String(msg.attackerName || '玩家'),
+            weapon: String(msg.weaponName || '武器'),
+            target: '你',
+            armorDamage: armorDmg,
+            healthDamage: hpDmg,
+          });
+          this.syncHud();
+          if (this.hp <= 0) {
+            this.finishRaid('kia');
+          }
+        } else {
+          const rp = this.remotePlayers.get(targetId);
+          if (rp) {
+            rp.hp = Math.max(0, Number(msg.hp) ?? rp.hp);
+            rp.rig.flashHit();
+            this.spawnDamageNumber(rp.rig.x, rp.rig.y - 24, hpDmg + armorDmg, false);
+          }
+        }
+        return;
+      }
+
+      if (t === 'raid:player_killed') {
+        const victimId = Number(msg.victimId);
+        const killerId = Number(msg.killerId);
+        if (killerId === selfId) this.kills++;
+        const rp = this.remotePlayers.get(victimId);
+        if (rp) {
+          rp.alive = false;
+          rp.rig.setVisible(false);
+          rp.nameText.setVisible(false);
+          rp.hpBarBg.setVisible(false);
+          rp.hpBarFill.setVisible(false);
+        }
+        eventBus.emit('raid:log', {
+          text: `💀 ${msg.killerName} 使用 ${msg.weaponName} 淘汰了 ${msg.victimName}`,
+          tone: 'danger',
+        });
+        return;
+      }
+
+      if (t === 'raid:death_box_spawned') {
+        const box = msg.box as { id: string; kind: ContainerKind; name: string; x: number; y: number; items: InventoryItem[] };
+        if (!box) return;
+        const sprite = this.physics.add.staticImage(box.x, box.y, 'container_military_crate');
+        sprite.setDepth(box.y + sprite.displayHeight / 2);
+        this.physics.add.collider(this.playerRig, sprite);
+        this.containers.push({
+          sprite,
+          data: {
+            id: box.id,
+            kind: 'military_crate',
+            name: box.name,
+            searched: true,
+            items: box.items || [],
+          },
+        });
+        eventBus.emit('raid:log', { text: `📦 ${box.name} 已掉落`, tone: 'loot' });
+        return;
+      }
+
+      if (t === 'raid:container_updated') {
+        const cid = String(msg.containerId || '');
+        const target = this.containers.find((c) => c.data.id === cid);
+        if (target) {
+          target.data.items = (msg.items as InventoryItem[]) || [];
+          target.data.searched = true;
+          const gs = useGameStore();
+          if (gs.activeContainer?.id === cid) {
+            gs.activeContainer.items = target.data.items;
+          }
+        }
+        return;
+      }
+
+      if (t === 'raid:door_toggled') {
+        const door = this.doors.find((d) => d.id === String(msg.doorId || ''));
+        if (door) {
+          this.setDoorOpen(door, Boolean(msg.isOpen), true);
+        }
+        return;
+      }
+
+      if (t === 'raid:player_left' || t === 'raid:player_extracted') {
+        const uid = Number(msg.userId);
+        const rp = this.remotePlayers.get(uid);
+        if (rp) {
+          rp.alive = false;
+          rp.rig.setVisible(false);
+          rp.nameText.setVisible(false);
+          rp.hpBarBg.setVisible(false);
+          rp.hpBarFill.setVisible(false);
+        }
+        eventBus.emit('raid:log', {
+          text: t === 'raid:player_extracted' ? `🚁 ${msg.username} 已成功撤离战区` : `📡 ${msg.username} 已断开连接`,
+          tone: 'info',
+        });
+      }
+    });
+
+    this.unbindFns.push(unsubMp);
+    this.unbindFns.push(() => {
+      for (const rp of this.remotePlayers.values()) {
+        rp.rig.destroy();
+        rp.nameText.destroy();
+        rp.hpBarBg.destroy();
+        rp.hpBarFill.destroy();
+      }
+      this.remotePlayers.clear();
+    });
+  }
+
+  private updateMultiplayer(time: number): void {
+    const mp = useMultiplayerStore();
+    if (!mp.isMultiplayerRaid) return;
+
+    for (const rp of this.remotePlayers.values()) {
+      if (!rp.alive) continue;
+      rp.rig.x = Phaser.Math.Linear(rp.rig.x, rp.targetX, 0.28);
+      rp.rig.y = Phaser.Math.Linear(rp.rig.y, rp.targetY, 0.28);
+      rp.rig.updateRig(time, rp.moving, rp.targetAim);
+      rp.nameText.setPosition(rp.rig.x, rp.rig.y - 68);
+      rp.hpBarBg.setPosition(rp.rig.x, rp.rig.y - 54);
+      rp.hpBarFill.setPosition(rp.rig.x - 21, rp.rig.y - 54);
+      const ratio = rp.maxHp > 0 ? Math.max(0, Math.min(1, rp.hp / rp.maxHp)) : 0;
+      rp.hpBarFill.width = Math.round(42 * ratio);
+    }
+
+    if (time - this.mpStateSyncAt >= 50) {
+      this.mpStateSyncAt = time;
+      const armorCur =
+        (this.headArmorState?.currentDurability ?? 0) + (this.bodyArmorState?.currentDurability ?? 0);
+      const armorMax =
+        (this.headArmorState?.maxDurability ?? 0) + (this.bodyArmorState?.maxDurability ?? 0);
+      mp.sendWs('raid:state', {
+        x: Math.round(this.playerRig.x),
+        y: Math.round(this.playerRig.y),
+        aimAngle: Number(this.lastAimAngle.toFixed(2)),
+        moving: this.lastPlayerMoving,
+        usingKnife: this.usingKnife,
+        hp: this.hp,
+        maxHp: this.maxHp,
+        armor: armorCur,
+        maxArmor: armorMax,
+        loadout: this.loadout,
+        operatorId: this.selectedOperatorId,
+      });
+    }
+  }
+
   private hideCrosshair(): void {
     if (!this.lastCrosshairVisible) return;
     this.lastCrosshairVisible = false;
@@ -2805,8 +3112,11 @@ export class RaidScene extends Phaser.Scene {
       eventBus.emit('inventory:toggle', this.isPausedByUi);
     }
 
+    this.updateMultiplayer(time);
+
     if (this.isPausedByUi) {
-      if (!this.physics.world.isPaused) {
+      const mp = useMultiplayerStore();
+      if (!mp.isMultiplayerRaid && !this.physics.world.isPaused) {
         this.physics.world.pause();
       }
       body.setVelocity(0, 0);
@@ -3330,6 +3640,17 @@ export class RaidScene extends Phaser.Scene {
         bulletScale,
         weaponCaliber
       );
+      const mp = useMultiplayerStore();
+      if (mp.isMultiplayerRaid) {
+        mp.sendWs('raid:shoot', {
+          x: Math.round(sx),
+          y: Math.round(sy),
+          angle: Number(shotAngle.toFixed(2)),
+          weaponId,
+          isKnife: false,
+          ammoLevel: effectiveBulletTier,
+        });
+      }
     }
     return angle;
   }
@@ -4144,6 +4465,27 @@ export class RaidScene extends Phaser.Scene {
   private performKnifeSlash(angle: number): void {
     this.playerRig.triggerMeleeSlash();
     soundEngine.playKnifeSlash();
+    const mp = useMultiplayerStore();
+    if (mp.isMultiplayerRaid) {
+      mp.sendWs('raid:shoot', {
+        x: Math.round(this.playerRig.x),
+        y: Math.round(this.playerRig.y),
+        angle: Number(angle.toFixed(2)),
+        isKnife: true,
+      });
+      for (const rp of this.remotePlayers.values()) {
+        if (!rp.alive) continue;
+        const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, rp.rig.x, rp.rig.y);
+        if (d <= RAID_COMBAT_CONFIG.knifeMelee.rangePx) {
+          mp.sendWs('raid:hit_player', {
+            targetUserId: rp.userId,
+            damage: MELEE_DAMAGE,
+            ammoLevel: MELEE_ARMOR_PEN_TIER,
+            weaponName: '战术匕首',
+          });
+        }
+      }
+    }
     const slash = this.add.graphics().setDepth(this.playerRig.y + 60);
     slash.lineStyle(4, 0xdff6ff, 0.9);
     slash.beginPath();
@@ -4455,6 +4797,13 @@ export class RaidScene extends Phaser.Scene {
 
     if (!nearestCrate) return;
     nearestCrate.data.searched = true;
+    const mp = useMultiplayerStore();
+    if (mp.isMultiplayerRaid) {
+      mp.sendWs('raid:container_init', {
+        containerId: nearestCrate.data.id,
+        items: nearestCrate.data.items,
+      });
+    }
     this.isPausedByUi = true;
     eventBus.emit('loot:open', nearestCrate.data);
   }
@@ -4473,6 +4822,27 @@ export class RaidScene extends Phaser.Scene {
         if (isPlayer) {
           const traveledPx = Phaser.Math.Distance.Between(b.spawnX, b.spawnY, b.x, b.y);
           const hitRadius = 28 * Math.max(1, b.bulletScale ?? 1);
+          const mp = useMultiplayerStore();
+          if (mp.isMultiplayerRaid) {
+            let hitRemote = false;
+            for (const rp of this.remotePlayers.values()) {
+              if (!rp.alive) continue;
+              if (Phaser.Math.Distance.Between(b.x, b.y, rp.rig.x, rp.rig.y) < hitRadius) {
+                const weaponDef = this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
+                mp.sendWs('raid:hit_player', {
+                  targetUserId: rp.userId,
+                  damage: Math.max(1, Math.round(b.damage)),
+                  ammoLevel: b.penLevel ?? this.ammoLevel,
+                  weaponName: weaponDef?.name ?? '武器',
+                });
+                this.spawnHitmarker(b.x, b.y, true, false);
+                b.destroy();
+                hitRemote = true;
+                break;
+              }
+            }
+            if (hitRemote) continue;
+          }
           for (const enemy of [...this.enemies]) {
             if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
             if (b.hitIds?.has(enemy)) continue;
@@ -7108,6 +7478,26 @@ export class RaidScene extends Phaser.Scene {
     }
     if (this.raidEnded) return;
     this.raidEnded = true;
+    const mp = useMultiplayerStore();
+    if (mp.isMultiplayerRaid) {
+      if (status === 'extracted') {
+        mp.sendWs('raid:extract');
+      } else {
+        const gs = useGameStore();
+        const dropItems: InventoryItem[] = [];
+        if (gs.loadout.head) dropItems.push({ uid: `drop_h_${Date.now()}`, defId: gs.loadout.head, quantity: 1 });
+        if (gs.loadout.body) dropItems.push({ uid: `drop_b_${Date.now()}`, defId: gs.loadout.body, quantity: 1 });
+        if (gs.loadout.weapon) dropItems.push({ uid: `drop_w_${Date.now()}`, defId: gs.loadout.weapon, quantity: 1 });
+        if (gs.loadout.backpack) dropItems.push({ uid: `drop_bg_${Date.now()}`, defId: gs.loadout.backpack, quantity: 1 });
+        for (const it of gs.pockets) dropItems.push({ ...it });
+        for (const it of gs.raidBackpack) dropItems.push({ ...it });
+        mp.sendWs('raid:drop_death_box', {
+          x: Math.round(this.playerRig.x),
+          y: Math.round(this.playerRig.y),
+          items: dropItems,
+        });
+      }
+    }
     this.reloadTimer?.remove(false);
     this.reloadTimer = null;
     this.isReloading = false;

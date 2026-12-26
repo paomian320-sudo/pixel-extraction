@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { attachPvpveWebSocket } from './pvpveRooms.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.API_PORT || 3001);
@@ -321,6 +322,8 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 500, { error: err instanceof Error ? err.message : 'Server Error' });
   }
 });
+
+attachPvpveWebSocket(server, { db, verifyToken });
 
 server.listen(PORT, () => {
   console.log(`[api] Pixel Extraction backend listening on http://localhost:${PORT} (db: ${DB_PATH})`);

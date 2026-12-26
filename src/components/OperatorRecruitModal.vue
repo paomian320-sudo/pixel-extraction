@@ -11,6 +11,7 @@ import { useGameStore } from '@/core/gameStore';
 import { getItemDef } from '@/data/items';
 import { OPERATOR_CATALOG, type OperatorDef } from '@/data/operators';
 
+const props = defineProps<{ embedded?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const store = useGameStore();
 
@@ -126,14 +127,17 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
 </script>
 
 <template>
-  <div class="recruit-backdrop" @click.self="emit('close')">
-    <div class="recruit-panel">
+  <div
+    :class="props.embedded ? 'recruit-embedded-root' : 'recruit-backdrop'"
+    @click.self="!props.embedded && emit('close')"
+  >
+    <div class="recruit-panel" :class="{ embedded: props.embedded }">
       <header class="recruit-header">
         <div>
           <h2>干员招募 // OPERATOR ROSTER</h2>
           <p class="sub">点击上方头像切换查看干员属性与技能；招募与技能升级永久保留，阵亡/失踪不会丢失。</p>
         </div>
-        <div class="header-right">
+        <div v-if="!props.embedded" class="header-right">
           <span class="gold-pill">🪙 {{ store.roubles.toLocaleString() }}</span>
           <button type="button" class="close-btn" @click="emit('close')">关闭</button>
         </div>
@@ -361,6 +365,24 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
   padding: 20px 22px;
   color: #e6eef5;
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
+}
+.recruit-embedded-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.recruit-panel.embedded {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  flex: 1;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 4px 2px;
 }
 .recruit-header {
   display: flex;

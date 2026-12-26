@@ -13,7 +13,8 @@
   "dependencies": {
     "phaser": "^3.87.0",
     "pinia": "^2.3.0",
-    "vue": "^3.5.13"
+    "vue": "^3.5.13",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.1",

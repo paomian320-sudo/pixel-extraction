@@ -82,6 +82,9 @@ export interface GameEvents {
   'touch:action': {
     type: 'reload' | 'interact' | 'weapon' | 'knife' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x';
   };
+  'mp:raid-start': undefined;
+  'mp:container-take': { containerId: string; itemUid: string };
+  'mp:exit-raid': undefined;
 }
 
 type Handler<T> = (payload: T) => void;

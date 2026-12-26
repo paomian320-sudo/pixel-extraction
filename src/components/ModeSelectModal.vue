@@ -28,7 +28,7 @@ const emit = defineEmits<{
             <span class="mode-tag">全随机生成</span>
           </div>
           <p class="mode-desc">
-            深入未知荒野战区。每次部署都会随机生成地形地貌、废墟建筑、物资箱分布、游荡武装与撤离点位置。
+            深入未知荒野战区。每次部署都会随机生成地形地貌、废墟建筑、物资箱分布、游荡武装与撤离点位置（支持单人或最多4人小队同图出击）。
           </p>
           <div class="mode-meta">
             <span>📦 随机物资箱 (12~16)</span>

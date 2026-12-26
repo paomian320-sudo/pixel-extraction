@@ -12,7 +12,9 @@ const ConfigSettingsModal = SHOW_DEV_TOOLS
   ? defineAsyncComponent(() => import('@/components/ConfigSettingsModal.vue'))
   : null;
 const AdminPanelModal = defineAsyncComponent(() => import('@/components/AdminPanelModal.vue'));
+import SquadPanel from '@/components/SquadPanel.vue';
 import { useAuthStore } from '@/core/authStore';
+import { useMultiplayerStore } from '@/core/multiplayerStore';
 import {
   getEffSize,
   type GridContainerKind,
@@ -47,18 +49,30 @@ const stashCellPx = computed(() => {
 });
 const emit = defineEmits<{ 'back-title': []; 'open-editor': [] }>();
 const auth = useAuthStore();
+const mp = useMultiplayerStore();
 const store = useGameStore();
 const shopOpen = ref(false);
 const questOpen = ref(false);
 const modeSelectOpen = ref(false);
+const rightTab = ref<'stash' | 'squad' | 'recruit'>('stash');
+const squadNotice = ref('');
 const configOpen = ref(false);
 const adminOpen = ref(false);
 const safeBoxModalOpen = ref(false);
-const recruitOpen = ref(false);
 const upgradeTarget = ref<{ location: GridContainerKind | 'equipped'; uid: string } | null>(null);
 
 function onSelectMode(_modeId: 'wasteland_hunt'): void {
   modeSelectOpen.value = false;
+  squadNotice.value = '';
+  if (mp.currentRoom) {
+    if (!mp.isHost) {
+      squadNotice.value = '你是队员，请等待队长选择模式并点击出发！';
+      return;
+    }
+    mp.startRoom();
+    return;
+  }
+  mp.isMultiplayerRaid = false;
   store.startRaid();
 }
 
@@ -335,6 +349,19 @@ onUnmounted(() => {
       <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
     </div>
 
+    <div v-if="squadNotice || mp.errorMsg" class="mia-banner">
+      <span>🛡️ {{ squadNotice || mp.errorMsg }}</span>
+      <button type="button" class="mia-close" @click="squadNotice = ''; mp.errorMsg = ''">知道了</button>
+    </div>
+
+    <div v-if="mp.incomingInvites.length > 0 && rightTab !== 'squad'" class="mia-banner" style="background: rgba(255, 140, 26, 0.16); border-color: #ff8c1a; color: #ffd49e;">
+      <span>📩 <strong>{{ mp.incomingInvites[0].fromUsername }}</strong> 邀请你加入好友小队 [{{ mp.incomingInvites[0].squadCode }}]</span>
+      <div style="display: flex; gap: 6px;">
+        <button type="button" class="mia-close" style="border-color: #2ecc71; color: #5ef29d;" @click="mp.acceptInvite(mp.incomingInvites[0].squadCode); rightTab = 'squad'">接受</button>
+        <button type="button" class="mia-close" @click="mp.declineInvite(mp.incomingInvites[0].squadCode, mp.incomingInvites[0].fromUserId)">拒绝</button>
+      </div>
+    </div>
+
     <header class="topbar">
       <div class="brand">
         <span class="tag" style="cursor: pointer" title="返回标题页" @click="emit('back-title')">
@@ -351,9 +378,6 @@ onUnmounted(() => {
         </button>
         <button v-if="SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="emit('open-editor')">
           地图编辑器
-        </button>
-        <button class="quest-open-btn" @click="recruitOpen = true">
-          干员招募
         </button>
         <button class="quest-open-btn" @click="questOpen = true">
           收藏室
@@ -761,21 +785,28 @@ onUnmounted(() => {
         </div>
 
         <button class="deploy-btn" @click="modeSelectOpen = true">
-          DEPLOY // 选择模式出发
+          {{
+            mp.currentRoom
+              ? mp.isHost
+                ? `DEPLOY // 小队出发 (${mp.currentRoom.members.length}/4)`
+                : `等待队长出发 (${mp.currentRoom.members.length}/4)`
+              : 'DEPLOY // 选择模式出发'
+          }}
         </button>
       </section>
 
-      <!-- Right: 15x50 Grid Stash -->
+      <!-- Right: Tabbed Panel (仓库 / 好友组队 / 干员招募) -->
       <section class="panel stash-panel">
-        <div class="panel-header">
-          <h2>特勤格子仓库 ({{ store.stashCols }}×{{ store.stashRows }})</h2>
-          <div class="stash-head-right">
-            <span class="sub">悬停或拖拽按 [R] 旋转 · 拖至人物穿戴</span>
-            <button class="sort-btn" title="自动合并堆叠并按类别、品质与占格整理仓库" @click="store.sortStash()">
-              ⇅ 一键整理
-            </button>
+        <template v-if="rightTab === 'stash'">
+          <div class="panel-header">
+            <h2>特勤格子仓库 ({{ store.stashCols }}×{{ store.stashRows }})</h2>
+            <div class="stash-head-right">
+              <span class="sub">悬停或拖拽按 [R] 旋转 · 拖至人物穿戴</span>
+              <button class="sort-btn" title="自动合并堆叠并按类别、品质与占格整理仓库" @click="store.sortStash()">
+                ⇅ 一键整理
+              </button>
+            </div>
           </div>
-        </div>
 
         <div class="stash-grid-scroll">
           <div
@@ -853,6 +884,41 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
+        </template>
+
+        <SquadPanel v-else-if="rightTab === 'squad'" />
+        <OperatorRecruitModal v-else embedded />
+
+        <!-- Right Panel Bottom Switch Tabs -->
+        <nav class="right-bottom-tabs">
+          <button
+            type="button"
+            class="r-tab-btn"
+            :class="{ active: rightTab === 'stash' }"
+            @click="rightTab = 'stash'"
+          >
+            📦 仓库
+          </button>
+          <button
+            type="button"
+            class="r-tab-btn"
+            :class="{ active: rightTab === 'squad' }"
+            @click="rightTab = 'squad'; mp.refreshOnlinePlayers()"
+          >
+            👥 好友组队
+            <span v-if="mp.currentRoom" class="r-badge">{{ mp.currentRoom.members.length }}/4</span>
+            <span v-else-if="mp.otherOnlinePlayers.length > 0" class="r-badge online">{{ mp.otherOnlinePlayers.length }}在线</span>
+            <span v-if="mp.incomingInvites.length > 0" class="r-dot"></span>
+          </button>
+          <button
+            type="button"
+            class="r-tab-btn"
+            :class="{ active: rightTab === 'recruit' }"
+            @click="rightTab = 'recruit'"
+          >
+            🎖️ 干员招募
+          </button>
+        </nav>
       </section>
     </main>
 
@@ -878,7 +944,6 @@ onUnmounted(() => {
       @open-editor="adminOpen = false; emit('open-editor')"
     />
     <SafeBoxUpgradeModal v-if="safeBoxModalOpen" @close="safeBoxModalOpen = false" />
-    <OperatorRecruitModal v-if="recruitOpen" @close="recruitOpen = false" />
   </div>
 </template>
 
@@ -1572,5 +1637,55 @@ onUnmounted(() => {
   .hideout-two-col {
     grid-template-columns: 1fr;
   }
+}
+
+.right-bottom-tabs {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(175, 192, 212, 0.16);
+  flex-shrink: 0;
+}
+.r-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  background: rgba(16, 21, 28, 0.92);
+  border: 1px solid rgba(175, 192, 212, 0.24);
+  color: #9bb0c4;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+.r-tab-btn:hover {
+  border-color: rgba(255, 140, 26, 0.55);
+  color: #e8eef5;
+}
+.r-tab-btn.active {
+  background: rgba(255, 122, 0, 0.18);
+  border-color: #ff7a00;
+  border-bottom: 2px solid #ff9f40;
+  color: #ff9f40;
+}
+.r-badge {
+  font-family: monospace;
+  font-size: 10px;
+  padding: 1px 5px;
+  background: rgba(243, 198, 79, 0.18);
+  color: #f3c64f;
+}
+.r-badge.online {
+  background: rgba(46, 204, 113, 0.18);
+  color: #5ef29d;
+}
+.r-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  box-shadow: 0 0 6px #ff4d4f;
 }
 </style>
