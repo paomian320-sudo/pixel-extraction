@@ -555,4 +555,60 @@ const selectedBallistics = computed(() => {
   cursor: pointer;
 }
 .buy-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+@media (max-height: 620px), (max-width: 960px), (pointer: coarse) {
+  .shop-backdrop {
+    align-items: flex-start;
+    padding: 6px;
+    overflow-y: auto;
+  }
+  .shop-modal {
+    width: min(920px, 98vw);
+    height: min(640px, 95dvh);
+    max-height: 95dvh;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .shop-header h2 {
+    font-size: 14px;
+  }
+  .shop-header p {
+    font-size: 10px;
+  }
+  .shop-body {
+    grid-template-columns: 104px minmax(0, 1fr) 210px;
+    gap: 6px;
+  }
+  .cat-btn {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .shop-card {
+    padding: 6px;
+    gap: 4px;
+  }
+  .card-title {
+    font-size: 11px;
+  }
+  .card-price {
+    font-size: 10px;
+  }
+  .detail-pane {
+    padding: 8px;
+    gap: 6px;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .detail-pane h3 {
+    font-size: 13px;
+  }
+  .buy-btn {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+}
 </style>

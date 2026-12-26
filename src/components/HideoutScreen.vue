@@ -6,30 +6,55 @@ import TraderModal from '@/components/TraderModal.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
 import WeaponUpgradeModal from '@/components/WeaponUpgradeModal.vue';
+import OperatorRecruitModal from '@/components/OperatorRecruitModal.vue';
 
 const ConfigSettingsModal = SHOW_DEV_TOOLS
   ? defineAsyncComponent(() => import('@/components/ConfigSettingsModal.vue'))
   : null;
+const AdminPanelModal = defineAsyncComponent(() => import('@/components/AdminPanelModal.vue'));
+import { useAuthStore } from '@/core/authStore';
 import {
   getEffSize,
   type GridContainerKind,
   useGameStore,
 } from '@/core/gameStore';
 import { getItemDef } from '@/data/items';
+import { RAID_COMBAT_CONFIG } from '@/config/gameConfig';
 import { AFFIX_TIER_META, getHighestAffixTier } from '@/data/weaponAffixes';
 import { getUpgradeConfig } from '@/data/weaponUpgrade';
 import type { EquipSlot, InventoryItem } from '@/data/types';
 import { getUpgradePoints } from '@/systems/WeaponUpgradeSystem';
 
-const STASH_CELL_PX = 48;
-const CARRY_CELL_PX = 40;
+const vpSize = ref({
+  w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+  h: typeof window !== 'undefined' ? window.innerHeight : 720,
+});
+function syncVpSize(): void {
+  vpSize.value = { w: window.innerWidth, h: window.innerHeight };
+}
+const isCompactViewport = computed(() => vpSize.value.w <= 1220 || vpSize.value.h <= 650);
+const leftColPx = computed(() => {
+  if (vpSize.value.w >= 1220 && vpSize.value.h > 650) return 375;
+  return Math.max(210, Math.min(340, Math.floor(vpSize.value.w * 0.34)));
+});
+const carryCellPx = computed(() => {
+  const totalCols = Math.max(7, store.pocketCols + store.safeCols);
+  return Math.max(20, Math.min(40, Math.floor((leftColPx.value - 52) / totalCols)));
+});
+const stashCellPx = computed(() => {
+  const rightW = Math.max(220, vpSize.value.w - leftColPx.value - 92);
+  return Math.max(19, Math.min(48, Math.floor(rightW / Math.max(1, store.stashCols))));
+});
 const emit = defineEmits<{ 'back-title': []; 'open-editor': [] }>();
+const auth = useAuthStore();
 const store = useGameStore();
 const shopOpen = ref(false);
 const questOpen = ref(false);
 const modeSelectOpen = ref(false);
 const configOpen = ref(false);
+const adminOpen = ref(false);
 const safeBoxModalOpen = ref(false);
+const recruitOpen = ref(false);
 const upgradeTarget = ref<{ location: GridContainerKind | 'equipped'; uid: string } | null>(null);
 
 function onSelectMode(_modeId: 'wasteland_hunt'): void {
@@ -162,7 +187,7 @@ function isGridPreviewValid(container: GridContainerKind, x: number, y: number):
 function onDragStartGridItem(e: DragEvent, source: GridContainerKind, item: InventoryItem): void {
   const el = e.currentTarget as HTMLElement;
   const rect = el.getBoundingClientRect();
-  const cellPx = source === 'stash' ? STASH_CELL_PX : CARRY_CELL_PX;
+  const cellPx = source === 'stash' ? stashCellPx.value : carryCellPx.value;
   activeDrag.value = {
     source,
     uid: item.uid,
@@ -186,9 +211,9 @@ function onDragStartSlot(e: DragEvent, slot: EquipSlot, defId: string | null): v
     slot,
     defId,
     rotated: false,
-    grabX: (def.gridW * STASH_CELL_PX) / 2,
-    grabY: (def.gridH * STASH_CELL_PX) / 2,
-    cellPx: STASH_CELL_PX,
+    grabX: (def.gridW * stashCellPx.value) / 2,
+    grabY: (def.gridH * stashCellPx.value) / 2,
+    cellPx: stashCellPx.value,
   };
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = 'move';
@@ -294,10 +319,22 @@ function previewRectStyle(
     height: `${h * cellPx}px`,
   };
 }
+
+onMounted(() => {
+  window.addEventListener('resize', syncVpSize);
+});
+onUnmounted(() => {
+  window.removeEventListener('resize', syncVpSize);
+});
 </script>
 
 <template>
   <div class="hideout-shell">
+    <div v-if="store.miaNotice" class="mia-banner">
+      <span>⚠️ {{ store.miaNotice }}</span>
+      <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
+    </div>
+
     <header class="topbar">
       <div class="brand">
         <span class="tag" style="cursor: pointer" title="返回标题页" @click="emit('back-title')">
@@ -306,11 +343,17 @@ function previewRectStyle(
         <h1>废土余生 // 特勤整备仓库</h1>
       </div>
       <div class="topbar-right">
-        <button v-if="SHOW_DEV_TOOLS" class="quest-open-btn" @click="configOpen = true">
+        <button v-if="auth.isAdmin" class="quest-open-btn" style="border-color: rgba(243,198,79,0.55); color: #f3c64f;" @click="adminOpen = true">
+          👑 管理员后台
+        </button>
+        <button v-if="SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="configOpen = true">
           ⚙️ 配置设置
         </button>
-        <button v-if="SHOW_DEV_TOOLS" class="quest-open-btn" @click="emit('open-editor')">
+        <button v-if="SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="emit('open-editor')">
           地图编辑器
+        </button>
+        <button class="quest-open-btn" @click="recruitOpen = true">
+          干员招募
         </button>
         <button class="quest-open-btn" @click="questOpen = true">
           收藏室
@@ -326,22 +369,22 @@ function previewRectStyle(
       </div>
     </header>
 
-    <main class="hideout-two-col">
+    <main
+      class="hideout-two-col"
+      :style="isCompactViewport && vpSize.w > 640 ? { gridTemplateColumns: `${leftColPx}px minmax(0, 1fr)` } : undefined"
+    >
       <!-- Left: Operator Drop Zone + 4 Slots + 5x1 Pockets + 2x2 Safe Box + Backpack -->
       <section class="panel operator-panel">
         <div class="panel-header">
           <h2>干员整备</h2>
           <span class="armor-badge">
-            {{
-              store.maxArmorLevel > 0
-                ? `Lv.${store.maxArmorLevel} 耐久 ${store.totalArmorBonus}/${store.totalMaxArmorBonus}`
-                : '无护甲 0'
-            }}
+            {{ store.maxArmorLevel > 0 ? `Lv.${store.maxArmorLevel}` : '无护甲' }}
           </span>
         </div>
 
+        <!-- 统一干员展示框：内部上方护甲/血量条，中间放大人物，两侧浮动包裹4个装备槽 -->
         <div
-          class="operator-stage"
+          class="operator-stage unified-stage"
           :class="{
             'drop-ok': hoverCharacter && canDropOnCharacter,
             'drop-bad': hoverCharacter && activeDrag && !canDropOnCharacter,
@@ -350,175 +393,228 @@ function previewRectStyle(
           @dragleave="hoverCharacter = false"
           @drop.prevent.stop="onDropCharacter"
         >
-          <div class="paper-doll">
-            <img
-              v-if="equippedBag?.rigVisual"
-              :src="GEAR_OVERLAY_SRC[equippedBag.rigVisual.textureKey]"
-              class="doll-bag pixel-art"
-            />
-            <div class="doll-base pixel-art"></div>
-            <img
-              v-if="equippedBody?.rigVisual"
-              :src="GEAR_OVERLAY_SRC[equippedBody.rigVisual.textureKey]"
-              class="doll-layer pixel-art"
-            />
-            <img
-              v-if="equippedHead?.rigVisual"
-              :src="GEAR_OVERLAY_SRC[equippedHead.rigVisual.textureKey]"
-              class="doll-layer doll-head pixel-art"
-            />
-            <img
-              :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
-              class="doll-weapon pixel-art"
-              :class="{ 'is-knife': !equippedWeapon }"
-              :style="equippedWeapon ? dollWeaponStyle : undefined"
-            />
-          </div>
-          <span v-if="hoverCharacter && canDropOnCharacter" class="stage-hint">松开即可穿戴装备</span>
-        </div>
-
-        <div class="equip-slots">
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'head' && canDropOnSlot('head'),
-              'drop-bad': hoverSlot === 'head' && activeDrag && !canDropOnSlot('head'),
-              'is-clickable': Boolean(equippedHead),
-            }"
-            :draggable="Boolean(equippedHead)"
-            @click="equippedHead && (upgradeTarget = { location: 'equipped', uid: 'head' })"
-            @dragstart="onDragStartSlot($event, 'head', store.loadout.head)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'head'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('head')"
-          >
-            <div class="slot-icon-box">
-              <img v-if="equippedHead?.icon" :src="equippedHead.icon" class="pixel-art slot-img" />
-              <span v-else class="slot-empty">头部</span>
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">头盔</div>
-              <div class="slot-name">{{ equippedHead ? equippedHead.shortName : '未装备' }}</div>
-            </div>
-            <button v-if="equippedHead" class="unequip-btn" @click.stop="store.unequipSlot('head')">
-              卸下
-            </button>
-          </div>
-
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'body' && canDropOnSlot('body'),
-              'drop-bad': hoverSlot === 'body' && activeDrag && !canDropOnSlot('body'),
-              'is-clickable': Boolean(equippedBody),
-            }"
-            :draggable="Boolean(equippedBody)"
-            @click="equippedBody && (upgradeTarget = { location: 'equipped', uid: 'body' })"
-            @dragstart="onDragStartSlot($event, 'body', store.loadout.body)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'body'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('body')"
-          >
-            <div class="slot-icon-box">
-              <img v-if="equippedBody?.icon" :src="equippedBody.icon" class="pixel-art slot-img" />
-              <span v-else class="slot-empty">躯干</span>
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">防弹衣</div>
-              <div class="slot-name">{{ equippedBody ? equippedBody.shortName : '绿背心' }}</div>
-            </div>
-            <button v-if="equippedBody" class="unequip-btn" @click.stop="store.unequipSlot('body')">
-              卸下
-            </button>
-          </div>
-
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'weapon' && canDropOnSlot('weapon'),
-              'drop-bad': hoverSlot === 'weapon' && activeDrag && !canDropOnSlot('weapon'),
-              'is-clickable': Boolean(equippedWeapon),
-            }"
-            :draggable="Boolean(equippedWeapon)"
-            @click="equippedWeapon && (upgradeTarget = { location: 'equipped', uid: 'weapon' })"
-            @dragstart="onDragStartSlot($event, 'weapon', store.loadout.weapon)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'weapon'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('weapon')"
-          >
-            <div class="slot-icon-box">
-              <img
-                :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
-                class="pixel-art slot-img"
-              />
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">主武器</div>
-              <div class="slot-name">
-                {{ equippedWeapon ? equippedWeapon.shortName : '战术匕首' }}
-                <span
-                  v-if="equippedWeapon && getUpgradePoints(store.loadout.weaponUpgrade) > 0"
-                  class="slot-mod-tag"
+          <!-- 顶部：《全境封锁 1》风格：每 25 点 1 格，纯色无渐变 -->
+          <div class="div-vitals">
+            <div class="dv-row">
+              <span class="dv-lbl arm">ARM</span>
+              <div class="dv-segs">
+                <div
+                  v-for="i in Math.max(1, Math.ceil(Math.max(100, store.totalMaxArmorBonus) / 25))"
+                  :key="`a-${i}`"
+                  class="dv-seg arm"
                 >
-                  +{{ getUpgradePoints(store.loadout.weaponUpgrade) }}
-                </span>
-                <span
+                  <div
+                    class="dv-seg-fill arm"
+                    :style="{
+                      width: `${Math.max(0, Math.min(100, ((store.totalArmorBonus - (i - 1) * 25) / 25) * 100))}%`,
+                    }"
+                  ></div>
+                </div>
+              </div>
+              <span class="dv-num arm">{{ store.totalArmorBonus }}</span>
+            </div>
+            <div class="dv-row">
+              <span class="dv-lbl hp">HP</span>
+              <div class="dv-segs">
+                <div
+                  v-for="i in Math.max(1, Math.ceil(RAID_COMBAT_CONFIG.playerMaxHp / 25))"
+                  :key="`h-${i}`"
+                  class="dv-seg hp"
+                >
+                  <div
+                    class="dv-seg-fill hp"
+                    :style="{
+                      width: `${Math.max(0, Math.min(100, ((RAID_COMBAT_CONFIG.playerMaxHp - (i - 1) * 25) / 25) * 100))}%`,
+                    }"
+                  ></div>
+                </div>
+              </div>
+              <span class="dv-num hp">{{ RAID_COMBAT_CONFIG.playerMaxHp }}</span>
+            </div>
+          </div>
+
+          <!-- 中间主体：左（头盔/背包） | 干员模型 | 右（护甲/主武器） -->
+          <div class="stage-body">
+            <div class="pd-side-col">
+              <div
+                class="slot-card pd-slot"
+                :class="{
+                  'drop-ok': hoverSlot === 'head' && canDropOnSlot('head'),
+                  'drop-bad': hoverSlot === 'head' && activeDrag && !canDropOnSlot('head'),
+                  'is-clickable': Boolean(equippedHead),
+                }"
+                :draggable="Boolean(equippedHead)"
+                :title="equippedHead ? '单击查看详情 · 双击卸下' : '拖入头盔装备'"
+                @click.stop="equippedHead && (upgradeTarget = { location: 'equipped', uid: 'head' })"
+                @dblclick.stop="equippedHead && store.unequipSlot('head')"
+                @dragstart="onDragStartSlot($event, 'head', store.loadout.head)"
+                @dragend="clearDrag"
+                @dragover.prevent.stop="hoverSlot = 'head'"
+                @dragleave="hoverSlot = null"
+                @drop.prevent.stop="onDropSlot('head')"
+              >
+                <div class="pd-slot-head">
+                  <span class="slot-title">头盔</span>
+                </div>
+                <div class="slot-icon-box pd-icon">
+                  <img v-if="equippedHead?.icon" :src="equippedHead.icon" class="pixel-art slot-img" />
+                  <span v-else class="slot-empty">+</span>
+                </div>
+                <div class="slot-name pd-name" :class="{ empty: !equippedHead }">
+                  {{ equippedHead ? equippedHead.shortName : '未装备' }}
+                </div>
+                <div
+                  v-if="equippedHead && store.loadout.headAffixes?.length"
+                  class="slot-affix-tag pd-affix"
+                  :style="{
+                    color: AFFIX_TIER_META[getHighestAffixTier(store.loadout.headAffixes) ?? 'white'].color,
+                  }"
+                >◆{{ store.loadout.headAffixes.length }}词条</div>
+              </div>
+
+              <div
+                class="slot-card pd-slot"
+                :class="{
+                  'drop-ok': hoverSlot === 'backpack' && canDropOnSlot('backpack'),
+                  'drop-bad': hoverSlot === 'backpack' && activeDrag && !canDropOnSlot('backpack'),
+                  'is-clickable': Boolean(equippedBag),
+                }"
+                :draggable="Boolean(equippedBag)"
+                :title="equippedBag ? '单击查看详情 · 双击卸下' : '拖入背包装备'"
+                @click.stop="equippedBag && (upgradeTarget = { location: 'equipped', uid: 'backpack' })"
+                @dblclick.stop="equippedBag && store.unequipSlot('backpack')"
+                @dragstart="onDragStartSlot($event, 'backpack', store.loadout.backpack)"
+                @dragend="clearDrag"
+                @dragover.prevent.stop="hoverSlot = 'backpack'"
+                @dragleave="hoverSlot = null"
+                @drop.prevent.stop="onDropSlot('backpack')"
+              >
+                <div class="pd-slot-head">
+                  <span class="slot-title">背包</span>
+                </div>
+                <div class="slot-icon-box pd-icon">
+                  <img v-if="equippedBag?.icon" :src="equippedBag.icon" class="pixel-art slot-img" />
+                  <span v-else class="slot-empty">+</span>
+                </div>
+                <div class="slot-name pd-name" :class="{ empty: !equippedBag }">
+                  {{ equippedBag ? equippedBag.shortName : '未装备' }}
+                </div>
+              </div>
+            </div>
+
+            <div class="stage-doll-center">
+              <div class="paper-doll">
+                <img
+                  v-if="equippedBag?.rigVisual"
+                  :src="GEAR_OVERLAY_SRC[equippedBag.rigVisual.textureKey]"
+                  class="doll-bag pixel-art"
+                />
+                <div
+                  class="doll-base pixel-art"
+                  :style="{ backgroundImage: `url('${store.activeOperatorDef.sheetSrc}')` }"
+                ></div>
+                <img
+                  v-if="equippedBody?.rigVisual"
+                  :src="GEAR_OVERLAY_SRC[equippedBody.rigVisual.textureKey]"
+                  class="doll-layer pixel-art"
+                />
+                <img
+                  v-if="equippedHead?.rigVisual"
+                  :src="GEAR_OVERLAY_SRC[equippedHead.rigVisual.textureKey]"
+                  class="doll-layer doll-head pixel-art"
+                />
+                <img
+                  :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
+                  class="doll-weapon pixel-art"
+                  :class="{ 'is-knife': !equippedWeapon }"
+                  :style="equippedWeapon ? dollWeaponStyle : undefined"
+                />
+              </div>
+              <span class="stage-op-tag">{{ store.activeOperatorDef.name }}</span>
+            </div>
+
+            <div class="pd-side-col">
+              <div
+                class="slot-card pd-slot"
+                :class="{
+                  'drop-ok': hoverSlot === 'body' && canDropOnSlot('body'),
+                  'drop-bad': hoverSlot === 'body' && activeDrag && !canDropOnSlot('body'),
+                  'is-clickable': Boolean(equippedBody),
+                }"
+                :draggable="Boolean(equippedBody)"
+                :title="equippedBody ? '单击查看详情 · 双击卸下' : '拖入护甲装备'"
+                @click.stop="equippedBody && (upgradeTarget = { location: 'equipped', uid: 'body' })"
+                @dblclick.stop="equippedBody && store.unequipSlot('body')"
+                @dragstart="onDragStartSlot($event, 'body', store.loadout.body)"
+                @dragend="clearDrag"
+                @dragover.prevent.stop="hoverSlot = 'body'"
+                @dragleave="hoverSlot = null"
+                @drop.prevent.stop="onDropSlot('body')"
+              >
+                <div class="pd-slot-head">
+                  <span class="slot-title">护甲</span>
+                </div>
+                <div class="slot-icon-box pd-icon">
+                  <img v-if="equippedBody?.icon" :src="equippedBody.icon" class="pixel-art slot-img" />
+                  <span v-else class="slot-empty">+</span>
+                </div>
+                <div class="slot-name pd-name" :class="{ empty: !equippedBody }">
+                  {{ equippedBody ? equippedBody.shortName : '未装备' }}
+                </div>
+                <div
+                  v-if="equippedBody && store.loadout.bodyAffixes?.length"
+                  class="slot-affix-tag pd-affix"
+                  :style="{
+                    color: AFFIX_TIER_META[getHighestAffixTier(store.loadout.bodyAffixes) ?? 'white'].color,
+                  }"
+                >◆{{ store.loadout.bodyAffixes.length }}词条</div>
+              </div>
+
+              <div
+                class="slot-card pd-slot"
+                :class="{
+                  'drop-ok': hoverSlot === 'weapon' && canDropOnSlot('weapon'),
+                  'drop-bad': hoverSlot === 'weapon' && activeDrag && !canDropOnSlot('weapon'),
+                  'is-clickable': Boolean(equippedWeapon),
+                }"
+                :draggable="Boolean(equippedWeapon)"
+                :title="equippedWeapon ? '单击查看详情 · 双击卸下' : '拖入武器装备'"
+                @click.stop="equippedWeapon && (upgradeTarget = { location: 'equipped', uid: 'weapon' })"
+                @dblclick.stop="equippedWeapon && store.unequipSlot('weapon')"
+                @dragstart="onDragStartSlot($event, 'weapon', store.loadout.weapon)"
+                @dragend="clearDrag"
+                @dragover.prevent.stop="hoverSlot = 'weapon'"
+                @dragleave="hoverSlot = null"
+                @drop.prevent.stop="onDropSlot('weapon')"
+              >
+                <div class="pd-slot-head">
+                  <span class="slot-title">主武器</span>
+                </div>
+                <div class="slot-icon-box pd-icon">
+                  <img
+                    :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
+                    class="pixel-art slot-img"
+                  />
+                </div>
+                <div class="slot-name pd-name" :class="{ empty: !equippedWeapon }">
+                  {{ equippedWeapon ? equippedWeapon.name : '战术匕首' }}
+                  <span
+                    v-if="equippedWeapon && getUpgradePoints(store.loadout.weaponUpgrade) > 0"
+                    class="slot-mod-tag"
+                  >+{{ getUpgradePoints(store.loadout.weaponUpgrade) }}</span>
+                </div>
+                <div
                   v-if="equippedWeapon && store.loadout.weaponAffixes?.length"
-                  class="slot-affix-tag"
+                  class="slot-affix-tag pd-affix"
                   :style="{
                     color: AFFIX_TIER_META[getHighestAffixTier(store.loadout.weaponAffixes) ?? 'white'].color,
                   }"
-                >
-                  ◆{{ store.loadout.weaponAffixes.length }}词条
-                </span>
+                >◆{{ store.loadout.weaponAffixes.length }}词条</div>
               </div>
             </div>
-            <button
-              v-if="equippedWeapon && isWeaponUpgradable(equippedWeapon.id)"
-              class="mod-btn"
-              @click.stop="upgradeTarget = { location: 'equipped', uid: 'weapon' }"
-            >
-              改装
-            </button>
-            <button v-if="equippedWeapon" class="unequip-btn" @click.stop="store.unequipSlot('weapon')">
-              卸下
-            </button>
           </div>
 
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'backpack' && canDropOnSlot('backpack'),
-              'drop-bad': hoverSlot === 'backpack' && activeDrag && !canDropOnSlot('backpack'),
-              'is-clickable': Boolean(equippedBag),
-            }"
-            :draggable="Boolean(equippedBag)"
-            @click="equippedBag && (upgradeTarget = { location: 'equipped', uid: 'backpack' })"
-            @dragstart="onDragStartSlot($event, 'backpack', store.loadout.backpack)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'backpack'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('backpack')"
-          >
-            <div class="slot-icon-box">
-              <img v-if="equippedBag?.icon" :src="equippedBag.icon" class="pixel-art slot-img" />
-              <span v-else class="slot-empty">背包</span>
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">背包</div>
-              <div class="slot-name">{{ equippedBag ? equippedBag.shortName : '未装备' }}</div>
-            </div>
-            <button
-              v-if="equippedBag"
-              class="unequip-btn"
-              @click.stop="store.unequipSlot('backpack')"
-            >
-              卸下
-            </button>
-          </div>
+          <span v-if="hoverCharacter && canDropOnCharacter" class="stage-hint">松开即可穿戴装备</span>
         </div>
 
         <!-- 5x1 Pockets + 2x2 Safe Box -->
@@ -531,12 +627,12 @@ function previewRectStyle(
               <div
                 class="bag-grid"
                 :style="{
-                  width: `${store.pocketCols * CARRY_CELL_PX}px`,
-                  height: `${store.pocketRows * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${store.pocketCols}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${store.pocketRows}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.pocketCols * carryCellPx}px`,
+                  height: `${store.pocketRows * carryCellPx}px`,
+                  gridTemplateColumns: `repeat(${store.pocketCols}, ${carryCellPx}px)`,
+                  gridTemplateRows: `repeat(${store.pocketRows}, ${carryCellPx}px)`,
                 }"
-                @dragover="onDragOverGrid($event, 'pocket', store.pocketCols, store.pocketRows, CARRY_CELL_PX)"
+                @dragover="onDragOverGrid($event, 'pocket', store.pocketCols, store.pocketRows, carryCellPx)"
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropGrid('pocket')"
               >
@@ -545,14 +641,14 @@ function previewRectStyle(
                   v-if="activeDrag && hoverGrid?.container === 'pocket'"
                   class="drop-preview"
                   :class="isGridPreviewValid('pocket', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-                  :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, CARRY_CELL_PX, activeDrag.rotated)"
+                  :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, carryCellPx, activeDrag.rotated)"
                 ></div>
                 <div
                   v-for="item in store.pockets"
                   :key="item.uid"
                   class="grid-item"
                   :class="`rarity-${getItemDef(item.defId).rarity}`"
-                  :style="gridItemStyle(item, CARRY_CELL_PX)"
+                  :style="gridItemStyle(item, carryCellPx)"
                   draggable="true"
                   @mouseenter="hoveredItem = { container: 'pocket', uid: item.uid }"
                   @mouseleave="hoveredItem = null"
@@ -579,12 +675,12 @@ function previewRectStyle(
               <div
                 class="bag-grid safe-border"
                 :style="{
-                  width: `${store.safeCols * CARRY_CELL_PX}px`,
-                  height: `${store.safeRows * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${store.safeCols}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${store.safeRows}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.safeCols * carryCellPx}px`,
+                  height: `${store.safeRows * carryCellPx}px`,
+                  gridTemplateColumns: `repeat(${store.safeCols}, ${carryCellPx}px)`,
+                  gridTemplateRows: `repeat(${store.safeRows}, ${carryCellPx}px)`,
                 }"
-                @dragover="onDragOverGrid($event, 'safe', store.safeCols, store.safeRows, CARRY_CELL_PX)"
+                @dragover="onDragOverGrid($event, 'safe', store.safeCols, store.safeRows, carryCellPx)"
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropGrid('safe')"
               >
@@ -593,14 +689,14 @@ function previewRectStyle(
                   v-if="activeDrag && hoverGrid?.container === 'safe'"
                   class="drop-preview"
                   :class="isGridPreviewValid('safe', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-                  :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, CARRY_CELL_PX, activeDrag.rotated)"
+                  :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, carryCellPx, activeDrag.rotated)"
                 ></div>
                 <div
                   v-for="item in store.safeBox"
                   :key="item.uid"
                   class="grid-item"
                   :class="`rarity-${getItemDef(item.defId).rarity}`"
-                  :style="gridItemStyle(item, CARRY_CELL_PX)"
+                  :style="gridItemStyle(item, carryCellPx)"
                   draggable="true"
                   @mouseenter="hoveredItem = { container: 'safe', uid: item.uid }"
                   @mouseleave="hoveredItem = null"
@@ -627,12 +723,12 @@ function previewRectStyle(
             <div
               class="bag-grid"
               :style="{
-                width: `${store.bagCols * CARRY_CELL_PX}px`,
-                height: `${store.bagRows * CARRY_CELL_PX}px`,
-                gridTemplateColumns: `repeat(${store.bagCols}, ${CARRY_CELL_PX}px)`,
-                gridTemplateRows: `repeat(${store.bagRows}, ${CARRY_CELL_PX}px)`,
+                width: `${store.bagCols * carryCellPx}px`,
+                height: `${store.bagRows * carryCellPx}px`,
+                gridTemplateColumns: `repeat(${store.bagCols}, ${carryCellPx}px)`,
+                gridTemplateRows: `repeat(${store.bagRows}, ${carryCellPx}px)`,
               }"
-              @dragover="onDragOverGrid($event, 'bag', store.bagCols, store.bagRows, CARRY_CELL_PX)"
+              @dragover="onDragOverGrid($event, 'bag', store.bagCols, store.bagRows, carryCellPx)"
               @dragleave="hoverGrid = null"
               @drop.prevent="onDropGrid('bag')"
             >
@@ -641,14 +737,14 @@ function previewRectStyle(
                 v-if="activeDrag && hoverGrid?.container === 'bag'"
                 class="drop-preview"
                 :class="isGridPreviewValid('bag', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-                :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, CARRY_CELL_PX, activeDrag.rotated)"
+                :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, carryCellPx, activeDrag.rotated)"
               ></div>
               <div
                 v-for="item in store.raidBackpack"
                 :key="item.uid"
                 class="grid-item"
                 :class="`rarity-${getItemDef(item.defId).rarity}`"
-                :style="gridItemStyle(item, CARRY_CELL_PX)"
+                :style="gridItemStyle(item, carryCellPx)"
                 draggable="true"
                 @mouseenter="hoveredItem = { container: 'bag', uid: item.uid }"
                 @mouseleave="hoveredItem = null"
@@ -685,10 +781,12 @@ function previewRectStyle(
           <div
             class="stash-grid"
             :style="{
-              width: `${store.stashCols * STASH_CELL_PX}px`,
-              height: `${store.stashRows * STASH_CELL_PX}px`,
+              width: `${store.stashCols * stashCellPx}px`,
+              height: `${store.stashRows * stashCellPx}px`,
+              gridTemplateColumns: `repeat(${store.stashCols}, ${stashCellPx}px)`,
+              gridTemplateRows: `repeat(${store.stashRows}, ${stashCellPx}px)`,
             }"
-            @dragover="onDragOverGrid($event, 'stash', store.stashCols, store.stashRows, STASH_CELL_PX)"
+            @dragover="onDragOverGrid($event, 'stash', store.stashCols, store.stashRows, stashCellPx)"
             @dragleave="hoverGrid = null"
             @drop.prevent="onDropGrid('stash')"
           >
@@ -698,7 +796,7 @@ function previewRectStyle(
               v-if="activeDrag && hoverGrid?.container === 'stash'"
               class="drop-preview"
               :class="isGridPreviewValid('stash', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-              :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, STASH_CELL_PX, activeDrag.rotated)"
+              :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, stashCellPx, activeDrag.rotated)"
             ></div>
 
             <div
@@ -706,7 +804,7 @@ function previewRectStyle(
               :key="item.uid"
               class="grid-item"
               :class="`rarity-${getItemDef(item.defId).rarity}`"
-              :style="gridItemStyle(item, STASH_CELL_PX)"
+              :style="gridItemStyle(item, stashCellPx)"
               draggable="true"
               :title="`${getItemDef(item.defId).name} (🪙${getItemDef(item.defId).baseValue.toLocaleString()}) - 按 R 旋转`"
               @mouseenter="hoveredItem = { container: 'stash', uid: item.uid }"
@@ -771,8 +869,16 @@ function previewRectStyle(
       :uid="upgradeTarget.uid"
       @close="upgradeTarget = null"
     />
-    <component :is="ConfigSettingsModal" v-if="SHOW_DEV_TOOLS && ConfigSettingsModal && configOpen" @close="configOpen = false" />
+    <component :is="ConfigSettingsModal" v-if="SHOW_DEV_TOOLS && auth.isAdmin && ConfigSettingsModal && configOpen" @close="configOpen = false" />
+    <component
+      :is="AdminPanelModal"
+      v-if="auth.isAdmin && adminOpen"
+      @close="adminOpen = false"
+      @open-config="adminOpen = false; configOpen = true"
+      @open-editor="adminOpen = false; emit('open-editor')"
+    />
     <SafeBoxUpgradeModal v-if="safeBoxModalOpen" @close="safeBoxModalOpen = false" />
+    <OperatorRecruitModal v-if="recruitOpen" @close="recruitOpen = false" />
   </div>
 </template>
 
@@ -847,7 +953,7 @@ function previewRectStyle(
 }
 .currency-box .value { color: #ff9529; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
 .currency-box .muted { color: #8c9bae; font-size: 12px; font-variant-numeric: tabular-nums; }
-.hideout-two-col { display: grid; grid-template-columns: 375px 1fr; gap: 14px; flex: 1; }
+.hideout-two-col { display: grid; grid-template-columns: 408px 1fr; gap: 14px; flex: 1; }
 .panel {
   background: rgba(11, 14, 19, 0.92);
   border: 1px solid rgba(175, 192, 212, 0.2);
@@ -869,38 +975,189 @@ function previewRectStyle(
   border: 1px solid rgba(76, 201, 240, 0.42);
   padding: 2px 8px;
 }
-.operator-stage {
+.operator-stage.unified-stage {
   position: relative;
-  height: 116px;
-  background: radial-gradient(circle, #1f1b17 0%, #0d1014 82%);
-  border: 1px solid rgba(255, 122, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  min-height: 318px;
+  background: radial-gradient(circle at 50% 60%, #241e18 0%, #0d1014 82%);
+  border: 1.5px solid #ff7a00;
+  border-radius: 4px;
+  overflow: hidden;
+}
+/* 《全境封锁 1》分段状态条 */
+.div-vitals {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 10px;
+  background: rgba(6, 9, 13, 0.72);
+  border: 1px solid rgba(175, 192, 212, 0.16);
+}
+.dv-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dv-lbl {
+  width: 28px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  font-family: monospace;
+}
+.dv-lbl.arm { color: #7ee3ff; }
+.dv-lbl.hp { color: #ffad66; }
+.dv-segs {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+.dv-seg {
+  flex: 1;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.dv-seg.hp {
+  height: 11px;
+}
+.dv-seg-fill {
+  height: 100%;
+  transition: width 0.2s ease;
+}
+.dv-seg-fill.arm {
+  background: #38bdf8;
+}
+.dv-seg-fill.hp {
+  background: #ff8c1a;
+}
+.dv-num {
+  width: 30px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+}
+.dv-num.arm { color: #bae6fd; }
+.dv-num.hp { color: #ffd4a3; }
+.stage-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 92px;
+  gap: 6px;
+  align-items: stretch;
+}
+.stage-doll-center {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.pd-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+}
+.pd-slot {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 5px 5px 4px;
+  min-height: 102px;
+  background: rgba(12, 16, 22, 0.8);
+  border: 1px solid rgba(175, 192, 212, 0.34);
+}
+.pd-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+}
+.pd-slot .slot-title {
+  font-size: 9px;
+  color: #f1f5f9;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+.pd-btns {
+  display: flex;
+  gap: 2px;
+}
+.pd-icon {
+  width: 100%;
+  height: 62px;
+  margin: 0 auto;
+  background: rgba(6, 9, 13, 0.65);
+  border-color: rgba(175, 192, 212, 0.14);
+}
+.pd-icon .slot-img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+}
+.pd-icon .slot-empty {
+  font-size: 20px;
+  font-weight: 300;
+  color: #3f4b5a;
+}
+.pd-name {
+  text-align: center;
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: #f1f5f9;
+}
+.pd-name.empty {
+  color: #6b7280;
+}
+.pd-affix {
+  text-align: center;
+  font-size: 8.5px;
+}
+.stage-op-tag {
+  position: absolute;
+  bottom: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffb86c;
+  background: rgba(10, 14, 18, 0.82);
+  border: 1px solid rgba(255, 140, 26, 0.35);
+  padding: 1px 8px;
+  border-radius: 3px;
 }
 .operator-stage.drop-ok { border-color: #39e5b6; background: radial-gradient(circle, #142c24 0%, #0c1412 82%); }
 .operator-stage.drop-bad { border-color: #ff3b30; }
 .stage-hint {
   position: absolute;
-  bottom: 4px;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
   font-size: 11px;
   font-weight: 700;
   color: #5ef29d;
-  background: rgba(8, 16, 12, 0.85);
-  padding: 2px 8px;
+  background: rgba(8, 16, 12, 0.88);
+  padding: 2px 10px;
   border-radius: 4px;
+  white-space: nowrap;
 }
 .paper-doll {
   position: relative;
   width: 96px;
   height: 96px;
-  transform: scale(1.15);
+  transform: scale(1.9);
   animation: dollBreath 1.8s ease-in-out infinite;
   pointer-events: none;
 }
 @keyframes dollBreath {
-  0%, 100% { transform: scale(1.15) translateY(0); }
-  50% { transform: scale(1.15, 1.18) translateY(-1px); }
+  0%, 100% { transform: scale(1.9) translateY(0); }
+  50% { transform: scale(1.9, 1.94) translateY(-1px); }
 }
 .doll-bag { position: absolute; left: 12px; top: 28px; width: 42px; height: 42px; }
 .doll-base {
@@ -927,8 +1184,8 @@ function previewRectStyle(
 .slot-card.drop-ok { border-color: #39e5b6; background: rgba(57, 229, 182, 0.14); }
 .slot-card.drop-bad { border-color: #ff3b30; background: rgba(255, 59, 48, 0.14); }
 .slot-icon-box {
-  width: 28px;
-  height: 28px;
+  width: 80px;
+  height: 80px;
   background: #0a0d11;
   border: 1px solid rgba(175, 192, 212, 0.16);
   display: flex;
@@ -939,7 +1196,7 @@ function previewRectStyle(
 .slot-img { width: 24px; height: 24px; }
 .slot-empty { font-size: 9px; color: #5c6674; }
 .slot-info { flex: 1; min-width: 0; }
-.slot-title { font-size: 9px; color: #7e8a98; }
+.slot-title { font-size: 9px; color: #7e8a98; text-align: left; }
 .slot-name { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .unequip-btn { background: #2d3642; color: #dce2e8; border: none; border-radius: 3px; padding: 2px 5px; font-size: 10px; cursor: pointer; }
 .carry-split { display: flex; gap: 8px; align-items: flex-start; }
@@ -958,8 +1215,8 @@ function previewRectStyle(
 .bag-head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #b7c2d0; }
 .bag-val { color: #ff9529; font-variant-numeric: tabular-nums; }
 .bag-grid-wrap { display: flex; justify-content: center; }
-.bag-grid { position: relative; display: grid; background: #0c0f13; border: 1px solid #2a333e; }
-.bag-cell { width: 40px; height: 40px; border-right: 1px solid #1c222a; border-bottom: 1px solid #1c222a; }
+.bag-grid { position: relative; display: grid; box-sizing: content-box; background: #0c0f13; border: 1px solid #2a333e; }
+.bag-cell { width: 100%; height: 100%; border-right: 1px solid #1c222a; border-bottom: 1px solid #1c222a; }
 .deploy-btn {
   margin-top: auto;
   padding: 11px;
@@ -991,13 +1248,11 @@ function previewRectStyle(
 .stash-grid {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(15, 48px);
-  grid-template-rows: repeat(50, 48px);
   background: #11151a;
   border: 1px solid #28313c;
   flex-shrink: 0;
 }
-.grid-cell { width: 48px; height: 48px; border-right: 1px solid #1e242c; border-bottom: 1px solid #1e242c; }
+.grid-cell { width: 100%; height: 100%; border-right: 1px solid #1e242c; border-bottom: 1px solid #1e242c; }
 .drop-preview { position: absolute; pointer-events: none; z-index: 4; border: 2px dashed; }
 .drop-preview.valid { background: rgba(46, 204, 113, 0.22); border-color: #2ecc71; }
 .drop-preview.invalid { background: rgba(231, 76, 60, 0.22); border-color: #e74c3c; }
@@ -1152,5 +1407,170 @@ function previewRectStyle(
 }
 .sort-btn:hover {
   background: rgba(46, 204, 113, 0.28);
+}
+.mia-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  background: rgba(255, 77, 79, 0.16);
+  border: 1px solid rgba(255, 77, 79, 0.55);
+  border-radius: 6px;
+  color: #ffb3b5;
+  font-size: 13px;
+}
+.mia-close {
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 179, 181, 0.45);
+  background: rgba(0, 0, 0, 0.25);
+  color: #ffe3e4;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mia-close:hover {
+  background: rgba(255, 77, 79, 0.35);
+}
+
+@media (max-height: 650px), (max-width: 1220px), (pointer: coarse) {
+  .hideout-shell {
+    min-height: 100dvh;
+    max-width: 100vw;
+    overflow-x: hidden;
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding-bottom: 5px;
+  }
+  .brand { gap: 6px; }
+  .brand h1 {
+    font-size: 12px;
+  }
+  .tag {
+    font-size: 9px;
+    padding: 2px 5px;
+  }
+  .topbar-right {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .quest-open-btn,
+  .shop-open-btn {
+    padding: 4px 7px;
+    font-size: 10px;
+  }
+  .currency-box {
+    padding: 3px 7px;
+    gap: 6px;
+  }
+  .currency-box .value {
+    font-size: 11px;
+  }
+  .currency-box .muted {
+    font-size: 10px;
+  }
+  .hideout-two-col {
+    gap: 6px;
+  }
+  .panel {
+    min-width: 0;
+    padding: 7px 8px;
+    gap: 5px;
+  }
+  .panel h2 {
+    font-size: 11px;
+  }
+  .armor-badge {
+    font-size: 9px;
+    padding: 1px 5px;
+  }
+  .operator-panel {
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-height: calc(100dvh - 64px);
+  }
+  .safe-box-panel {
+    min-width: 0;
+  }
+  .safe-box-panel .bag-head {
+    gap: 4px;
+  }
+  .carry-split {
+    gap: 5px;
+  }
+  .bag-section {
+    padding: 4px 5px;
+  }
+  .bag-head {
+    font-size: 9px;
+    margin-bottom: 3px;
+  }
+  .sb-mini-btn {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+  .deploy-btn {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .stash-head-right .sub {
+    display: none;
+  }
+  .sort-btn {
+    font-size: 10px;
+    padding: 3px 7px;
+  }
+  .stash-grid-scroll {
+    padding: 5px;
+    justify-content: flex-start;
+    overflow: auto;
+    max-width: 100%;
+    max-height: 74dvh;
+  }
+  .g-label {
+    font-size: 7.5px;
+    padding-right: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: calc(100% - 14px);
+  }
+  .g-qty,
+  .g-mod-lv,
+  .g-affix-badge {
+    font-size: 7.5px;
+  }
+  .g-sell,
+  .g-mod {
+    opacity: 0.92;
+    font-size: 8px;
+    width: 12px;
+    height: 12px;
+    line-height: 12px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .carry-split {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .g-label {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .hideout-two-col {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

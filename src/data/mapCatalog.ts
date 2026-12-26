@@ -20,6 +20,9 @@ export type SpawnKind =
   | 'militia_pipe'
   | 'militia_bat'
   | 'heavy_gunner'
+  | 'sniper'
+  | 'shield'
+  | 'raider_chief'
   | 'dazhuang'
   | 'wasteland_hound'
   | 'acid_sac_beast'
@@ -432,6 +435,9 @@ export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [
   { kind: 'militia_pipe', label: '民兵·钢管', color: '#fb7185', src: '/assets/sprites/militia_pipe_walk.png', isSheet: true },
   { kind: 'militia_bat', label: '民兵·狼牙棒', color: '#f43f5e', src: '/assets/sprites/militia_bat_walk.png', isSheet: true },
   { kind: 'heavy_gunner', label: '重机枪兵', color: '#ef4444', src: '/assets/sprites/heavy_gunner_idle.png', isSheet: true },
+  { kind: 'sniper', label: '狙击手', color: '#0ea5e9', src: '/assets/sprites/enemy_sniper.png' },
+  { kind: 'shield', label: '盾牌兵', color: '#64748b', src: '/assets/sprites/enemy_shield.png' },
+  { kind: 'raider_chief', label: '装甲掠夺者首领', color: '#f97316', src: '/assets/sprites/raider_chief.png' },
   { kind: 'dazhuang', label: '大壮 (精英)', color: '#ef4444', src: '/assets/sprites/dazhuang.png' },
   { kind: 'wasteland_hound', label: '荒原猎犬', color: '#a16207', src: '/assets/sprites/wasteland_hound.png' },
   { kind: 'acid_sac_beast', label: '酸液囊兽', color: '#84cc16', src: '/assets/sprites/acid_sac_beast.png' },

@@ -11,7 +11,9 @@ export function createPhaserGame(
   ammoName = 'Lv1弹',
   customMapDoc: MapDocument | null = null,
   reserveAmmo = 0,
-  godMode = false
+  godMode = false,
+  operatorId = 'default',
+  operatorUpgrades: { passive: number; tactical: number; ultimate: number } | null = null
 ): Phaser.Game {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -41,5 +43,7 @@ export function createPhaserGame(
   game.registry.set('customMapDocument', customMapDoc);
   game.registry.set('initialReserveAmmo', reserveAmmo);
   game.registry.set('playtestGodMode', godMode);
+  game.registry.set('selectedOperatorId', operatorId);
+  game.registry.set('selectedOperatorUpgrades', operatorUpgrades);
   return game;
 }

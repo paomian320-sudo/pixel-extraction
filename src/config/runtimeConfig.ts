@@ -8,8 +8,11 @@ import {
   ENEMY_TIER_MULTIPLIERS,
   HEAVY_GUNNER_CONFIG,
   MILITIA_ENEMY_CONFIG,
+  RAIDER_CHIEF_CONFIG,
   RANGED_ENEMY_CONFIG,
+  SHIELD_ENEMY_CONFIG,
   SMUGGLER_ENEMY_CONFIG,
+  SNIPER_ENEMY_CONFIG,
   WASTELAND_HOUND_CONFIG,
 } from '@/config/enemyConfig';
 import {
@@ -21,12 +24,11 @@ import {
   WEAPON_BALLISTICS,
 } from '@/config/gameConfig';
 import { WEAPON_UPGRADE_CONFIGS } from '@/data/weaponUpgrade';
+import customConfigJson from '@/config/customConfig.json';
 import { ARMOR_TIERS } from '@/data/armor';
 import { ITEM_CATALOG } from '@/data/items';
 import { SAFEBOX_UPGRADE_TIERS } from '@/data/safeBoxUpgrade';
 import type { ItemDefinition } from '@/data/types';
-
-const CONFIG_STORAGE_KEY = 'zero_sector_custom_config_v1';
 
 export interface RuntimeConfigBundle {
   economy: typeof ECONOMY_AND_STORAGE_CONFIG;
@@ -44,6 +46,9 @@ export interface RuntimeConfigBundle {
   militiaEnemy: typeof MILITIA_ENEMY_CONFIG;
   smugglerEnemy: typeof SMUGGLER_ENEMY_CONFIG;
   heavyGunner: typeof HEAVY_GUNNER_CONFIG;
+  sniperEnemy: typeof SNIPER_ENEMY_CONFIG;
+  shieldEnemy: typeof SHIELD_ENEMY_CONFIG;
+  raiderChief: typeof RAIDER_CHIEF_CONFIG;
   dazhuang: typeof RAID_COMBAT_CONFIG.dazhuang;
   wastelandHound: typeof WASTELAND_HOUND_CONFIG;
   acidSacBeast: typeof ACID_SAC_BEAST_CONFIG;
@@ -116,6 +121,9 @@ export function snapshotLiveConfig(): RuntimeConfigBundle {
     militiaEnemy: MILITIA_ENEMY_CONFIG,
     smugglerEnemy: SMUGGLER_ENEMY_CONFIG,
     heavyGunner: HEAVY_GUNNER_CONFIG,
+    sniperEnemy: SNIPER_ENEMY_CONFIG,
+    shieldEnemy: SHIELD_ENEMY_CONFIG,
+    raiderChief: RAIDER_CHIEF_CONFIG,
     dazhuang: RAID_COMBAT_CONFIG.dazhuang,
     wastelandHound: WASTELAND_HOUND_CONFIG,
     acidSacBeast: ACID_SAC_BEAST_CONFIG,
@@ -160,6 +168,9 @@ export function applyRuntimeConfigBundle(bundle: Partial<RuntimeConfigBundle>): 
   if (bundle.militiaEnemy) patchInPlace(MILITIA_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.militiaEnemy);
   if (bundle.smugglerEnemy) patchInPlace(SMUGGLER_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.smugglerEnemy);
   if (bundle.heavyGunner) patchInPlace(HEAVY_GUNNER_CONFIG as unknown as Record<string, unknown>, bundle.heavyGunner);
+  if (bundle.sniperEnemy) patchInPlace(SNIPER_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.sniperEnemy);
+  if (bundle.shieldEnemy) patchInPlace(SHIELD_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.shieldEnemy);
+  if (bundle.raiderChief) patchInPlace(RAIDER_CHIEF_CONFIG as unknown as Record<string, unknown>, bundle.raiderChief);
   if (bundle.dazhuang) patchInPlace(RAID_COMBAT_CONFIG.dazhuang as unknown as Record<string, unknown>, bundle.dazhuang);
   if (bundle.wastelandHound) patchInPlace(WASTELAND_HOUND_CONFIG as unknown as Record<string, unknown>, bundle.wastelandHound);
   if (bundle.acidSacBeast) patchInPlace(ACID_SAC_BEAST_CONFIG as unknown as Record<string, unknown>, bundle.acidSacBeast);
@@ -206,31 +217,48 @@ export function applyRuntimeConfigBundle(bundle: Partial<RuntimeConfigBundle>): 
 
 export function loadAndApplyRuntimeConfig(): void {
   try {
-    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Partial<RuntimeConfigBundle>;
-    applyRuntimeConfigBundle(parsed);
+    const parsed = customConfigJson as Partial<RuntimeConfigBundle>;
+    if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+      applyRuntimeConfigBundle(parsed);
+    }
   } catch {
     // ignore corrupted config
   }
 }
 
-export function saveAndApplyRuntimeConfig(bundle: RuntimeConfigBundle): void {
+export async function saveAndApplyRuntimeConfig(
+  bundle: RuntimeConfigBundle
+): Promise<{ ok: boolean; error?: string }> {
   applyRuntimeConfigBundle(bundle);
   try {
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(bundle));
-  } catch {
-    // ignore storage quota errors
+    const res = await fetch('/__dev/save-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bundle),
+    });
+    if (!res.ok) {
+      return { ok: false, error: (await res.text()) || `HTTP ${res.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err) };
   }
 }
 
-export function resetRuntimeConfigToDefaults(): RuntimeConfigBundle {
-  try {
-    localStorage.removeItem(CONFIG_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+export async function resetRuntimeConfigToDefaults(): Promise<{
+  ok: boolean;
+  bundle: RuntimeConfigBundle;
+  error?: string;
+}> {
   const fresh = deepClone(FACTORY_DEFAULT_SNAPSHOT);
   applyRuntimeConfigBundle(fresh);
-  return fresh;
+  try {
+    const res = await fetch('/__dev/reset-config', { method: 'POST' });
+    if (!res.ok) {
+      return { ok: false, bundle: fresh, error: (await res.text()) || `HTTP ${res.status}` };
+    }
+    return { ok: true, bundle: fresh };
+  } catch (err) {
+    return { ok: false, bundle: fresh, error: String(err) };
+  }
 }

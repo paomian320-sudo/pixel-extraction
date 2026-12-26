@@ -17,13 +17,24 @@ export class CharacterRig extends Phaser.GameObjects.Container {
   private facingLeft = false;
   private recoilOffset = 0;
   private slashOffset = 0;
+  private baseSheetKey = 'operator_base_sheet';
+  private walkAnimKey = 'operator_walk';
 
-  constructor(scene: Phaser.Scene, x: number, y: number, loadout: EquipmentLoadout) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    loadout: EquipmentLoadout,
+    baseSheetKey = 'operator_base_sheet',
+    walkAnimKey = 'operator_walk'
+  ) {
     super(scene, x, y);
+    this.baseSheetKey = scene.textures.exists(baseSheetKey) ? baseSheetKey : 'operator_base_sheet';
+    this.walkAnimKey = walkAnimKey;
 
     this.shadow = scene.add.ellipse(0, 38, 42, 14, 0x000000, 0.35);
     this.backpackSprite = scene.add.image(-14, 4, 'gear_bag_tactical').setVisible(false);
-    this.baseSprite = scene.add.sprite(0, 0, 'operator_base_sheet', 0);
+    this.baseSprite = scene.add.sprite(0, 0, this.baseSheetKey, 0);
     this.armorSprite = scene.add.image(0, 0, 'gear_armor_kevlar').setVisible(false);
     this.helmetSprite = scene.add.image(0, 0, 'gear_helmet_tactical').setVisible(false);
     this.weaponSprite = scene.add.image(14, 6, 'weapon_pistol').setVisible(false);
@@ -58,6 +69,20 @@ export class CharacterRig extends Phaser.GameObjects.Container {
       scene.anims.create({
         key: 'operator_walk',
         frames: scene.anims.generateFrameNumbers('operator_base_sheet', {
+          frames: [1, 2, 3, 2],
+        }),
+        frameRate: 7,
+        repeat: -1,
+      });
+    }
+    if (
+      this.baseSheetKey !== 'operator_base_sheet' &&
+      scene.textures.exists(this.baseSheetKey) &&
+      !scene.anims.exists(this.walkAnimKey)
+    ) {
+      scene.anims.create({
+        key: this.walkAnimKey,
+        frames: scene.anims.generateFrameNumbers(this.baseSheetKey, {
           frames: [1, 2, 3, 2],
         }),
         frameRate: 7,
@@ -154,7 +179,9 @@ export class CharacterRig extends Phaser.GameObjects.Container {
     // Walk vs Idle animation
     if (moving && !this.isMoving) {
       this.isMoving = true;
-      this.baseSprite.play('operator_walk');
+      this.baseSprite.play(
+        this.scene.anims.exists(this.walkAnimKey) ? this.walkAnimKey : 'operator_walk'
+      );
     } else if (!moving && this.isMoving) {
       this.isMoving = false;
       this.baseSprite.stop();

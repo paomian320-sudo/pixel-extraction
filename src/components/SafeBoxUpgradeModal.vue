@@ -382,4 +382,27 @@ function handleUpgrade(): void {
   opacity: 0.42;
   cursor: not-allowed;
 }
+
+@media (max-height: 620px), (max-width: 960px), (pointer: coarse) {
+  .sb-backdrop {
+    align-items: flex-start;
+    padding: 6px;
+    overflow-y: auto;
+  }
+  .sb-modal {
+    width: min(680px, 96vw);
+    max-height: 95dvh;
+    overflow-y: auto;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .preview-cell {
+    width: 22px;
+    height: 22px;
+  }
+  .sb-up-btn {
+    padding: 6px 12px;
+    font-size: 11px;
+  }
+}
 </style>

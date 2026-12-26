@@ -10,6 +10,11 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 96,
       frameHeight: 96,
     });
+    this.load.spritesheet('operator_genzi_sheet', '/assets/sprites/operator_genzi_sheet.png', {
+      frameWidth: 96,
+      frameHeight: 96,
+    });
+    this.load.image('operator_genzi_avatar', '/assets/sprites/operator_genzi_avatar.png');
     this.load.image('enemy', '/assets/sprites/enemy.png');
     this.load.spritesheet('enemy_walk_sheet', '/assets/sprites/enemy_walk_sheet.png', {
       frameWidth: 96,
@@ -61,6 +66,34 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 160,
       frameHeight: 128,
     });
+    // Sniper / Shield / Raider Chief spritesheets (160x144 x 4 frames)
+    const newEnemySheets = [
+      'enemy_sniper_idle',
+      'enemy_sniper_walk',
+      'enemy_sniper_shoot',
+      'enemy_sniper_hurt',
+      'enemy_sniper_death',
+      'enemy_shield_idle',
+      'enemy_shield_walk',
+      'enemy_shield_melee',
+      'enemy_shield_block',
+      'enemy_shield_death',
+      'raider_chief_idle',
+      'raider_chief_walk',
+      'raider_chief_shoot',
+      'raider_chief_cleave',
+      'raider_chief_hurt',
+      'raider_chief_death',
+    ];
+    for (const key of newEnemySheets) {
+      this.load.spritesheet(key, `/assets/sprites/${key}.png`, {
+        frameWidth: 160,
+        frameHeight: 144,
+      });
+    }
+    this.load.image('enemy_sniper', '/assets/sprites/enemy_sniper.png');
+    this.load.image('enemy_shield', '/assets/sprites/enemy_shield.png');
+    this.load.image('raider_chief', '/assets/sprites/raider_chief.png');
 
     // Mutants: 荒原猎犬 / 酸液囊兽 / 腐肉爬行者 (128x112, 4 frames)
     const mutantSheets = [
@@ -360,6 +393,22 @@ export class BootScene extends Phaser.Scene {
       { key: 'burrow_red_bug_death', rate: 8, repeat: 0 },
       { key: 'burrow_explosion_blast', rate: 8, repeat: 0 },
       { key: 'burrow_explosion_smoke', rate: 8, repeat: 0 },
+      { key: 'enemy_sniper_idle', rate: 5, repeat: -1 },
+      { key: 'enemy_sniper_walk', rate: 5, repeat: -1 },
+      { key: 'enemy_sniper_shoot', rate: 8, repeat: 0 },
+      { key: 'enemy_sniper_hurt', rate: 8, repeat: 0 },
+      { key: 'enemy_sniper_death', rate: 8, repeat: 0 },
+      { key: 'enemy_shield_idle', rate: 5, repeat: -1 },
+      { key: 'enemy_shield_walk', rate: 5, repeat: -1 },
+      { key: 'enemy_shield_melee', rate: 8, repeat: 0 },
+      { key: 'enemy_shield_block', rate: 8, repeat: 0 },
+      { key: 'enemy_shield_death', rate: 8, repeat: 0 },
+      { key: 'raider_chief_idle', rate: 5, repeat: -1 },
+      { key: 'raider_chief_walk', rate: 5, repeat: -1 },
+      { key: 'raider_chief_shoot', rate: 8, repeat: 0 },
+      { key: 'raider_chief_cleave', rate: 8, repeat: 0 },
+      { key: 'raider_chief_hurt', rate: 8, repeat: 0 },
+      { key: 'raider_chief_death', rate: 8, repeat: 0 },
     ];
     for (const a of mutantAnims) {
       if (!this.anims.exists(a.key)) {

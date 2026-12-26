@@ -18,6 +18,11 @@ import {
   getAffixDef,
   normalizeWeaponAffixes,
 } from '@/data/weaponAffixes';
+import {
+  formatArmorAffix,
+  getArmorAffixDef,
+  normalizeArmorAffixes,
+} from '@/data/armorAffixes';
 import { aggregateWeaponAffixes } from '@/systems/WeaponAffixSystem';
 import {
   getSpecialUpgradeDescription,
@@ -69,6 +74,7 @@ const itemInstance = computed<{
   maxDurability?: number;
   upgrade: WeaponUpgradeState;
   affixes: WeaponAffixInstance[];
+  armorAffixes: WeaponAffixInstance[];
 } | null>(() => {
   if (props.location === 'equipped') {
     const slot = props.uid as EquipSlot;
@@ -89,6 +95,12 @@ const itemInstance = computed<{
         slot === 'weapon' ? store.loadout.weaponUpgrade : undefined
       ),
       affixes: slot === 'weapon' ? normalizeWeaponAffixes(store.loadout.weaponAffixes) : [],
+      armorAffixes:
+        slot === 'head'
+          ? normalizeArmorAffixes(store.loadout.headAffixes)
+          : slot === 'body'
+            ? normalizeArmorAffixes(store.loadout.bodyAffixes)
+            : [],
     };
   }
   const list =
@@ -108,6 +120,7 @@ const itemInstance = computed<{
     maxDurability: found.maxDurability,
     upgrade: normalizeWeaponUpgrade(found.weaponUpgrade),
     affixes: normalizeWeaponAffixes(found.weaponAffixes),
+    armorAffixes: normalizeArmorAffixes(found.armorAffixes),
   };
 });
 
@@ -772,6 +785,38 @@ const statRows = computed<StatBarRow[]>(() => {
                 </div>
               </div>
             </div>
+
+            <div
+              v-else-if="itemDef?.equipSlot === 'head' || itemDef?.equipSlot === 'body'"
+              class="affix-section"
+            >
+              <div class="affix-head">
+                <span class="stat-label">护甲词条 ({{ itemInstance.armorAffixes.length }})</span>
+                <span v-if="itemInstance.armorAffixes.length === 0" class="affix-none">白板无词条</span>
+              </div>
+              <div v-if="itemInstance.armorAffixes.length > 0" class="affix-list">
+                <div
+                  v-for="(af, aIdx) in itemInstance.armorAffixes"
+                  :key="`ar_${af.id}_${aIdx}`"
+                  class="affix-row"
+                  :style="{
+                    borderColor: AFFIX_TIER_META[af.tier].color,
+                    background: AFFIX_TIER_META[af.tier].bgColor,
+                  }"
+                >
+                  <span
+                    class="affix-tier-pill"
+                    :style="{ color: AFFIX_TIER_META[af.tier].color }"
+                  >
+                    {{ AFFIX_TIER_META[af.tier].shortLabel }}
+                  </span>
+                  <span class="affix-name" :style="{ color: AFFIX_TIER_META[af.tier].color }">
+                    {{ getArmorAffixDef(af.id)?.name ?? af.id }}
+                  </span>
+                  <span class="affix-desc">{{ formatArmorAffix(af) }}</span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1373,5 +1418,24 @@ const statRows = computed<StatBarRow[]>(() => {
   width: 14px;
   height: 14px;
   object-fit: contain;
+}
+
+@media (max-height: 620px), (max-width: 960px), (pointer: coarse) {
+  .modal-backdrop {
+    align-items: flex-start;
+    padding: 6px;
+    overflow-y: auto;
+  }
+  .upgrade-modal {
+    width: min(860px, 98vw);
+    max-height: 95dvh;
+    overflow-y: auto;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .tactical-card {
+    padding: 8px;
+    font-size: 11px;
+  }
 }
 </style>

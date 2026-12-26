@@ -475,7 +475,127 @@ export const BURROW_RED_BUG_CONFIG = {
   defaultScale: 1.0,
 };
 
-/** 12. 敌人词条刷新概率配置 */
+/** 12. 狙击手配置（超远红线瞄准预警 → 高伤穿甲狙击 → 拉栓冷却） */
+export const SNIPER_ENEMY_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [1, 2] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 95,
+  /** 基础护甲耐久（× armorDurabilityMult） */
+  armorDurability: 60,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [2, 3] as [number, number],
+  /** 追击/拉距移动速度（px/s） */
+  chaseSpeed: 88,
+  /** 巡逻移动速度（px/s） */
+  patrolSpeed: 50,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 720,
+  /** 理想交战最小距离（小于该距离缓慢后撤） */
+  preferredMinRangePx: 320,
+  /** 子弹最大射程（px） */
+  attackRangePx: 760,
+  /** 单发伤害（× damageMult） */
+  bulletDamage: 32,
+  /** 子弹穿甲等级 */
+  bulletPenLevel: 4,
+  /** 子弹飞行速度（px/s） */
+  bulletSpeedPx: 880,
+  /** 红线瞄准预警时长（ms） */
+  aimWarningMs: 1100,
+  /** 拉栓射击冷却（ms） */
+  fireIntervalMs: 2600,
+  /** 散布角度（度，非常精准） */
+  spreadDeg: 1.5,
+  /** 附带 1 条远程词条的概率 */
+  affixChance: 0.4,
+  /** 默认体型缩放倍率 */
+  defaultScale: 0.88,
+};
+
+/** 13. 盾牌兵配置（正面举盾减伤 -75%，逼玩家绕侧/绕后；近战挥棍） */
+export const SHIELD_ENEMY_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [1, 3] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 150,
+  /** 基础护甲耐久（× armorDurabilityMult） */
+  armorDurability: 110,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [3, 4] as [number, number],
+  /** 举盾推进速度（px/s） */
+  chaseSpeed: 74,
+  /** 巡逻移动速度（px/s） */
+  patrolSpeed: 48,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 440,
+  /** 近战挥棍触发距离（px） */
+  attackRangePx: 75,
+  /** 近战伤害（× damageMult） */
+  damage: 16,
+  /** 等效穿甲等级 */
+  penLevel: 3,
+  /** 近战攻击冷却（ms） */
+  attackCooldownMs: 1150,
+  /** 命中玩家击退距离（px） */
+  knockbackPx: 26,
+  /** 正面举盾受到伤害的保留倍率（0.25 = 减免 75%） */
+  frontalDamageMult: 0.25,
+  /** 附带 1 条近战词条的概率 */
+  affixChance: 0.45,
+  /** 默认体型缩放倍率 */
+  defaultScale: 0.88,
+};
+
+/** 14. BOSS 装甲掠夺者首领配置（中远二连射 + 近战重劈横扫 + 半血狂暴） */
+export const RAIDER_CHIEF_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [1, 1] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 480,
+  /** 基础护甲耐久（× armorDurabilityMult） */
+  armorDurability: 280,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [5, 6] as [number, number],
+  /** 追击移动速度（px/s） */
+  chaseSpeed: 82,
+  /** 巡逻移动速度（px/s） */
+  patrolSpeed: 46,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 540,
+  /** 远程射程（px） */
+  attackRangePx: 500,
+  /** 近战重劈触发距离（px） */
+  cleaveRangePx: 120,
+  /** 远程单发伤害（二连发） */
+  bulletDamage: 20,
+  /** 子弹穿甲等级 */
+  bulletPenLevel: 4,
+  /** 子弹飞行速度（px/s） */
+  bulletSpeedPx: 580,
+  /** 远程二连发散布（度） */
+  spreadDeg: 6,
+  /** 远程射击冷却（ms） */
+  shootCooldownMs: 1950,
+  /** 近战重劈伤害 */
+  cleaveDamage: 32,
+  /** 重劈穿甲等级 */
+  cleavePenLevel: 4,
+  /** 重劈冷却（ms） */
+  cleaveCooldownMs: 1750,
+  /** 重劈击退距离（px） */
+  cleaveKnockbackPx: 42,
+  /** 半血狂暴触发血量比例 */
+  enrageHpRatio: 0.5,
+  /** 狂暴移速与攻速倍率 */
+  enrageMult: 1.25,
+  /** 固定附带词条数 */
+  affixCount: 2,
+  /** 默认体型缩放倍率 */
+  defaultScale: 0.96,
+};
+
+/** 15. 敌人词条刷新概率配置 */
 export const ENEMY_AFFIX_CONFIG = {
   /** 民兵聚堆中指定第 1 名为“民兵小队长”并附带 1 条词条的概率 */
   militiaLeaderChance: 0.7,

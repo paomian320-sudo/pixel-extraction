@@ -1,0 +1,56 @@
+name: Deploy to Alibaba Cloud
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production frontend
+        run: npx vite build
+
+      - name: Pack deployment bundle
+        run: |
+          sed -i 's/\r$//' deploy/deploy.sh
+          tar -czf deploy-bundle.tar.gz dist server/index.mjs deploy/deploy.sh
+
+      - name: Deploy over SSH
+        env:
+          SSH_HOST: ${{ secrets.SERVER_HOST }}
+          SSH_USER: ${{ secrets.SERVER_USER }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SSH_PORT: ${{ secrets.SERVER_PORT || '22' }}
+        run: |
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_USER}" ] || [ -z "${SSH_KEY}" ]; then
+            echo "::error::Missing required GitHub Secrets: SERVER_HOST, SERVER_USER, SERVER_SSH_KEY"
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${SSH_KEY}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${SSH_PORT}" -H "${SSH_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
+
+          scp -i ~/.ssh/id_deploy -P "${SSH_PORT}" deploy-bundle.tar.gz "${SSH_USER}@${SSH_HOST}:/tmp/deploy-bundle.tar.gz"
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" \
+            "mkdir -p ~/px-deploy && rm -rf ~/px-deploy/* && tar -xzf /tmp/deploy-bundle.tar.gz -C ~/px-deploy && mv ~/px-deploy/deploy/deploy.sh ~/px-deploy/deploy.sh && chmod +x ~/px-deploy/deploy.sh && cd ~/px-deploy && sudo bash deploy.sh && rm -f /tmp/deploy-bundle.tar.gz"

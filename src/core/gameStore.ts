@@ -7,6 +7,14 @@ import {
 } from '@/config/gameConfig';
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
 import { getItemDef } from '@/data/items';
+import { getOperatorDef } from '@/data/operators';
+import {
+  createDefaultOperatorSkillLevels,
+  GENZI_OPERATOR_CONFIG,
+  MAX_OPERATOR_SKILL_LEVEL,
+  type OperatorSkillLevels,
+  type OperatorSkillSlot,
+} from '@/config/operatorConfig';
 import {
   getNextSafeBoxTierDef,
   getSafeBoxTierDef,
@@ -26,6 +34,8 @@ import type {
   WeaponUpgradeState,
 } from '@/data/types';
 import { normalizeWeaponAffixes, rollWeaponAffixes } from '@/data/weaponAffixes';
+import { normalizeArmorAffixes, rollArmorAffixes } from '@/data/armorAffixes';
+import { aggregateArmorAffixes } from '@/systems/ArmorAffixSystem';
 import { repairArmorState } from '@/systems/ArmorRepairSystem';
 import { aggregateWeaponAffixes } from '@/systems/WeaponAffixSystem';
 import {
@@ -45,7 +55,7 @@ export const SAFE_ROWS = ECONOMY_AND_STORAGE_CONFIG.safeRows;
 
 export type GridContainerKind = 'stash' | 'pocket' | 'safe' | 'bag' | 'container';
 
-interface SavedProfile {
+export interface SavedProfile {
   roubles: number;
   loadout: EquipmentLoadout;
   stash: InventoryItem[];
@@ -53,6 +63,10 @@ interface SavedProfile {
   safeItems: InventoryItem[];
   safeBoxLevel?: SafeBoxLevel;
   backpackItems: InventoryItem[];
+  unlockedOperators?: string[];
+  selectedOperatorId?: string;
+  operatorUpgrades?: Record<string, OperatorSkillLevels>;
+  activeRaid?: boolean;
   quests: QuestProgress[];
   showcase: string[];
 }
@@ -162,30 +176,7 @@ function defaultQuests(): QuestProgress[] {
   ];
 }
 
-function loadProfile(): SavedProfile {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as SavedProfile;
-      // 旧存档兼容：若未记录 safeBoxLevel，默认继承 Lv.2 (2×2) 防止原安全箱物品溢出丢失
-      const sbLevel = normalizeSafeBoxLevel(parsed.safeBoxLevel, 2);
-      const sbTier = getSafeBoxTierDef(sbLevel);
-      parsed.safeBoxLevel = sbLevel;
-      parsed.stash = assignGridLayout(parsed.stash, ECONOMY_AND_STORAGE_CONFIG.stashCols, ECONOMY_AND_STORAGE_CONFIG.stashRows);
-      parsed.pocketItems = assignGridLayout(parsed.pocketItems ?? [], ECONOMY_AND_STORAGE_CONFIG.pocketCols, ECONOMY_AND_STORAGE_CONFIG.pocketRows);
-      parsed.safeItems = assignGridLayout(parsed.safeItems ?? [], sbTier.cols, sbTier.rows);
-      const bagDef = parsed.loadout.backpack ? getItemDef(parsed.loadout.backpack) : null;
-      const bCols = bagDef?.bagCols ?? 0;
-      const bRows = bagDef?.bagRows ?? 0;
-      parsed.backpackItems =
-        bCols > 0 ? assignGridLayout(parsed.backpackItems ?? [], bCols, bRows) : [];
-      parsed.quests = parsed.quests?.length ? parsed.quests : defaultQuests();
-      parsed.showcase = parsed.showcase ?? [];
-      return parsed;
-    }
-  } catch {
-    // ignore corrupted save
-  }
+function createDefaultProfile(): SavedProfile {
   return {
     roubles: ECONOMY_AND_STORAGE_CONFIG.initialRoubles,
     loadout: { ...ECONOMY_AND_STORAGE_CONFIG.initialLoadout },
@@ -215,7 +206,48 @@ function loadProfile(): SavedProfile {
     backpackItems: [],
     quests: defaultQuests(),
     showcase: [],
+    unlockedOperators: ['default'],
+    selectedOperatorId: 'default',
+    operatorUpgrades: {},
   };
+}
+
+function normalizeLoadedProfile(parsed: SavedProfile): SavedProfile {
+  // 旧存档兼容：若未记录 safeBoxLevel，默认继承 Lv.2 (2×2) 防止原安全箱物品溢出丢失
+  const sbLevel = normalizeSafeBoxLevel(parsed.safeBoxLevel, 2);
+  const sbTier = getSafeBoxTierDef(sbLevel);
+  parsed.safeBoxLevel = sbLevel;
+  parsed.stash = assignGridLayout(
+    parsed.stash ?? [],
+    ECONOMY_AND_STORAGE_CONFIG.stashCols,
+    ECONOMY_AND_STORAGE_CONFIG.stashRows
+  );
+  parsed.pocketItems = assignGridLayout(
+    parsed.pocketItems ?? [],
+    ECONOMY_AND_STORAGE_CONFIG.pocketCols,
+    ECONOMY_AND_STORAGE_CONFIG.pocketRows
+  );
+  parsed.safeItems = assignGridLayout(parsed.safeItems ?? [], sbTier.cols, sbTier.rows);
+  const bagDef = parsed.loadout?.backpack ? getItemDef(parsed.loadout.backpack) : null;
+  const bCols = bagDef?.bagCols ?? 0;
+  const bRows = bagDef?.bagRows ?? 0;
+  parsed.backpackItems =
+    bCols > 0 ? assignGridLayout(parsed.backpackItems ?? [], bCols, bRows) : [];
+  parsed.quests = parsed.quests?.length ? parsed.quests : defaultQuests();
+  parsed.showcase = parsed.showcase ?? [];
+  return parsed;
+}
+
+function loadProfile(): SavedProfile {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      return normalizeLoadedProfile(JSON.parse(raw) as SavedProfile);
+    }
+  } catch {
+    // ignore corrupted save
+  }
+  return createDefaultProfile();
 }
 
 export const useGameStore = defineStore('game', () => {
@@ -244,8 +276,26 @@ export const useGameStore = defineStore('game', () => {
   const raidBackpack = ref<InventoryItem[]>(initial.backpackItems);
   const quests = ref<QuestProgress[]>(initial.quests);
   const showcase = ref<string[]>(initial.showcase);
+  const unlockedOperators = ref<string[]>(
+    Array.isArray(initial.unlockedOperators) && initial.unlockedOperators.length > 0
+      ? Array.from(new Set(['default', ...initial.unlockedOperators]))
+      : ['default']
+  );
+  const selectedOperatorId = ref<string>(
+    initial.selectedOperatorId && unlockedOperators.value.includes(initial.selectedOperatorId)
+      ? initial.selectedOperatorId
+      : 'default'
+  );
+  const activeOperatorDef = computed(() => getOperatorDef(selectedOperatorId.value));
+  const operatorUpgrades = ref<Record<string, OperatorSkillLevels>>(
+    initial.operatorUpgrades && typeof initial.operatorUpgrades === 'object'
+      ? { ...initial.operatorUpgrades }
+      : {}
+  );
 
   const inRaid = ref(false);
+  const activeRaid = ref(false);
+  const miaNotice = ref<string | null>(null);
   const inventoryOpen = ref(false);
   const activeContainer = ref<LootContainerData | null>(null);
   const raidSummary = ref<RaidSummary | null>(null);
@@ -377,21 +427,226 @@ export const useGameStore = defineStore('game', () => {
     stash.value.reduce((sum, item) => sum + getItemDef(item.defId).baseValue * item.quantity, 0)
   );
 
+  let cloudSaveTimer: number | null = null;
+
+  function buildProfileSnapshot(): SavedProfile {
+    return {
+      roubles: roubles.value,
+      loadout: loadout.value,
+      stash: stash.value,
+      pocketItems: pockets.value,
+      safeItems: safeBox.value,
+      safeBoxLevel: safeBoxLevel.value,
+      backpackItems: raidBackpack.value,
+      quests: quests.value,
+      showcase: showcase.value,
+      unlockedOperators: unlockedOperators.value,
+      selectedOperatorId: selectedOperatorId.value,
+      operatorUpgrades: operatorUpgrades.value,
+      activeRaid: activeRaid.value,
+    };
+  }
+
+  async function syncCloudSaveNow(): Promise<void> {
+    const token = localStorage.getItem('pixel_ext_auth_token');
+    if (!token) return;
+    try {
+      await fetch('/api/save', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ save: buildProfileSnapshot() }),
+      });
+    } catch {
+      // ignore transient network errors
+    }
+  }
+
+  function applyProfile(profile: SavedProfile): void {
+    const norm = normalizeLoadedProfile(profile);
+    roubles.value = norm.roubles;
+    loadout.value = norm.loadout;
+    stash.value = norm.stash;
+    pockets.value = norm.pocketItems;
+    safeBox.value = norm.safeItems;
+    safeBoxLevel.value = normalizeSafeBoxLevel(norm.safeBoxLevel, 1);
+    raidBackpack.value = norm.backpackItems;
+    quests.value = norm.quests;
+    showcase.value = norm.showcase;
+    unlockedOperators.value =
+      Array.isArray(norm.unlockedOperators) && norm.unlockedOperators.length > 0
+        ? Array.from(new Set(['default', ...norm.unlockedOperators]))
+        : ['default'];
+    selectedOperatorId.value =
+      norm.selectedOperatorId && unlockedOperators.value.includes(norm.selectedOperatorId)
+        ? norm.selectedOperatorId
+        : 'default';
+    operatorUpgrades.value =
+      norm.operatorUpgrades && typeof norm.operatorUpgrades === 'object'
+        ? { ...norm.operatorUpgrades }
+        : {};
+    activeRaid.value = false;
+    inRaid.value = false;
+    localStorage.setItem(SAVE_KEY, JSON.stringify(buildProfileSnapshot()));
+  }
+
+  async function loadFromCloud(): Promise<void> {
+    const token = localStorage.getItem('pixel_ext_auth_token');
+    if (!token) return;
+    try {
+      const res = await fetch('/api/save', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { save: SavedProfile | null };
+      if (data.save) {
+        applyProfile(data.save);
+      } else {
+        applyProfile(createDefaultProfile());
+        await syncCloudSaveNow();
+      }
+    } catch {
+      // fallback to local profile
+    }
+  }
+
+  function resetToFreshProfile(): void {
+    if (cloudSaveTimer !== null) {
+      window.clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = null;
+    }
+    localStorage.removeItem(SAVE_KEY);
+    applyProfile(createDefaultProfile());
+  }
+
   function saveProfile(): void {
-    localStorage.setItem(
-      SAVE_KEY,
-      JSON.stringify({
-        roubles: roubles.value,
-        loadout: loadout.value,
-        stash: stash.value,
-        pocketItems: pockets.value,
-        safeItems: safeBox.value,
-        safeBoxLevel: safeBoxLevel.value,
-        backpackItems: raidBackpack.value,
-        quests: quests.value,
-        showcase: showcase.value,
-      })
-    );
+    const snap = buildProfileSnapshot();
+    localStorage.setItem(SAVE_KEY, JSON.stringify(snap));
+    if (localStorage.getItem('pixel_ext_auth_token')) {
+      if (cloudSaveTimer !== null) {
+        window.clearTimeout(cloudSaveTimer);
+      }
+      cloudSaveTimer = window.setTimeout(() => {
+        cloudSaveTimer = null;
+        void syncCloudSaveNow();
+      }, 250);
+    }
+  }
+
+  function dismissMiaNotice(): void {
+    miaNotice.value = null;
+  }
+
+  function recruitOperator(id: string): boolean {
+    const def = getOperatorDef(id);
+    if (def.id !== id) return false;
+    if (def.isDefault || unlockedOperators.value.includes(id)) return true;
+    if (roubles.value < def.recruitCost) return false;
+    roubles.value -= def.recruitCost;
+    unlockedOperators.value.push(id);
+    selectedOperatorId.value = id;
+    saveProfile();
+    pushLog(`成功招募干员「${def.name}」并切换出战！`, 'loot');
+    return true;
+  }
+
+  function selectOperator(id: string): boolean {
+    if (id !== 'default' && !unlockedOperators.value.includes(id)) return false;
+    selectedOperatorId.value = id;
+    saveProfile();
+    return true;
+  }
+
+  function getOperatorSkillLevels(opId: string): OperatorSkillLevels {
+    const raw = operatorUpgrades.value[opId];
+    return {
+      passive: Math.max(0, Math.min(MAX_OPERATOR_SKILL_LEVEL, raw?.passive ?? 0)),
+      tactical: Math.max(0, Math.min(MAX_OPERATOR_SKILL_LEVEL, raw?.tactical ?? 0)),
+      ultimate: Math.max(0, Math.min(MAX_OPERATOR_SKILL_LEVEL, raw?.ultimate ?? 0)),
+    };
+  }
+
+  function countMaterialInStash(defId: string): number {
+    let total = 0;
+    for (const item of stash.value) {
+      if (item.defId === defId) total += item.quantity;
+    }
+    return total;
+  }
+
+  function consumeMaterialFromStash(defId: string, need: number): void {
+    let left = need;
+    for (let i = stash.value.length - 1; i >= 0 && left > 0; i--) {
+      const it = stash.value[i];
+      if (it.defId !== defId) continue;
+      if (it.quantity <= left) {
+        left -= it.quantity;
+        stash.value.splice(i, 1);
+      } else {
+        it.quantity -= left;
+        left = 0;
+      }
+    }
+  }
+
+  function upgradeOperatorSkill(opId: string, slot: OperatorSkillSlot): { ok: boolean; msg: string } {
+    if (opId !== 'genzi') return { ok: false, msg: '该干员暂无可升级技能' };
+    if (!unlockedOperators.value.includes(opId)) return { ok: false, msg: '请先招募该干员' };
+    const levels = getOperatorSkillLevels(opId);
+    const curLv = levels[slot];
+    if (curLv >= MAX_OPERATOR_SKILL_LEVEL) return { ok: false, msg: '该技能已满级' };
+    const table =
+      slot === 'passive'
+        ? GENZI_OPERATOR_CONFIG.passiveUpgrades
+        : slot === 'tactical'
+          ? GENZI_OPERATOR_CONFIG.tacticalUpgrades
+          : GENZI_OPERATOR_CONFIG.ultimateUpgrades;
+    const step = table[curLv];
+    if (!step) return { ok: false, msg: '未找到升级配置' };
+    if (roubles.value < step.goldCost) return { ok: false, msg: '金币不足' };
+    for (const m of step.materials) {
+      if (countMaterialInStash(m.defId) < m.count) {
+        return { ok: false, msg: `缺少素材：${getItemDef(m.defId).shortName}` };
+      }
+    }
+    roubles.value -= step.goldCost;
+    for (const m of step.materials) {
+      consumeMaterialFromStash(m.defId, m.count);
+    }
+    operatorUpgrades.value = {
+      ...operatorUpgrades.value,
+      [opId]: {
+        ...createDefaultOperatorSkillLevels(),
+        ...levels,
+        [slot]: curLv + 1,
+      },
+    };
+    saveProfile();
+    return { ok: true, msg: `技能已升至 ${curLv + 1}/5` };
+  }
+
+  // 若上次战局未正常结算就刷新/关闭页面，按失踪（MIA）结算：保留安全箱，清空携带装备与背包
+  if (initial.activeRaid) {
+    pockets.value = [];
+    raidBackpack.value = [];
+    loadout.value = {
+      head: null,
+      body: null,
+      weapon: null,
+      backpack: null,
+      headArmor: null,
+      bodyArmor: null,
+      weaponUpgrade: null,
+      weaponAffixes: null,
+      headAffixes: null,
+      bodyAffixes: null,
+    };
+    activeRaid.value = false;
+    miaNotice.value =
+      '检测到上一局战局未正常撤离，已按失踪（MIA）结算，除安全箱外携带装备与物资已丢失。';
+    saveProfile();
   }
 
   function pushLog(text: string, tone: 'info' | 'warn' | 'loot' | 'danger' = 'info'): void {
@@ -408,6 +663,9 @@ export const useGameStore = defineStore('game', () => {
   if (src.weaponUpgrade) dst.weaponUpgrade = normalizeWeaponUpgrade(src.weaponUpgrade);
   if (src.weaponAffixes && src.weaponAffixes.length > 0) {
     dst.weaponAffixes = normalizeWeaponAffixes(src.weaponAffixes);
+  }
+  if (src.armorAffixes && src.armorAffixes.length > 0) {
+    dst.armorAffixes = normalizeArmorAffixes(src.armorAffixes);
   }
 }
 
@@ -571,12 +829,36 @@ function addItemToGrid(
       slot === 'weapon' ? loadout.value.weaponUpgrade ?? null : null;
     const prevWeaponAffixes: WeaponAffixInstance[] | null =
       slot === 'weapon' ? loadout.value.weaponAffixes ?? null : null;
+    const prevArmorAffixes: WeaponAffixInstance[] | null =
+      slot === 'head'
+        ? loadout.value.headAffixes ?? null
+        : slot === 'body'
+          ? loadout.value.bodyAffixes ?? null
+          : null;
 
     const nextLoadout: EquipmentLoadout = { ...loadout.value, [slot]: item.defId };
     if (slot === 'head' && def.armorLevel) {
-      nextLoadout.headArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
+      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      if (aff && item.maxDurability === undefined) {
+        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
+        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
+        baseState.maxDurability = scaled;
+        baseState.currentDurability = scaled;
+      }
+      nextLoadout.headArmor = baseState;
+      nextLoadout.headAffixes = aff;
     } else if (slot === 'body' && def.armorLevel) {
-      nextLoadout.bodyArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
+      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      if (aff && item.maxDurability === undefined) {
+        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
+        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
+        baseState.maxDurability = scaled;
+        baseState.currentDurability = scaled;
+      }
+      nextLoadout.bodyArmor = baseState;
+      nextLoadout.bodyAffixes = aff;
     } else if (slot === 'weapon') {
       nextLoadout.weaponUpgrade = item.weaponUpgrade
         ? normalizeWeaponUpgrade(item.weaponUpgrade)
@@ -621,6 +903,9 @@ function addItemToGrid(
       }
       if (prevWeaponAffixes && prevWeaponAffixes.length > 0 && added && added.defId === prevId) {
         added.weaponAffixes = normalizeWeaponAffixes(prevWeaponAffixes);
+      }
+      if (prevArmorAffixes && prevArmorAffixes.length > 0 && added && added.defId === prevId) {
+        added.armorAffixes = normalizeArmorAffixes(prevArmorAffixes);
       }
     }
 
@@ -675,12 +960,36 @@ function addItemToGrid(
       slot === 'weapon' ? loadout.value.weaponUpgrade ?? null : null;
     const prevWeaponAffixes: WeaponAffixInstance[] | null =
       slot === 'weapon' ? loadout.value.weaponAffixes ?? null : null;
+    const prevArmorAffixes: WeaponAffixInstance[] | null =
+      slot === 'head'
+        ? loadout.value.headAffixes ?? null
+        : slot === 'body'
+          ? loadout.value.bodyAffixes ?? null
+          : null;
 
     const nextLoadout: EquipmentLoadout = { ...loadout.value, [slot]: item.defId };
     if (slot === 'head' && def.armorLevel) {
-      nextLoadout.headArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
+      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      if (aff && item.maxDurability === undefined) {
+        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
+        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
+        baseState.maxDurability = scaled;
+        baseState.currentDurability = scaled;
+      }
+      nextLoadout.headArmor = baseState;
+      nextLoadout.headAffixes = aff;
     } else if (slot === 'body' && def.armorLevel) {
-      nextLoadout.bodyArmor = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
+      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      if (aff && item.maxDurability === undefined) {
+        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
+        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
+        baseState.maxDurability = scaled;
+        baseState.currentDurability = scaled;
+      }
+      nextLoadout.bodyArmor = baseState;
+      nextLoadout.bodyAffixes = aff;
     } else if (slot === 'weapon') {
       nextLoadout.weaponUpgrade = item.weaponUpgrade
         ? normalizeWeaponUpgrade(item.weaponUpgrade)
@@ -722,6 +1031,9 @@ function addItemToGrid(
         }
         if (prevWeaponAffixes && prevWeaponAffixes.length > 0 && added.defId === prevId) {
           added.weaponAffixes = normalizeWeaponAffixes(prevWeaponAffixes);
+        }
+        if (prevArmorAffixes && prevArmorAffixes.length > 0 && added.defId === prevId) {
+          added.armorAffixes = normalizeArmorAffixes(prevArmorAffixes);
         }
       }
     }
@@ -814,11 +1126,17 @@ function addItemToGrid(
     if (slot === 'head' && loadout.value.headArmor && added) {
       added.durability = loadout.value.headArmor.currentDurability;
       added.maxDurability = loadout.value.headArmor.maxDurability;
-      loadout.value = { ...loadout.value, head: null, headArmor: null };
+      if (loadout.value.headAffixes?.length) {
+        added.armorAffixes = normalizeArmorAffixes(loadout.value.headAffixes);
+      }
+      loadout.value = { ...loadout.value, head: null, headArmor: null, headAffixes: null };
     } else if (slot === 'body' && loadout.value.bodyArmor && added) {
       added.durability = loadout.value.bodyArmor.currentDurability;
       added.maxDurability = loadout.value.bodyArmor.maxDurability;
-      loadout.value = { ...loadout.value, body: null, bodyArmor: null };
+      if (loadout.value.bodyAffixes?.length) {
+        added.armorAffixes = normalizeArmorAffixes(loadout.value.bodyAffixes);
+      }
+      loadout.value = { ...loadout.value, body: null, bodyArmor: null, bodyAffixes: null };
     } else if (slot === 'weapon') {
       if (loadout.value.weaponUpgrade && added) {
         added.weaponUpgrade = normalizeWeaponUpgrade(loadout.value.weaponUpgrade);
@@ -859,8 +1177,11 @@ function addItemToGrid(
 
       const res = repairArmorState(armorState, def.repairTier as GearTier, kit.quantity);
       if (res.repaired) {
+        const slotAffixes = slot === 'body' ? loadout.value.bodyAffixes : loadout.value.headAffixes;
+        const costMult = aggregateArmorAffixes(slotAffixes).repairCostMult;
+        const actualUsed = Math.min(kit.quantity, Math.max(1, Math.round(res.usedStock * costMult)));
         loadout.value = { ...loadout.value, [key]: { ...armorState } };
-        kit.quantity -= res.usedStock;
+        kit.quantity -= actualUsed;
         if (kit.quantity <= 0) src.list.splice(idx, 1);
         saveProfile();
         if (inRaid.value) {
@@ -1010,6 +1331,24 @@ function addItemToGrid(
     src.list.splice(idx, 1);
     saveProfile();
     return true;
+  }
+
+  function autoTransferGridItem(from: GridContainerKind, to: GridContainerKind, uid: string): boolean {
+    if (from === to) return false;
+    const src = getContainerMeta(from);
+    const dst = getContainerMeta(to);
+    const item = src.list.find((i) => i.uid === uid);
+    if (!item) return false;
+    const rot = Boolean(item.rotated);
+    const slot = findFreeCellInGrid(dst.list, dst.cols, dst.rows, item.defId, rot);
+    if (slot) {
+      return moveOrTransferGridItem(from, to, uid, slot.x, slot.y, rot);
+    }
+    const altSlot = findFreeCellInGrid(dst.list, dst.cols, dst.rows, item.defId, !rot);
+    if (altSlot) {
+      return moveOrTransferGridItem(from, to, uid, altSlot.x, altSlot.y, !rot);
+    }
+    return false;
   }
 
   function upgradeWeaponInstance(
@@ -1166,6 +1505,12 @@ function addItemToGrid(
           tierWeights: WEAPON_AFFIX_CONFIG.tierWeights,
         });
       }
+    } else if (def.category === 'gear' && (def.equipSlot === 'head' || def.equipSlot === 'body')) {
+      const added = stash.value[stash.value.length - 1];
+      if (added) {
+        const aff = rollArmorAffixes(def.equipSlot);
+        if (aff.length > 0) added.armorAffixes = aff;
+      }
     }
     roubles.value -= def.baseValue;
     saveProfile();
@@ -1218,11 +1563,16 @@ function addItemToGrid(
     return false;
   }
 
-  function startRaid(): void {
+  function startRaid(isPlaytest = false): void {
     raidSummary.value = null;
     activeContainer.value = null;
     inventoryOpen.value = false;
     raidLogs.value = [];
+    // 非编辑器试玩：立即写入战局锁定标记，防止中途刷新 F5 回滚存档
+    activeRaid.value = !isPlaytest;
+    if (!isPlaytest) {
+      saveProfile();
+    }
     const weaponDef = activeWeaponId.value ? getItemDef(activeWeaponId.value) : null;
     const bKey = weaponDef?.weaponStats?.ballisticsKey;
     const baseBallistics = bKey ? WEAPON_BALLISTICS[bKey] : null;
@@ -1329,6 +1679,7 @@ function addItemToGrid(
 
     if (placed) {
       activeContainer.value.items.splice(idx, 1);
+      if (targetContainer === 'safe') saveProfile();
       pushLog(`获得战利品: ${def.name}`, 'loot');
     } else {
       pushLog('目标格子空间不足！', 'warn');
@@ -1359,6 +1710,7 @@ function addItemToGrid(
         eventBus.emit('player:use-med', { uid: item.uid, healAmount: def.healAmount });
         item.quantity -= 1;
         if (item.quantity <= 0) c.list.splice(idx, 1);
+        if (c.kind === 'safe') saveProfile();
         pushLog(`使用 ${def.name} 恢复生命值`, 'info');
       } else if (def.category === 'ammo') {
         selectedAmmoId.value = def.id;
@@ -1387,6 +1739,7 @@ function addItemToGrid(
       const idx = list.findIndex((i) => i.uid === uid);
       if (idx !== -1) {
         list.splice(idx, 1);
+        if (list === safeBox.value) saveProfile();
         return;
       }
     }
@@ -1467,6 +1820,7 @@ function addItemToGrid(
       };
     }
 
+    activeRaid.value = false;
     saveProfile();
     raidSummary.value = {
       ...summary,
@@ -1553,7 +1907,19 @@ function addItemToGrid(
     bagRows,
     quests,
     showcase,
+    unlockedOperators,
+    selectedOperatorId,
+    activeOperatorDef,
+    operatorUpgrades,
+    getOperatorSkillLevels,
+    countMaterialInStash,
+    upgradeOperatorSkill,
+    recruitOperator,
+    selectOperator,
     inRaid,
+    activeRaid,
+    miaNotice,
+    dismissMiaNotice,
     inventoryOpen,
     activeContainer,
     raidSummary,
@@ -1567,6 +1933,7 @@ function addItemToGrid(
     canPlaceInContainer,
     rotateItemInGrid,
     moveOrTransferGridItem,
+    autoTransferGridItem,
     equipItemFromContainer,
     equipFromLootContainer,
     equipItemFromStash: (uid: string, slot?: EquipSlot) => equipItemFromContainer('stash', uid, slot),
@@ -1587,5 +1954,8 @@ function addItemToGrid(
     dropBackpackItem: dropCarriedItem,
     closeInventory,
     exitToHideout,
+    loadFromCloud,
+    syncCloudSaveNow,
+    resetToFreshProfile,
   };
 });

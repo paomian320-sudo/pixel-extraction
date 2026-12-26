@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
+import { useAuthStore } from '@/core/authStore';
 import { useGameStore } from '@/core/gameStore';
 
 const ConfigSettingsModal = SHOW_DEV_TOOLS
   ? defineAsyncComponent(() => import('@/components/ConfigSettingsModal.vue'))
   : null;
+const AdminPanelModal = defineAsyncComponent(() => import('@/components/AdminPanelModal.vue'));
 
-const emit = defineEmits<{ enter: [] }>();
+const emit = defineEmits<{ enter: []; 'open-editor': [] }>();
+const auth = useAuthStore();
 const store = useGameStore();
 const showControls = ref(false);
 const confirmReset = ref(false);
 const showConfigModal = ref(false);
+const showAdminModal = ref(false);
 
 const completedQuests = computed(
   () => store.quests.filter((q) => q.claimed).length
@@ -33,9 +37,18 @@ function handleResetProfile(): void {
     <div class="bg-grid"></div>
 
     <div class="title-card">
+      <div v-if="store.miaNotice" class="mia-banner">
+        <span>⚠️ {{ store.miaNotice }}</span>
+        <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
+      </div>
+
       <div class="top-status">
         <span class="status-dot"></span>
         <span>WASTELAND EXTRACTION // SECTOR-00 ONLINE</span>
+        <span v-if="auth.isLoggedIn" class="auth-pill">
+          {{ auth.isAdmin ? '👑 管理员' : '👤 干员' }}: {{ auth.user?.username }}
+          <button type="button" class="auth-logout" @click="auth.logout()">切换账号</button>
+        </span>
       </div>
 
       <div class="hero-row">
@@ -74,7 +87,10 @@ function handleResetProfile(): void {
         <button class="enter-btn" @click="emit('enter')">
           进入整备仓库 // ENTER HIDEOUT
         </button>
-        <button v-if="SHOW_DEV_TOOLS" class="sec-btn" @click="showConfigModal = true">
+        <button v-if="auth.isAdmin" class="sec-btn admin-btn" @click="showAdminModal = true">
+          👑 管理员后台
+        </button>
+        <button v-if="SHOW_DEV_TOOLS && auth.isAdmin" class="sec-btn" @click="showConfigModal = true">
           ⚙️ 配置设置
         </button>
         <button class="sec-btn" @click="showControls = !showControls">
@@ -101,7 +117,14 @@ function handleResetProfile(): void {
       </div>
     </div>
 
-    <component :is="ConfigSettingsModal" v-if="SHOW_DEV_TOOLS && ConfigSettingsModal && showConfigModal" @close="showConfigModal = false" />
+    <component :is="ConfigSettingsModal" v-if="SHOW_DEV_TOOLS && auth.isAdmin && ConfigSettingsModal && showConfigModal" @close="showConfigModal = false" />
+    <component
+      :is="AdminPanelModal"
+      v-if="auth.isAdmin && showAdminModal"
+      @close="showAdminModal = false"
+      @open-config="showAdminModal = false; showConfigModal = true"
+      @open-editor="showAdminModal = false; emit('open-editor')"
+    />
   </div>
 </template>
 
@@ -326,5 +349,129 @@ function handleResetProfile(): void {
   background: #141920;
   border: 1px solid rgba(255, 122, 0, 0.4);
   color: #ff9529;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mia-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  background: rgba(255, 77, 79, 0.18);
+  border: 1px solid rgba(255, 77, 79, 0.6);
+  border-radius: 6px;
+  color: #ffb3b5;
+  font-size: 13px;
+}
+.mia-close {
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 179, 181, 0.45);
+  background: rgba(0, 0, 0, 0.25);
+  color: #ffe3e4;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mia-close:hover {
+  background: rgba(255, 77, 79, 0.35);
+}
+
+@media (max-height: 580px), (max-width: 1024px), (pointer: coarse) {
+  .title-shell {
+    min-height: 100dvh;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+  .title-card {
+    margin: auto 0;
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  .hero-row {
+    gap: 10px;
+  }
+  .eyebrow,
+  .top-status {
+    font-size: 9px;
+  }
+  .game-title {
+    font-size: 24px;
+  }
+  .game-desc {
+    font-size: 11px;
+  }
+  .p-lbl {
+    font-size: 9px;
+  }
+  .p-val {
+    font-size: 12px;
+  }
+  .enter-btn,
+  .sec-btn {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+  .operator-frame {
+    transform: scale(0.72);
+    transform-origin: center right;
+  }
+  .controls-drawer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 10px;
+    padding: 8px 10px;
+  }
+  .ctrl-item {
+    font-size: 10px;
+    gap: 6px;
+  }
+  .ctrl-item kbd {
+    font-size: 9px;
+    padding: 1px 5px;
+  }
+}
+
+@media (max-height: 440px) {
+  .title-card {
+    padding: 8px 12px;
+    gap: 5px;
+  }
+  .game-title {
+    font-size: 20px;
+  }
+  .controls-drawer {
+    padding: 6px 8px;
+    gap: 3px 8px;
+  }
+}
+
+.auth-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  background: rgba(20, 26, 34, 0.88);
+  border: 1px solid rgba(175, 192, 212, 0.24);
+  color: #dce4ee;
+  font-size: 11px;
+  font-family: system-ui, sans-serif;
+  letter-spacing: 0;
+}
+.auth-logout {
+  padding: 1px 6px;
+  background: rgba(255, 122, 0, 0.16);
+  border: 1px solid rgba(255, 122, 0, 0.45);
+  color: #ff9f40;
+  font-size: 10px;
+  cursor: pointer;
+}
+.sec-btn.admin-btn {
+  border-color: rgba(243, 198, 79, 0.6);
+  color: #f3c64f;
 }
 </style>

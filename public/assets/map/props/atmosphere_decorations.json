@@ -1,0 +1,89 @@
+{
+  "frameWidth": 192,
+  "frameHeight": 128,
+  "columns": 4,
+  "rows": 4,
+  "props": [
+    {
+      "file": "prop_atmo_broken_sign.png",
+      "label": "破碎路牌",
+      "index": 0
+    },
+    {
+      "file": "prop_atmo_old_poster.png",
+      "label": "旧海报",
+      "index": 1
+    },
+    {
+      "file": "prop_atmo_graffiti_wall.png",
+      "label": "墙面涂鸦",
+      "index": 2
+    },
+    {
+      "file": "prop_atmo_hanging_lamp.png",
+      "label": "悬挂灯",
+      "index": 3
+    },
+    {
+      "file": "prop_atmo_flicker_tube.png",
+      "label": "闪烁灯管",
+      "index": 4
+    },
+    {
+      "file": "prop_atmo_cable_bundle.png",
+      "label": "电缆束",
+      "index": 5
+    },
+    {
+      "file": "prop_atmo_dead_weeds.png",
+      "label": "枯草",
+      "index": 6
+    },
+    {
+      "file": "prop_atmo_broken_glass.png",
+      "label": "碎玻璃",
+      "index": 7
+    },
+    {
+      "file": "prop_atmo_paper_scraps.png",
+      "label": "废纸堆",
+      "index": 8
+    },
+    {
+      "file": "prop_atmo_oil_puddle.png",
+      "label": "油污水坑",
+      "index": 9
+    },
+    {
+      "file": "prop_atmo_hanging_chain.png",
+      "label": "铁链挂钩",
+      "index": 10
+    },
+    {
+      "file": "prop_atmo_traffic_cone.png",
+      "label": "破损路锥",
+      "index": 11
+    },
+    {
+      "file": "prop_atmo_wall_clock.png",
+      "label": "旧挂钟",
+      "index": 12
+    },
+    {
+      "file": "prop_atmo_exposed_wires.png",
+      "label": "裸露电线",
+      "index": 13
+    },
+    {
+      "file": "prop_atmo_rubble_bolts.png",
+      "label": "碎石螺栓",
+      "index": 14
+    },
+    {
+      "file": "prop_atmo_dust_wisp.png",
+      "label": "尘雾",
+      "index": 15
+    }
+  ],
+  "placement": "装饰物件，游戏逻辑待接入"
+}

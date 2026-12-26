@@ -227,17 +227,22 @@ function removeMaterialFromTarget(list: UpgradeMaterialReq[], idx: number): void
   list.splice(idx, 1);
 }
 
-function handleSave(): void {
-  saveAndApplyRuntimeConfig(draft.value);
+async function handleSave(): Promise<void> {
+  const res = await saveAndApplyRuntimeConfig(draft.value);
   store.syncStorageDimensions();
-  statusMsg.value = '✅ 已保存并立即应用！下次打开游戏自动生效。';
+  statusMsg.value = res.ok
+    ? '✅ 已覆盖写入源码：src/config/customConfig.json'
+    : `⚠️ 已内存应用，但写回源码失败：${res.error ?? '请确认在 vite dev 下运行'}`;
   emit('saved');
 }
 
-function handleReset(): void {
-  draft.value = resetRuntimeConfigToDefaults();
+async function handleReset(): Promise<void> {
+  const res = await resetRuntimeConfigToDefaults();
+  draft.value = res.bundle;
   store.syncStorageDimensions();
-  statusMsg.value = '↺ 已恢复出厂默认配置。';
+  statusMsg.value = res.ok
+    ? '↺ 已恢复出厂默认并清空 src/config/customConfig.json。'
+    : `↺ 已恢复默认，但清空源码失败：${res.error ?? '未知错误'}`;
   emit('saved');
 }
 </script>
@@ -400,6 +405,74 @@ function handleReset(): void {
               <label>散热换链 (ms)<input v-model.number="draft.heavyGunner.cooldownMs" type="number" min="200" step="100" /></label>
               <label>精英词条概率<input v-model.number="draft.heavyGunner.affixChance" type="number" step="0.05" min="0" max="1" /></label>
               <label>默认体型/高度倍率<input v-model.number="draft.heavyGunner.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <h3>狙击手（超远红线瞄准预警 → 高伤穿甲狙击 → 拉栓冷却）</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.sniperEnemy.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.sniperEnemy.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>基础血量<input v-model.number="draft.sniperEnemy.hp" type="number" /></label>
+              <label>基础护甲耐久<input v-model.number="draft.sniperEnemy.armorDurability" type="number" /></label>
+              <label>最低护甲等级<input v-model.number="draft.sniperEnemy.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高护甲等级<input v-model.number="draft.sniperEnemy.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>拉距移速 (px/s)<input v-model.number="draft.sniperEnemy.chaseSpeed" type="number" /></label>
+              <label>警戒距离 (px)<input v-model.number="draft.sniperEnemy.aggroRangePx" type="number" /></label>
+              <label>后撤阈值 (px)<input v-model.number="draft.sniperEnemy.preferredMinRangePx" type="number" /></label>
+              <label>单发伤害<input v-model.number="draft.sniperEnemy.bulletDamage" type="number" /></label>
+              <label>穿甲等级<input v-model.number="draft.sniperEnemy.bulletPenLevel" type="number" min="1" max="6" /></label>
+              <label>子弹速度 (px/s)<input v-model.number="draft.sniperEnemy.bulletSpeedPx" type="number" /></label>
+              <label>红线预警 (ms)<input v-model.number="draft.sniperEnemy.aimWarningMs" type="number" step="50" /></label>
+              <label>拉栓冷却 (ms)<input v-model.number="draft.sniperEnemy.fireIntervalMs" type="number" step="100" /></label>
+              <label>散布角度 (度)<input v-model.number="draft.sniperEnemy.spreadDeg" type="number" step="0.5" /></label>
+              <label>词条概率<input v-model.number="draft.sniperEnemy.affixChance" type="number" step="0.05" min="0" max="1" /></label>
+              <label>默认体型倍率<input v-model.number="draft.sniperEnemy.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <h3>盾牌兵（正面举盾大幅减伤，逼绕侧/绕后 + 近战挥棍）</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.shieldEnemy.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.shieldEnemy.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>基础血量<input v-model.number="draft.shieldEnemy.hp" type="number" /></label>
+              <label>基础护甲耐久<input v-model.number="draft.shieldEnemy.armorDurability" type="number" /></label>
+              <label>最低护甲等级<input v-model.number="draft.shieldEnemy.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高护甲等级<input v-model.number="draft.shieldEnemy.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>推进速度 (px/s)<input v-model.number="draft.shieldEnemy.chaseSpeed" type="number" /></label>
+              <label>挥棍距离 (px)<input v-model.number="draft.shieldEnemy.attackRangePx" type="number" /></label>
+              <label>近战伤害<input v-model.number="draft.shieldEnemy.damage" type="number" /></label>
+              <label>穿甲等级<input v-model.number="draft.shieldEnemy.penLevel" type="number" min="1" max="6" /></label>
+              <label>攻击冷却 (ms)<input v-model.number="draft.shieldEnemy.attackCooldownMs" type="number" step="50" /></label>
+              <label>击退距离 (px)<input v-model.number="draft.shieldEnemy.knockbackPx" type="number" /></label>
+              <label>正面受伤倍率<input v-model.number="draft.shieldEnemy.frontalDamageMult" type="number" step="0.05" min="0.05" max="1" /></label>
+              <label>词条概率<input v-model.number="draft.shieldEnemy.affixChance" type="number" step="0.05" min="0" max="1" /></label>
+              <label>默认体型倍率<input v-model.number="draft.shieldEnemy.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <h3>BOSS · 装甲掠夺者首领（二连发重弹 + 近战重劈 + 半血狂暴）</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.raiderChief.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.raiderChief.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>基础血量<input v-model.number="draft.raiderChief.hp" type="number" /></label>
+              <label>基础护甲耐久<input v-model.number="draft.raiderChief.armorDurability" type="number" /></label>
+              <label>最低护甲等级<input v-model.number="draft.raiderChief.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高护甲等级<input v-model.number="draft.raiderChief.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>追击速度 (px/s)<input v-model.number="draft.raiderChief.chaseSpeed" type="number" /></label>
+              <label>远程射程 (px)<input v-model.number="draft.raiderChief.attackRangePx" type="number" /></label>
+              <label>远程单发伤害<input v-model.number="draft.raiderChief.bulletDamage" type="number" /></label>
+              <label>远程穿甲级<input v-model.number="draft.raiderChief.bulletPenLevel" type="number" min="1" max="6" /></label>
+              <label>射击冷却 (ms)<input v-model.number="draft.raiderChief.shootCooldownMs" type="number" step="50" /></label>
+              <label>重劈距离 (px)<input v-model.number="draft.raiderChief.cleaveRangePx" type="number" /></label>
+              <label>重劈伤害<input v-model.number="draft.raiderChief.cleaveDamage" type="number" /></label>
+              <label>重劈冷却 (ms)<input v-model.number="draft.raiderChief.cleaveCooldownMs" type="number" step="50" /></label>
+              <label>狂暴血量线<input v-model.number="draft.raiderChief.enrageHpRatio" type="number" step="0.05" min="0.1" max="0.9" /></label>
+              <label>狂暴倍率<input v-model.number="draft.raiderChief.enrageMult" type="number" step="0.05" min="1" max="2" /></label>
+              <label>固定词条数<input v-model.number="draft.raiderChief.affixCount" type="number" min="0" max="4" /></label>
+              <label>默认体型倍率<input v-model.number="draft.raiderChief.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
             </div>
           </div>
 

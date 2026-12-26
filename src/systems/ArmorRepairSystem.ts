@@ -1,3 +1,4 @@
+import { RAID_COMBAT_CONFIG } from '@/config/gameConfig';
 import {
   getArmorRepairFloor,
   type ArmorState,
@@ -64,8 +65,9 @@ export function repairArmorState(
     };
   }
 
+  const decayRate = Math.max(0, Math.min(0.5, RAID_COMBAT_CONFIG.repairMaxDecayRate ?? 0));
   const floor = getArmorRepairFloor(armor.tier);
-  if (armor.maxDurability <= floor) {
+  if (decayRate > 0 && armor.maxDurability <= floor) {
     return {
       repaired: false,
       usedStock: 0,
@@ -86,8 +88,11 @@ export function repairArmorState(
     };
   }
 
-  // Apply 10% max durability decay per repair (down to 30% floor)
-  const newMax = Math.max(Math.round(armor.maxDurability * 0.9), floor);
+  // 默认 decayRate = 0：维修不掉耐久上限，微损（如 95/100）也可直接修满
+  const newMax =
+    decayRate > 0
+      ? Math.max(Math.round(armor.maxDurability * (1 - decayRate)), floor)
+      : armor.maxDurability;
   const missing = Math.max(0, newMax - armor.currentDurability);
   if (missing <= 0) {
     return {

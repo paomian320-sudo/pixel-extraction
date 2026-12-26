@@ -57,6 +57,10 @@ export interface EquipmentLoadout {
   weaponUpgrade?: WeaponUpgradeState | null;
   /** 当前装备主武器个体的随机词条列表 */
   weaponAffixes?: WeaponAffixInstance[] | null;
+  /** 当前装备头盔个体的随机词条列表 */
+  headAffixes?: WeaponAffixInstance[] | null;
+  /** 当前装备防弹衣个体的随机词条列表 */
+  bodyAffixes?: WeaponAffixInstance[] | null;
 }
 
 export interface RigVisualConfig {
@@ -167,6 +171,8 @@ export interface InventoryItem {
   weaponUpgrade?: WeaponUpgradeState;
   /** 武器个体随机词条列表（随武器带入战局、撤离带出或阵亡掉落） */
   weaponAffixes?: WeaponAffixInstance[];
+  /** 头盔/防弹衣个体随机词条列表（随护甲带入战局、撤离带出或阵亡掉落） */
+  armorAffixes?: WeaponAffixInstance[];
   /** Position in stash, safeBox, backpack, or 6x6 container grid */
   gridX?: number;
   gridY?: number;

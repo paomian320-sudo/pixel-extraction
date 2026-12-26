@@ -42,7 +42,10 @@ import {
   ENEMY_TIER_MULTIPLIERS,
   HEAVY_GUNNER_CONFIG,
   MILITIA_ENEMY_CONFIG,
+  RAIDER_CHIEF_CONFIG,
   RANGED_ENEMY_CONFIG,
+  SHIELD_ENEMY_CONFIG,
+  SNIPER_ENEMY_CONFIG,
   SMUGGLER_ENEMY_CONFIG,
   WASTELAND_HOUND_CONFIG,
 } from '@/config/enemyConfig';
@@ -64,8 +67,9 @@ import {
 import { NavGrid } from '@/game/map/mapGenerator';
 import {
   DEFAULT_PREFAB_META,
+  deletePrefabFromSource,
   getMergedPrefabDatabase,
-  resetBuiltinPrefab,
+  savePrefabToSource,
   type PrefabDatabaseEntry,
 } from '@/data/prefabDatabase';
 import {
@@ -407,11 +411,14 @@ const selectedPlacedSpawn = computed<PlacedSpawn | null>(
 );
 
 function getDefaultSpawnStats(sp: PlacedSpawn) {
-  const lv = (sp.level ?? (sp.kind === 'boss' ? 5 : sp.kind === 'heavy_gunner' ? 4 : sp.kind === 'mercenary' ? 3 : sp.kind === 'smuggler' ? 2 : 1)) as GearTier;
+  const lv = (sp.level ?? (sp.kind === 'boss' || sp.kind === 'raider_chief' ? 5 : sp.kind === 'heavy_gunner' ? 4 : sp.kind === 'shield' || sp.kind === 'mercenary' ? 3 : sp.kind === 'sniper' || sp.kind === 'smuggler' ? 2 : 1)) as GearTier;
   const mult = ENEMY_TIER_MULTIPLIERS[lv] ?? ENEMY_TIER_MULTIPLIERS[1];
   const baseHp =
     sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.hp
-      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.hp
+      : sp.kind === 'raider_chief' ? RAIDER_CHIEF_CONFIG.hp
+        : sp.kind === 'sniper' ? SNIPER_ENEMY_CONFIG.hp
+          : sp.kind === 'shield' ? SHIELD_ENEMY_CONFIG.hp
+            : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.hp
         : sp.kind === 'dazhuang' ? RAID_COMBAT_CONFIG.dazhuang.hp
           : sp.kind === 'burrow_nest' ? BURROW_NEST_CONFIG.hp
             : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.hp
@@ -426,7 +433,10 @@ function getDefaultSpawnStats(sp: PlacedSpawn) {
                               : RANGED_ENEMY_CONFIG.scavenger.hp;
   const baseArmor =
     sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.armorDurability
-      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.armorDurability
+      : sp.kind === 'raider_chief' ? RAIDER_CHIEF_CONFIG.armorDurability
+        : sp.kind === 'sniper' ? SNIPER_ENEMY_CONFIG.armorDurability
+          : sp.kind === 'shield' ? SHIELD_ENEMY_CONFIG.armorDurability
+            : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.armorDurability
         : sp.kind === 'burrow_nest' ? BURROW_NEST_CONFIG.armorDurability
           : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.armorDurability
             : sp.kind === 'burrow_red_bug' ? BURROW_RED_BUG_CONFIG.armorDurability
@@ -440,7 +450,10 @@ function getDefaultSpawnStats(sp: PlacedSpawn) {
                             : RANGED_ENEMY_CONFIG.scavenger.armorDurability;
   const baseDmg =
     sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.bulletDamage
-      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.bulletDamage
+      : sp.kind === 'raider_chief' ? RAIDER_CHIEF_CONFIG.bulletDamage
+        : sp.kind === 'sniper' ? SNIPER_ENEMY_CONFIG.bulletDamage
+          : sp.kind === 'shield' ? SHIELD_ENEMY_CONFIG.damage
+            : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.bulletDamage
         : sp.kind === 'dazhuang' ? RAID_COMBAT_CONFIG.dazhuang.chargeDamage
           : sp.kind === 'burrow_nest' ? 0
             : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.damage
@@ -455,7 +468,10 @@ function getDefaultSpawnStats(sp: PlacedSpawn) {
                               : RANGED_ENEMY_CONFIG.scavenger.bulletDamage;
   const baseSpeed =
     sp.kind === 'boss' ? RANGED_ENEMY_CONFIG.boss.chaseSpeed
-      : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.chaseSpeed
+      : sp.kind === 'raider_chief' ? RAIDER_CHIEF_CONFIG.chaseSpeed
+        : sp.kind === 'sniper' ? SNIPER_ENEMY_CONFIG.chaseSpeed
+          : sp.kind === 'shield' ? SHIELD_ENEMY_CONFIG.chaseSpeed
+            : sp.kind === 'heavy_gunner' ? HEAVY_GUNNER_CONFIG.chaseSpeed
         : sp.kind === 'dazhuang' ? RAID_COMBAT_CONFIG.dazhuang.walkSpeed
           : sp.kind === 'burrow_nest' ? 0
             : sp.kind === 'burrow_black_bug' ? BURROW_BLACK_BUG_CONFIG.chaseSpeed
@@ -479,6 +495,7 @@ function getDefaultSpawnStats(sp: PlacedSpawn) {
 const MELEE_SPAWN_KINDS = new Set<SpawnKind>([
   'militia_pipe',
   'militia_bat',
+  'shield',
   'dazhuang',
   'wasteland_hound',
   'carrion_crawler',
@@ -508,7 +525,13 @@ function toggleSpawnAffix(sp: PlacedSpawn, id: EnemyAffixId): void {
 function getDefaultSpawnScale(sp: PlacedSpawn): number {
   return sp.kind === 'heavy_gunner'
     ? HEAVY_GUNNER_CONFIG.defaultScale
-    : sp.kind === 'dazhuang'
+    : sp.kind === 'sniper'
+      ? SNIPER_ENEMY_CONFIG.defaultScale
+      : sp.kind === 'shield'
+        ? SHIELD_ENEMY_CONFIG.defaultScale
+        : sp.kind === 'raider_chief'
+          ? RAIDER_CHIEF_CONFIG.defaultScale
+          : sp.kind === 'dazhuang'
       ? RAID_COMBAT_CONFIG.dazhuang.defaultScale
       : sp.kind === 'wasteland_hound'
         ? WASTELAND_HOUND_CONFIG.defaultScale
@@ -1260,13 +1283,22 @@ function clearCurrentLayer(): void {
   notify('已清空当前图层');
 }
 
-function saveToBrowser(): void {
-  if (doc.value.mode === 'prefab' && !doc.value.prefabMeta) {
-    doc.value.prefabMeta = { ...DEFAULT_PREFAB_META };
+async function saveToBrowser(): Promise<void> {
+  if (doc.value.mode === 'prefab') {
+    if (!doc.value.prefabMeta) {
+      doc.value.prefabMeta = { ...DEFAULT_PREFAB_META };
+    }
+    const res = await savePrefabToSource(doc.value);
+    prefabDb.value = res.entries;
+    if (res.ok) {
+      notify(`已覆盖写入源码：src/data/prefabs/${doc.value.id}.json`);
+    } else {
+      notify(`写入源码失败（请确认在 vite dev 下运行）：${res.error ?? '未知错误'}`);
+    }
+    return;
   }
   savedList.value = saveMapToStorage(doc.value);
-  prefabDb.value = getMergedPrefabDatabase();
-  notify(`已保存到蓝图数据库：${doc.value.name}`);
+  notify(`已保存固定关卡：${doc.value.name}`);
 }
 
 function openDatabaseModal(): void {
@@ -1276,35 +1308,25 @@ function openDatabaseModal(): void {
   showLoadModal.value = true;
 }
 
-function createNewPrefab(): void {
+async function createNewPrefab(): Promise<void> {
   const next = createEmptyMapDocument('prefab', `自定义据点_${prefabDb.value.length + 1}`);
   next.prefabMeta = { ...DEFAULT_PREFAB_META };
   ensureWallGrid(next);
-  savedList.value = saveMapToStorage(next);
-  prefabDb.value = getMergedPrefabDatabase();
+  const res = await savePrefabToSource(next);
+  prefabDb.value = res.entries;
   loadDoc(next);
 }
 
-function duplicatePrefab(source: MapDocument): void {
+async function duplicatePrefab(source: MapDocument): Promise<void> {
   const clone = JSON.parse(JSON.stringify(source)) as MapDocument;
   clone.id = `prefab_${Date.now().toString(36)}`;
   clone.name = `${source.name} (副本)`;
   clone.mode = 'prefab';
   clone.prefabMeta = { ...DEFAULT_PREFAB_META, ...source.prefabMeta };
   ensureWallGrid(clone);
-  savedList.value = saveMapToStorage(clone);
-  prefabDb.value = getMergedPrefabDatabase();
+  const res = await savePrefabToSource(clone);
+  prefabDb.value = res.entries;
   loadDoc(clone);
-}
-
-function restoreBuiltin(id: string): void {
-  prefabDb.value = resetBuiltinPrefab(id);
-  savedList.value = loadSavedMaps();
-  if (doc.value.id === id) {
-    const found = prefabDb.value.find((e) => e.doc.id === id);
-    if (found) loadDoc(found.doc);
-  }
-  notify('已恢复内置蓝图默认配置');
 }
 
 function loadDoc(target: MapDocument): void {
@@ -1325,9 +1347,10 @@ function loadDoc(target: MapDocument): void {
   notify(`已加载：${doc.value.name}`);
 }
 
-function removeSaved(id: string): void {
+async function removeSaved(id: string): Promise<void> {
   savedList.value = deleteSavedMap(id);
-  prefabDb.value = getMergedPrefabDatabase();
+  const res = await deletePrefabFromSource(id);
+  prefabDb.value = res.entries;
 }
 
 function downloadJson(filename: string, data: unknown): void {
@@ -1378,7 +1401,13 @@ function handlePlaytest(): void {
 
 function confirmPlaytest(): void {
   showPlaytestModal.value = false;
-  saveMapToStorage(doc.value);
+  if (doc.value.mode === 'prefab') {
+    void savePrefabToSource(doc.value).then((res) => {
+      prefabDb.value = res.entries;
+    });
+  } else {
+    saveMapToStorage(doc.value);
+  }
   const testDoc: MapDocument = JSON.parse(JSON.stringify(doc.value));
   const hasPlayerSpawn = testDoc.spawns.some((s) => s.kind === 'player_spawn');
   if (!hasPlayerSpawn) {
@@ -1513,17 +1542,76 @@ function draw(): void {
     ctx.fillText(`撤离: ${ex.label}`, ex.x, ex.y + 4);
   }
 
-  // 6. Props
+  // 6 & 7. 16px-sliced seamless walls + all props sorted by bottom-edge Y
+  const mapW = doc.value.cols * ts;
+  const mapH = doc.value.rows * ts;
+  let wallBuf = (draw as unknown as { _wallBuf?: HTMLCanvasElement })._wallBuf;
+  if (!wallBuf) {
+    wallBuf = document.createElement('canvas');
+    (draw as unknown as { _wallBuf?: HTMLCanvasElement })._wallBuf = wallBuf;
+  }
+  if (wallBuf.width !== mapW || wallBuf.height !== mapH) {
+    wallBuf.width = mapW;
+    wallBuf.height = mapH;
+  }
+  const wCtx = wallBuf.getContext('2d');
+  if (wCtx) {
+    wCtx.clearRect(0, 0, mapW, mapH);
+    drawSeamlessWallGrid(wCtx, wg, doc.value.cols, doc.value.rows, ts, 1);
+  }
+
+  const STRIP_H = 16;
+  const ySortList: { sortY: number; draw: () => void }[] = [];
+  for (let gy = 0; gy < doc.value.rows; gy++) {
+    let hasWall = false;
+    const rowBase = gy * doc.value.cols;
+    for (let gx = 0; gx < doc.value.cols; gx++) {
+      if ((wg[rowBase + gx] ?? 0) > 0) {
+        hasWall = true;
+        break;
+      }
+    }
+    if (hasWall && wCtx) {
+      const rowTop = gy * ts;
+      for (let off = 0; off < ts; off += STRIP_H) {
+        const sy = rowTop + off;
+        const sh = Math.min(STRIP_H, ts - off);
+        ySortList.push({
+          sortY: sy + sh,
+          draw: () => {
+            ctx.drawImage(wallBuf!, 0, sy, mapW, sh, 0, sy, mapW, sh);
+          },
+        });
+      }
+    }
+  }
+
   for (const p of doc.value.props) {
     const def = propDefMap.get(p.key);
     const img = def ? getImage(def.src) : null;
-    if (img) {
-      ctx.drawImage(img, p.x - img.naturalWidth / 2, p.y - img.naturalHeight / 2);
-    } else {
-      ctx.fillStyle = '#4f5d6b';
-      ctx.fillRect(p.x - 20, p.y - 16, 40, 32);
-    }
-    if (showHitboxes.value && !p.isGround && p.hitboxW > 0 && p.hitboxH > 0) {
+    const halfH = img ? img.naturalHeight / 2 : 16;
+    ySortList.push({
+      sortY: p.y + halfH,
+      draw: () => {
+        if (img) {
+          ctx.drawImage(img, p.x - img.naturalWidth / 2, p.y - img.naturalHeight / 2);
+        } else {
+          ctx.fillStyle = '#4f5d6b';
+          ctx.fillRect(p.x - 20, p.y - 16, 40, 32);
+        }
+      },
+    });
+  }
+
+  ySortList.sort((a, b) => a.sortY - b.sortY);
+  for (const item of ySortList) {
+    item.draw();
+  }
+
+  // 7.2 Prop hitboxes overlay (drawn above walls & props for clear editing)
+  if (showHitboxes.value) {
+    for (const p of doc.value.props) {
+      if (p.isGround || p.hitboxW <= 0 || p.hitboxH <= 0) continue;
       const rx = p.x - p.hitboxW / 2;
       const ry = p.y - p.hitboxH / 2;
       if (p.ignoreCollision) {
@@ -1546,9 +1634,6 @@ function draw(): void {
       }
     }
   }
-
-  // 7. Seamless auto-tiled walls!
-  drawSeamlessWallGrid(ctx, wg, doc.value.cols, doc.value.rows, ts, 1);
 
   // 7.5 Invisible air-wall colliders overlay
   if (showColliders.value && doc.value.colliders && doc.value.colliders.length > 0) {
@@ -2579,7 +2664,7 @@ onUnmounted(() => {
                 <div class="s-name">
                   {{ entry.doc.name }}
                   <span class="db-badge" :class="entry.source">
-                    {{ entry.source === 'builtin' ? '内置' : entry.source === 'modified' ? '内置·已修改' : '自定义' }}
+                    {{ entry.source === 'builtin' ? '内置' : '自定义' }}
                   </span>
                   <span class="db-badge" :class="entry.doc.prefabMeta?.allowInRandomPool !== false ? 'pool-on' : 'pool-off'">
                     {{ entry.doc.prefabMeta?.allowInRandomPool !== false ? '入池中' : '已停用' }}
@@ -2601,14 +2686,7 @@ onUnmounted(() => {
                 <button class="tb-btn accent-blue" @click="loadDoc(entry.doc)">编辑</button>
                 <button class="tb-btn" @click="duplicatePrefab(entry.doc)">复制</button>
                 <button
-                  v-if="entry.source === 'modified'"
-                  class="tb-btn danger-sm"
-                  @click="restoreBuiltin(entry.doc.id)"
-                >
-                  恢复默认
-                </button>
-                <button
-                  v-else-if="entry.source === 'custom'"
+                  v-if="entry.source === 'custom'"
                   class="tb-btn danger-sm"
                   @click="removeSaved(entry.doc.id)"
                 >

@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue';
+import { defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type Phaser from 'phaser';
 import HideoutScreen from '@/components/HideoutScreen.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
+import LoginModal from '@/components/LoginModal.vue';
 import RaidHud from '@/components/RaidHud.vue';
 import RaidLoadingOverlay from '@/components/RaidLoadingOverlay.vue';
 import RaidResultModal from '@/components/RaidResultModal.vue';
 import TitleScreen from '@/components/TitleScreen.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
+import { useAuthStore } from '@/core/authStore';
 import { eventBus } from '@/core/eventBus';
 import { useGameStore } from '@/core/gameStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
@@ -17,9 +19,11 @@ const MapEditor = SHOW_DEV_TOOLS
   ? defineAsyncComponent(() => import('@/components/MapEditor.vue'))
   : null;
 
+const auth = useAuthStore();
 const store = useGameStore();
 const showTitle = ref(true);
 const showEditor = ref(false);
+const dismissPortraitHint = ref(false);
 const customMapDoc = ref<MapDocument | null>(null);
 const playtestOpts = ref<PlaytestOptions | null>(null);
 const phaserContainer = ref<HTMLElement | null>(null);
@@ -32,8 +36,17 @@ function handlePlaytestMap(doc: MapDocument, opts?: PlaytestOptions): void {
   playtestOpts.value = opts ?? null;
   showEditor.value = false;
   showTitle.value = false;
-  store.startRaid();
+  store.startRaid(true);
 }
+
+function handleBeforeUnload(e: BeforeUnloadEvent): void {
+  if (store.inRaid && store.activeRaid) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+}
+
+window.addEventListener('beforeunload', handleBeforeUnload);
 
 const unbindTab = eventBus.on('inventory:toggle', (open) => {
   store.inventoryOpen = open;
@@ -62,7 +75,9 @@ watch(
           pt ? pt.ammoName : store.activeAmmoDef.shortName,
           customMapDoc.value,
           pt ? pt.reserveAmmo : store.realReserveAmmo,
-          Boolean(pt?.godMode)
+          Boolean(pt?.godMode),
+          store.selectedOperatorId,
+          store.getOperatorSkillLevels(store.selectedOperatorId)
         );
       }
     } else {
@@ -78,7 +93,12 @@ watch(
   }
 );
 
+onMounted(() => {
+  void auth.initAuth();
+});
+
 onUnmounted(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload);
   unbindTab();
   unbindReady();
   if (gameInstance) {
@@ -89,17 +109,21 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <TitleScreen v-if="showTitle && !(SHOW_DEV_TOOLS && showEditor) && !store.inRaid" @enter="showTitle = false" />
+  <TitleScreen
+    v-if="showTitle && !(SHOW_DEV_TOOLS && auth.isAdmin && showEditor) && !store.inRaid"
+    @enter="showTitle = false"
+    @open-editor="SHOW_DEV_TOOLS && auth.isAdmin && (showEditor = true)"
+  />
   <component
     :is="MapEditor"
-    v-else-if="SHOW_DEV_TOOLS && MapEditor && showEditor && !store.inRaid"
+    v-else-if="SHOW_DEV_TOOLS && auth.isAdmin && MapEditor && showEditor && !store.inRaid"
     @close="showEditor = false"
     @playtest="handlePlaytestMap"
   />
   <HideoutScreen
     v-else-if="!store.inRaid"
     @back-title="showTitle = true"
-    @open-editor="SHOW_DEV_TOOLS && (showEditor = true)"
+    @open-editor="SHOW_DEV_TOOLS && auth.isAdmin && (showEditor = true)"
   />
 
   <div v-else class="raid-viewport">
@@ -109,18 +133,85 @@ onUnmounted(() => {
     <RaidResultModal />
     <RaidLoadingOverlay v-if="raidLoading" :ready="raidReady" @done="raidLoading = false" />
   </div>
+
+  <!-- 账号登录 / 注册弹窗 -->
+  <LoginModal v-if="auth.authChecked && !auth.isLoggedIn" />
+
+  <!-- 手机竖屏横置提示 -->
+  <div v-if="!dismissPortraitHint" class="portrait-lock-overlay">
+    <div class="portrait-card">
+      <div class="portrait-icon">📱↻</div>
+      <div class="portrait-title">ISAC // 建议横屏游玩</div>
+      <div class="portrait-desc">请将设备旋转至横向，以获得最佳双摇杆战斗与背包操作视野。</div>
+      <button type="button" class="portrait-dismiss" @click="dismissPortraitHint = true">
+        仍要继续
+      </button>
+    </div>
+  </div>
 </template>
 
 <style scoped>
 .raid-viewport {
   position: relative;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: #14181c;
+  touch-action: none;
 }
 .phaser-host {
   width: 100%;
   height: 100%;
+  touch-action: none;
+}
+.portrait-lock-overlay {
+  display: none;
+}
+@media (orientation: portrait) and (max-width: 767px) {
+  .portrait-lock-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(7, 9, 12, 0.94);
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+}
+.portrait-card {
+  max-width: 320px;
+  background: rgba(14, 18, 24, 0.96);
+  border: 1px solid rgba(255, 140, 26, 0.55);
+  border-left: 3px solid #ff8c1a;
+  padding: 22px 20px;
+  text-align: center;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+}
+.portrait-icon {
+  font-size: 40px;
+  margin-bottom: 10px;
+}
+.portrait-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #ff9f40;
+  margin-bottom: 8px;
+}
+.portrait-desc {
+  font-size: 13px;
+  color: #b8c4d0;
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+.portrait-dismiss {
+  background: rgba(255, 140, 26, 0.16);
+  border: 1px solid rgba(255, 140, 26, 0.6);
+  color: #ff9f40;
+  padding: 8px 18px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 </style>

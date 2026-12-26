@@ -1,0 +1,21 @@
+{
+  "frameWidth": 256,
+  "frameHeight": 192,
+  "views": [
+    "front",
+    "side"
+  ],
+  "containers": [
+    "container_parcel_box",
+    "container_locker_cabinet",
+    "container_military_crate",
+    "container_high_tier_safe"
+  ],
+  "fieldProps": [
+    "prop_sandbag_stack",
+    "prop_sandbag_h",
+    "prop_sandbag_corner",
+    "prop_truck_military"
+  ],
+  "status": "补充正面和侧面素材，未接入地图逻辑"
+}

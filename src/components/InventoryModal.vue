@@ -14,8 +14,25 @@ import { getUpgradePoints } from '@/systems/WeaponUpgradeSystem';
 
 const CONTAINER_COLS = 6;
 const CONTAINER_ROWS = 6;
-const CARRY_CELL_PX = 40;
-const CONTAINER_CELL_PX = 42;
+const vpSize = ref({
+  w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+  h: typeof window !== 'undefined' ? window.innerHeight : 720,
+});
+function syncVpSize(): void {
+  vpSize.value = { w: window.innerWidth, h: window.innerHeight };
+}
+const isCompactViewport = computed(() => vpSize.value.w <= 1024 || vpSize.value.h <= 580);
+const carryCellPx = computed(() => {
+  if (!isCompactViewport.value) return 40;
+  const colW = store.activeContainer ? Math.floor(vpSize.value.w * 0.46) : Math.min(340, Math.floor(vpSize.value.w * 0.85));
+  const totalCols = Math.max(7, store.pocketCols + store.safeCols);
+  return Math.max(22, Math.min(34, Math.floor((colW - 36) / totalCols)));
+});
+const containerCellPx = computed(() => {
+  if (!isCompactViewport.value) return 42;
+  const colW = Math.floor(vpSize.value.w * 0.46);
+  return Math.max(24, Math.min(36, Math.floor((colW - 32) / CONTAINER_COLS)));
+});
 
 const store = useGameStore();
 const searchingUid = ref<string | null>(null);
@@ -111,6 +128,60 @@ const hoverSlot = ref<EquipSlot | null>(null);
 const hoverCharacter = ref(false);
 const tooltipItem = ref<InventoryItem | null>(null);
 const tooltipPos = ref({ x: 0, y: 0 });
+const selectedCarry = ref<{ target: CarryTarget; uid: string } | null>(null);
+
+const selectedCarryItemObj = computed<InventoryItem | null>(() => {
+  if (!selectedCarry.value) return null;
+  const list =
+    selectedCarry.value.target === 'pocket'
+      ? store.pockets
+      : selectedCarry.value.target === 'safe'
+        ? store.safeBox
+        : store.raidBackpack;
+  return list.find((i) => i.uid === selectedCarry.value?.uid) ?? null;
+});
+
+const selectedCarryDef = computed(() =>
+  selectedCarryItemObj.value ? getItemDef(selectedCarryItemObj.value.defId) : null
+);
+
+const selectedCarryCanUse = computed(() => {
+  const def = selectedCarryDef.value;
+  if (!def) return false;
+  return Boolean(def.equipSlot || def.category === 'med' || def.category === 'ammo');
+});
+
+function selectCarryItem(target: CarryTarget, item: InventoryItem): void {
+  if (selectedCarry.value?.uid === item.uid && selectedCarry.value?.target === target) {
+    selectedCarry.value = null;
+    return;
+  }
+  selectedCarry.value = { target, uid: item.uid };
+}
+
+function onSelectedUse(): void {
+  if (!selectedCarry.value || !selectedCarryItemObj.value) return;
+  store.useBackpackItem(selectedCarryItemObj.value.uid);
+  selectedCarry.value = null;
+}
+
+function onSelectedMove(dest: CarryTarget): void {
+  if (!selectedCarry.value) return;
+  if (store.autoTransferGridItem(selectedCarry.value.target, dest, selectedCarry.value.uid)) {
+    selectedCarry.value = { target: dest, uid: selectedCarry.value.uid };
+  }
+}
+
+function onSelectedRotate(): void {
+  if (!selectedCarry.value) return;
+  store.rotateItemInGrid(selectedCarry.value.target, selectedCarry.value.uid);
+}
+
+function onSelectedDrop(): void {
+  if (!selectedCarry.value) return;
+  store.dropBackpackItem(selectedCarry.value.uid);
+  selectedCarry.value = null;
+}
 
 function updateTooltipPos(e: MouseEvent): void {
   const pad = 14;
@@ -209,11 +280,13 @@ function handleModalKey(e: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', handleModalKey, true);
+  window.addEventListener('resize', syncVpSize);
 });
 
 onUnmounted(() => {
   clearRevealTimer();
   window.removeEventListener('keydown', handleModalKey, true);
+  window.removeEventListener('resize', syncVpSize);
 });
 
 function onDragStartItem(
@@ -226,7 +299,7 @@ function onDragStartItem(
     return;
   }
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  const cellPx = source === 'container' ? CONTAINER_CELL_PX : CARRY_CELL_PX;
+  const cellPx = source === 'container' ? containerCellPx.value : carryCellPx.value;
   activeDrag.value = {
     source,
     uid: item.uid,
@@ -251,9 +324,9 @@ function onDragStartSlot(e: DragEvent, slot: EquipSlot, defId: string | null): v
     uid: slot,
     defId,
     rotated: false,
-    grabX: (def.gridW * CARRY_CELL_PX) / 2,
-    grabY: (def.gridH * CARRY_CELL_PX) / 2,
-    cellPx: CARRY_CELL_PX,
+    grabX: (def.gridW * carryCellPx.value) / 2,
+    grabY: (def.gridH * carryCellPx.value) / 2,
+    cellPx: carryCellPx.value,
   };
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = 'move';
@@ -266,7 +339,7 @@ function onDragOverTarget(e: DragEvent, target: GridTarget, cols: number, rows: 
   e.preventDefault();
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const { w, h } = getEffSize(activeDrag.value.defId, activeDrag.value.rotated);
-  const targetCellPx = target === 'container' ? CONTAINER_CELL_PX : CARRY_CELL_PX;
+  const targetCellPx = target === 'container' ? containerCellPx.value : carryCellPx.value;
   const scale = targetCellPx / activeDrag.value.cellPx;
   const gx = Math.round((e.clientX - rect.left - activeDrag.value.grabX * scale) / targetCellPx);
   const gy = Math.round((e.clientY - rect.top - activeDrag.value.grabY * scale) / targetCellPx);
@@ -380,7 +453,7 @@ function previewStyle(
   y: number,
   defId: string,
   rotated = false,
-  cellPx = CARRY_CELL_PX
+  cellPx = carryCellPx.value
 ): Record<string, string> {
   const { w, h } = getEffSize(defId, rotated);
   return {
@@ -591,10 +664,10 @@ function previewStyle(
               <div
                 class="bag-grid"
                 :style="{
-                  width: `${store.pocketCols * CARRY_CELL_PX}px`,
-                  height: `${store.pocketRows * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${store.pocketCols}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${store.pocketRows}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.pocketCols * carryCellPx}px`,
+                  height: `${store.pocketRows * carryCellPx}px`,
+                  gridTemplateColumns: `repeat(${store.pocketCols}, ${carryCellPx}px)`,
+                  gridTemplateRows: `repeat(${store.pocketRows}, ${carryCellPx}px)`,
                 }"
                 @dragover="onDragOverTarget($event, 'pocket', store.pocketCols, store.pocketRows)"
                 @dragleave="hoverGrid = null"
@@ -611,14 +684,18 @@ function previewStyle(
                   v-for="item in store.pockets"
                   :key="item.uid"
                   class="grid-item"
-                  :class="`rarity-${getItemDef(item.defId).rarity}`"
-                  :style="itemStyle(item, CARRY_CELL_PX)"
+                  :class="[
+                    `rarity-${getItemDef(item.defId).rarity}`,
+                    { 'is-selected': selectedCarry?.uid === item.uid && selectedCarry?.target === 'pocket' },
+                  ]"
+                  :style="itemStyle(item, carryCellPx)"
                   draggable="true"
                   @dragstart="onDragStartItem($event, 'pocket', item)"
                   @dragend="clearDrag"
                   @mouseenter="hoveredItem = { container: 'pocket', uid: item.uid }; onHoverItem(item, $event)"
                   @mousemove="onMoveItem(item, $event)"
                   @mouseleave="hoveredItem = null; onLeaveItem()"
+                  @click.stop="selectCarryItem('pocket', item)"
                   @dblclick="store.useBackpackItem(item.uid)"
                 >
                   <img
@@ -643,10 +720,10 @@ function previewStyle(
               <div
                 class="bag-grid safe-border"
                 :style="{
-                  width: `${store.safeCols * CARRY_CELL_PX}px`,
-                  height: `${store.safeRows * CARRY_CELL_PX}px`,
-                  gridTemplateColumns: `repeat(${store.safeCols}, ${CARRY_CELL_PX}px)`,
-                  gridTemplateRows: `repeat(${store.safeRows}, ${CARRY_CELL_PX}px)`,
+                  width: `${store.safeCols * carryCellPx}px`,
+                  height: `${store.safeRows * carryCellPx}px`,
+                  gridTemplateColumns: `repeat(${store.safeCols}, ${carryCellPx}px)`,
+                  gridTemplateRows: `repeat(${store.safeRows}, ${carryCellPx}px)`,
                 }"
                 @dragover="onDragOverTarget($event, 'safe', store.safeCols, store.safeRows)"
                 @dragleave="hoverGrid = null"
@@ -663,14 +740,18 @@ function previewStyle(
                   v-for="item in store.safeBox"
                   :key="item.uid"
                   class="grid-item"
-                  :class="`rarity-${getItemDef(item.defId).rarity}`"
-                  :style="itemStyle(item, CARRY_CELL_PX)"
+                  :class="[
+                    `rarity-${getItemDef(item.defId).rarity}`,
+                    { 'is-selected': selectedCarry?.uid === item.uid && selectedCarry?.target === 'safe' },
+                  ]"
+                  :style="itemStyle(item, carryCellPx)"
                   draggable="true"
                   @dragstart="onDragStartItem($event, 'safe', item)"
                   @dragend="clearDrag"
                   @mouseenter="hoveredItem = { container: 'safe', uid: item.uid }; onHoverItem(item, $event)"
                   @mousemove="onMoveItem(item, $event)"
                   @mouseleave="hoveredItem = null; onLeaveItem()"
+                  @click.stop="selectCarryItem('safe', item)"
                   @dblclick="store.useBackpackItem(item.uid)"
                 >
                   <img
@@ -698,10 +779,10 @@ function previewStyle(
             <div
               class="bag-grid"
               :style="{
-                width: `${store.bagCols * CARRY_CELL_PX}px`,
-                height: `${store.bagRows * CARRY_CELL_PX}px`,
-                gridTemplateColumns: `repeat(${store.bagCols}, ${CARRY_CELL_PX}px)`,
-                gridTemplateRows: `repeat(${store.bagRows}, ${CARRY_CELL_PX}px)`,
+                width: `${store.bagCols * carryCellPx}px`,
+                height: `${store.bagRows * carryCellPx}px`,
+                gridTemplateColumns: `repeat(${store.bagCols}, ${carryCellPx}px)`,
+                gridTemplateRows: `repeat(${store.bagRows}, ${carryCellPx}px)`,
               }"
               @dragover="onDragOverTarget($event, 'bag', store.bagCols, store.bagRows)"
               @dragleave="hoverGrid = null"
@@ -718,14 +799,18 @@ function previewStyle(
                 v-for="item in store.raidBackpack"
                 :key="item.uid"
                 class="grid-item"
-                :class="`rarity-${getItemDef(item.defId).rarity}`"
-                :style="itemStyle(item, CARRY_CELL_PX)"
+                :class="[
+                  `rarity-${getItemDef(item.defId).rarity}`,
+                  { 'is-selected': selectedCarry?.uid === item.uid && selectedCarry?.target === 'bag' },
+                ]"
+                :style="itemStyle(item, carryCellPx)"
                 draggable="true"
                 @dragstart="onDragStartItem($event, 'bag', item)"
                 @dragend="clearDrag"
                 @mouseenter="hoveredItem = { container: 'bag', uid: item.uid }; onHoverItem(item, $event)"
                 @mousemove="onMoveItem(item, $event)"
                 @mouseleave="hoveredItem = null; onLeaveItem()"
+                @click.stop="selectCarryItem('bag', item)"
                 @dblclick="store.useBackpackItem(item.uid)"
               >
                 <img
@@ -742,7 +827,34 @@ function previewStyle(
           </div>
         </div>
 
-        <div class="hint-bar">双击药品/弹药/装备使用 · 按 [R] 旋转 · 高价值拖入安全箱</div>
+        <div v-if="selectedCarry && selectedCarryItemObj && selectedCarryDef" class="touch-action-bar">
+          <span class="ta-name">{{ selectedCarryDef.shortName }}</span>
+          <div class="ta-btns">
+            <button v-if="selectedCarryCanUse" type="button" class="ta-btn primary" @click="onSelectedUse">
+              使用/装备
+            </button>
+            <button
+              v-if="selectedCarry.target !== 'safe'"
+              type="button"
+              class="ta-btn"
+              @click="onSelectedMove('safe')"
+            >
+              存安全箱
+            </button>
+            <button
+              v-if="selectedCarry.target === 'safe' && store.bagCols > 0"
+              type="button"
+              class="ta-btn"
+              @click="onSelectedMove('bag')"
+            >
+              移入背包
+            </button>
+            <button type="button" class="ta-btn" @click="onSelectedRotate">旋转</button>
+            <button type="button" class="ta-btn danger" @click="onSelectedDrop">丢弃</button>
+          </div>
+        </div>
+
+        <div class="hint-bar">点击物品可快捷操作 · 双击使用 · 按 [R] 旋转 · 高价值存安全箱</div>
       </section>
 
       <!-- Right: 6x6 Loot Container (only shown when looting) -->
@@ -765,10 +877,10 @@ function previewStyle(
           <div
             class="bag-grid"
             :style="{
-              width: `${CONTAINER_COLS * CONTAINER_CELL_PX}px`,
-              height: `${CONTAINER_ROWS * CONTAINER_CELL_PX}px`,
-              gridTemplateColumns: `repeat(${CONTAINER_COLS}, ${CONTAINER_CELL_PX}px)`,
-              gridTemplateRows: `repeat(${CONTAINER_ROWS}, ${CONTAINER_CELL_PX}px)`,
+              width: `${CONTAINER_COLS * containerCellPx}px`,
+              height: `${CONTAINER_ROWS * containerCellPx}px`,
+              gridTemplateColumns: `repeat(${CONTAINER_COLS}, ${containerCellPx}px)`,
+              gridTemplateRows: `repeat(${CONTAINER_ROWS}, ${containerCellPx}px)`,
             }"
             @dragover="onDragOverTarget($event, 'container', CONTAINER_COLS, CONTAINER_ROWS)"
             @dragleave="hoverGrid = null"
@@ -783,7 +895,7 @@ function previewStyle(
               v-if="activeDrag && hoverGrid?.target === 'container'"
               class="drop-preview"
               :class="isPreviewValid('container', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-              :style="previewStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, activeDrag.rotated, CONTAINER_CELL_PX)"
+              :style="previewStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, activeDrag.rotated, containerCellPx)"
             ></div>
             <div
               v-for="item in store.activeContainer.items"
@@ -794,7 +906,7 @@ function previewStyle(
                   ? 'unrevealed'
                   : `revealed rarity-${getItemDef(item.defId).rarity}`
               "
-              :style="itemStyle(item, CONTAINER_CELL_PX)"
+              :style="itemStyle(item, containerCellPx)"
               :draggable="item.revealed !== false"
               @dragstart="onDragStartItem($event, 'container', item)"
               @dragend="clearDrag"
@@ -1106,19 +1218,20 @@ function previewStyle(
 }
 .bag-grid {
   position: relative;
+  box-sizing: content-box;
   display: grid;
   background: #0c0f13;
   border: 1px solid #2a333e;
 }
 .bag-cell {
-  width: 40px;
-  height: 40px;
+  width: 100%;
+  height: 100%;
   border-right: 1px solid #1c222a;
   border-bottom: 1px solid #1c222a;
 }
 .container-cell {
-  width: 42px;
-  height: 42px;
+  width: 100%;
+  height: 100%;
   border-right: 1px solid #1c222a;
   border-bottom: 1px solid #1c222a;
 }
@@ -1271,5 +1384,92 @@ function previewStyle(
 .tt-affix-line {
   font-size: 10px;
   line-height: 1.35;
+}
+.grid-item.is-selected {
+  outline: 2px solid #ff9f40;
+  outline-offset: -1px;
+  box-shadow: 0 0 12px rgba(255, 159, 64, 0.55);
+  z-index: 4;
+}
+.touch-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: rgba(255, 122, 0, 0.12);
+  border: 1px solid rgba(255, 140, 26, 0.45);
+  border-left: 3px solid #ff8c1a;
+  flex-wrap: wrap;
+}
+.ta-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ff9f40;
+}
+.ta-btns {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ta-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 22, 29, 0.92);
+  border: 1px solid rgba(175, 192, 212, 0.35);
+  color: #e4ebf2;
+  cursor: pointer;
+}
+.ta-btn.primary {
+  background: rgba(46, 204, 113, 0.22);
+  border-color: #2ecc71;
+  color: #7ef7b2;
+}
+.ta-btn.danger {
+  background: rgba(255, 59, 48, 0.18);
+  border-color: rgba(255, 59, 48, 0.55);
+  color: #ff8e88;
+}
+
+@media (max-height: 580px), (max-width: 1024px), (pointer: coarse) {
+  .modal-backdrop {
+    align-items: flex-start;
+    padding: 6px;
+    overflow-y: auto;
+  }
+  .inv-shell {
+    max-height: none;
+    margin: auto 0;
+  }
+  .inv-shell.has-container {
+    width: min(760px, 98vw);
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .panel {
+    padding: 7px 8px;
+    gap: 5px;
+    min-width: 0;
+  }
+  .panel h2 {
+    font-size: 12px;
+  }
+  .bag-head,
+  .hint-bar,
+  .slot-title {
+    font-size: 9px;
+  }
+  .slot-name {
+    font-size: 10px;
+  }
+  .bag-grid-wrap,
+  .container-grid-wrap {
+    overflow: visible;
+    max-width: 100%;
+  }
+  .g-drop {
+    opacity: 0.85;
+  }
 }
 </style>

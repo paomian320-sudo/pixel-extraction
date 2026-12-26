@@ -185,6 +185,8 @@ export const RAID_COMBAT_CONFIG = {
   extractDurationMs: 5000,
   /** 玩家基础最大生命值 */
   playerMaxHp: 100,
+  /** 护甲维修每次损耗的最大耐久比例（0 = 维修不掉耐久上限，0.1 = 每次维修上限 -10%） */
+  repairMaxDecayRate: 0,
   /** 玩家基础最大耐力值 */
   playerMaxStamina: 100,
   /** 普通行走速度（像素/秒） */

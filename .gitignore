@@ -4,3 +4,8 @@ dist/
 *.local
 .vscode/
 .idea/
+deploy-bundle.tar.gz
+server/*.db
+server/*.db-shm
+server/*.db-wal
+output/

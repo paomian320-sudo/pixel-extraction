@@ -8,7 +8,10 @@ import {
   CARRION_CRAWLER_CONFIG,
   ENEMY_AFFIX_CONFIG,
   HEAVY_GUNNER_CONFIG,
+  RAIDER_CHIEF_CONFIG,
+  SHIELD_ENEMY_CONFIG,
   SMUGGLER_ENEMY_CONFIG,
+  SNIPER_ENEMY_CONFIG,
   WASTELAND_HOUND_CONFIG,
 } from '@/config/enemyConfig';
 import {
@@ -23,6 +26,12 @@ import {
   rollAffixesForRole,
   type EnemyAffixId,
 } from '@/data/enemyAffixes';
+import {
+  GENZI_OPERATOR_CONFIG,
+  getGenziEffectiveStats,
+  type OperatorSkillLevels,
+} from '@/config/operatorConfig';
+import { getOperatorDef } from '@/data/operators';
 import { eventBus } from '@/core/eventBus';
 import { getRandomPoolPrefabs } from '@/data/prefabDatabase';
 import { calcAmmoDamage } from '@/data/ammo';
@@ -37,6 +46,7 @@ import type {
   LootContainerData,
 } from '@/data/types';
 import { rollWeaponAffixes } from '@/data/weaponAffixes';
+import { rollArmorAffixes } from '@/data/armorAffixes';
 import { CharacterRig } from '@/game/entities/CharacterRig';
 import {
   applyDamageToArmorState,
@@ -44,6 +54,7 @@ import {
   MELEE_DAMAGE,
 } from '@/systems/ArmorCombat';
 import { type AggregatedWeaponAffixes } from '@/systems/WeaponAffixSystem';
+import { aggregateArmorAffixes, type AggregatedArmorAffixes } from '@/systems/ArmorAffixSystem';
 import {
   applyUpgradesToBallistics,
   type EffectiveWeaponBallistics,
@@ -97,6 +108,9 @@ type EnemyRank =
   | 'militia_pipe'
   | 'militia_bat'
   | 'heavy_gunner'
+  | 'sniper'
+  | 'shield'
+  | 'raider_chief'
   | 'dazhuang'
   | 'wasteland_hound'
   | 'acid_sac_beast'
@@ -203,6 +217,11 @@ interface EnemyEntity {
   hgPhase?: 'idle' | 'walk' | 'windup' | 'fire' | 'cooldown';
   hgPhaseUntil?: number;
   hgAmmo?: number;
+  sniperPhase?: 'walk' | 'aim' | 'cooldown';
+  sniperPhaseUntil?: number;
+  aimLine?: Phaser.GameObjects.Graphics | null;
+  shieldBlockUntil?: number;
+  chiefEnraged?: boolean;
   pounceCooldownUntil?: number;
   lifestealCdUntil?: number;
   // Mutants state
@@ -342,10 +361,17 @@ function placeIn6x6(placed: InventoryItem[], defId: string, quantity: number, re
                 tierWeights: WEAPON_AFFIX_CONFIG.tierWeights,
               })
             : undefined;
+        const rolledArmorAffixes =
+          def.category === 'gear' && (def.equipSlot === 'head' || def.equipSlot === 'body')
+            ? rollArmorAffixes(def.equipSlot)
+            : undefined;
         placed.push({
           uid: makeUid(),
           defId,
           quantity,
+          ...(rolledArmorAffixes && rolledArmorAffixes.length > 0
+            ? { armorAffixes: rolledArmorAffixes }
+            : {}),
           gridX: x,
           gridY: y,
           revealed,
@@ -433,7 +459,19 @@ export class RaidScene extends Phaser.Scene {
     TWO: Phaser.Input.Keyboard.Key;
     FOUR: Phaser.Input.Keyboard.Key;
     FIVE: Phaser.Input.Keyboard.Key;
+    Q: Phaser.Input.Keyboard.Key;
+    X: Phaser.Input.Keyboard.Key;
   };
+  private selectedOperatorId = 'default';
+  private selectedOperatorUpgrades: OperatorSkillLevels = { passive: 0, tactical: 0, ultimate: 0 };
+  private opIdleSinceMs = 0;
+  private opLastHealTickMs = 0;
+  private opLastHpSeen = 100;
+  private opQCdUntil = 0;
+  private opQActiveUntil = 0;
+  private opXCdUntil = 0;
+  private opXActiveUntil = 0;
+  private opUltAura: Phaser.GameObjects.Arc | null = null;
 
   private loadout: EquipmentLoadout = {
     head: null,
@@ -455,6 +493,15 @@ export class RaidScene extends Phaser.Scene {
   private isReloading = false;
   private reloadTimer: Phaser.Time.TimerEvent | null = null;
   private lastShotAt = 0;
+  private touchMoveVec = { x: 0, y: 0, sprint: false };
+  private touchAimState: { angle: number | null; active: boolean; firing: boolean } = {
+    angle: null,
+    active: false,
+    firing: false,
+  };
+  private touchAdsActive = false;
+  private useTouchAim = false;
+  private lastAimAngle = 0;
   private lastDryFireAt = 0;
   private wasLeftDown = false;
   private postReloadShotReady = false;
@@ -465,6 +512,13 @@ export class RaidScene extends Phaser.Scene {
   private playerBleedUntil = 0;
   private playerBleedTickAt = 0;
   private playerPoisonMedUntil = 0;
+  private lastPlayerDamagedAt = 0;
+  private emergencyCoatUsed = false;
+  private emergencyCoatUntil = 0;
+  private emptyMagFrenzyUntil = 0;
+  private lastArmorAutoRepairAt = 0;
+  private lastPlayerMoving = false;
+  private armorAffixAgg: AggregatedArmorAffixes = aggregateArmorAffixes(null, null);
   private lastExtractTickSound = 0;
   private isPausedByUi = false;
   private raidEnded = false;
@@ -509,6 +563,30 @@ export class RaidScene extends Phaser.Scene {
     this.initPlayerArmorStates(this.loadout);
     this.ammoLevel = (this.registry.get('initialAmmoLevel') as number) || 1;
     this.ammoName = (this.registry.get('initialAmmoName') as string) || 'Lv1弹';
+    this.selectedOperatorId = (this.registry.get('selectedOperatorId') as string) || 'default';
+    const rawOpUp = this.registry.get('selectedOperatorUpgrades') as Partial<OperatorSkillLevels> | null;
+    this.selectedOperatorUpgrades = {
+      passive: rawOpUp?.passive ?? 0,
+      tactical: rawOpUp?.tactical ?? 0,
+      ultimate: rawOpUp?.ultimate ?? 0,
+    };
+    this.opIdleSinceMs = 0;
+    this.opLastHealTickMs = 0;
+    this.opLastHpSeen = this.hp;
+    this.opQCdUntil = 0;
+    this.opQActiveUntil = 0;
+    this.opXCdUntil = 0;
+    this.opXActiveUntil = 0;
+    this.opUltAura = null;
+    this.playerPoisonMedUntil = 0;
+    this.lastPlayerDamagedAt = 0;
+    this.emergencyCoatUsed = false;
+    this.emergencyCoatUntil = 0;
+    this.emptyMagFrenzyUntil = 0;
+    this.lastArmorAutoRepairAt = 0;
+    this.armorAffixAgg = aggregateArmorAffixes(this.loadout.headAffixes, this.loadout.bodyAffixes);
+    this.maxStamina = Math.max(40, RAID_COMBAT_CONFIG.playerMaxStamina + this.armorAffixAgg.maxStaminaAdd);
+    this.stamina = this.maxStamina;
     const regReserve = this.registry.get('initialReserveAmmo');
     this.reserveAmmo =
       typeof regReserve === 'number' ? regReserve : ECONOMY_AND_STORAGE_CONFIG.initialReserveAmmo;
@@ -558,7 +636,15 @@ export class RaidScene extends Phaser.Scene {
       this.buildWastelandTerrain();
 
       // Layered Paper-Doll Player Rig (must exist before createMapLayout adds colliders)
-      this.playerRig = new CharacterRig(this, this.playerSpawn.x, this.playerSpawn.y, this.loadout);
+      const opDefEarly = getOperatorDef(this.selectedOperatorId);
+      this.playerRig = new CharacterRig(
+        this,
+        this.playerSpawn.x,
+        this.playerSpawn.y,
+        this.loadout,
+        opDefEarly.sheetKey,
+        opDefEarly.walkAnimKey
+      );
       this.createHeadAmmoWidgets();
       this.createMapLayout();
       this.pathfinder = new GridPathfinder(WORLD_W, WORLD_H, 64);
@@ -611,10 +697,16 @@ export class RaidScene extends Phaser.Scene {
     const mapH = customMap ? customMap.rows * customMap.tileSize : WORLD_H;
     this.cameras.main.setBounds(0, 0, mapW, mapH);
     this.cameras.main.startFollow(this.playerRig, true, 0.12, 0.12);
-    this.cameras.main.setZoom(0.8);
+    const applyResponsiveZoom = () => {
+      const compact = this.scale.height < 540 || this.scale.width < 920;
+      this.cameras.main.setZoom(compact ? 0.68 : 0.8);
+    };
+    applyResponsiveZoom();
+    this.scale.on('resize', applyResponsiveZoom);
+    this.input.addPointer(2);
 
     if (this.input.keyboard) {
-      this.keys = this.input.keyboard.addKeys('W,A,S,D,R,E,TAB,SHIFT,ONE,TWO,FOUR,FIVE') as typeof this.keys;
+      this.keys = this.input.keyboard.addKeys('W,A,S,D,R,E,TAB,SHIFT,ONE,TWO,FOUR,FIVE,Q,X') as typeof this.keys;
       this.input.keyboard.addCapture([Phaser.Input.Keyboard.KeyCodes.TAB]);
     }
     this.input.mouse?.disableContextMenu();
@@ -672,7 +764,15 @@ export class RaidScene extends Phaser.Scene {
     // 2. Player spawn
     const pSp = doc.spawns.find((s) => s.kind === 'player_spawn');
     this.playerSpawn = pSp ? { x: pSp.x, y: pSp.y } : { x: 256, y: Math.round(mapH / 2) };
-    this.playerRig = new CharacterRig(this, this.playerSpawn.x, this.playerSpawn.y, this.loadout);
+    const opDef = getOperatorDef(this.selectedOperatorId);
+    this.playerRig = new CharacterRig(
+      this,
+      this.playerSpawn.x,
+      this.playerSpawn.y,
+      this.loadout,
+      opDef.sheetKey,
+      opDef.walkAnimKey
+    );
     this.createHeadAmmoWidgets();
 
     // 3. Extraction zones
@@ -712,7 +812,8 @@ export class RaidScene extends Phaser.Scene {
         this.addGroundProp(p.x, p.y, p.key);
       } else if (p.ignoreCollision) {
         // 物件原有碰撞体积已被空气墙工具禁用：只渲染画面，不添加碰撞与寻路阻挡
-        this.add.image(p.x, p.y, p.key).setDepth(p.y);
+        const pImg = this.add.image(p.x, p.y, p.key);
+        pImg.setDepth(p.y + pImg.displayHeight / 2);
       } else {
         this.addObstacleProp(p.x, p.y, p.key, p.hitboxW || undefined, p.hitboxH || undefined);
         if (!p.isLowCover && p.hitboxW > 0 && p.hitboxH > 0) {
@@ -742,7 +843,7 @@ export class RaidScene extends Phaser.Scene {
     // 6. Containers
     doc.containers.forEach((c, idx) => {
       const sprite = this.physics.add.staticImage(c.x, c.y, `container_${c.kind}`);
-      sprite.setDepth(c.y);
+      sprite.setDepth(c.y + sprite.displayHeight / 2);
       this.physics.add.collider(this.playerRig, sprite);
       this.containers.push({
         sprite,
@@ -807,27 +908,42 @@ export class RaidScene extends Phaser.Scene {
     const isMilitiaPipe = e.rank === 'militia_pipe';
     const isMilitiaBat = e.rank === 'militia_bat';
     const isHeavyGunner = e.rank === 'heavy_gunner';
+    const isSniper = e.rank === 'sniper';
+    const isShield = e.rank === 'shield';
+    const isChief = e.rank === 'raider_chief';
     const rawName =
       e.rank === 'boss'
         ? '首领·铁砧'
-        : isHeavyGunner
-          ? '重机枪兵'
-          : e.rank === 'mercenary'
-            ? '精英佣兵'
-            : e.rank === 'smuggler'
-              ? '走私客'
-              : isMilitiaPipe
-                ? '民兵·钢管'
-                : isMilitiaBat
-                  ? '民兵·狼牙棒'
-                  : '拾荒者';
+        : isChief
+          ? '装甲掠夺者首领'
+          : isHeavyGunner
+            ? '重机枪兵'
+            : isSniper
+              ? '狙击手'
+              : isShield
+                ? '盾牌兵'
+                : e.rank === 'mercenary'
+                  ? '精英佣兵'
+                  : e.rank === 'smuggler'
+                    ? '走私客'
+                    : isMilitiaPipe
+                      ? '民兵·钢管'
+                      : isMilitiaBat
+                        ? '民兵·狼牙棒'
+                        : '拾荒者';
     const avatarSrc = isHeavyGunner
       ? '/assets/sprites/heavy_gunner.png'
-      : isMilitiaPipe
-        ? '/assets/sprites/militia_pipe_walk.png'
-        : isMilitiaBat
-          ? '/assets/sprites/militia_bat_walk.png'
-          : '/assets/sprites/enemy_walk_sheet.png';
+      : isChief
+        ? '/assets/sprites/raider_chief.png'
+        : isSniper
+          ? '/assets/sprites/enemy_sniper.png'
+          : isShield
+            ? '/assets/sprites/enemy_shield.png'
+            : isMilitiaPipe
+              ? '/assets/sprites/militia_pipe_walk.png'
+              : isMilitiaBat
+                ? '/assets/sprites/militia_bat_walk.png'
+                : '/assets/sprites/enemy_walk_sheet.png';
     const armor = Math.max(0, Math.round(e.armorState.currentDurability));
     const maxArmor = Math.max(0, Math.round(e.armorState.maxDurability));
     const hp = Math.max(0, Math.round(e.hp));
@@ -840,7 +956,7 @@ export class RaidScene extends Phaser.Scene {
       name: rawName,
       level: e.armorState.tier,
       avatarSrc,
-      isSheet: !isHeavyGunner,
+      isSheet: !(isHeavyGunner || isSniper || isShield || isChief),
       tint:
         e.rank === 'boss'
           ? '#ffb86c'
@@ -1074,7 +1190,29 @@ export class RaidScene extends Phaser.Scene {
       const ctx = canvasTex.getContext();
       drawSeamlessWallGrid(ctx, wallGrid, cols, rows, ts);
       canvasTex.refresh();
-      this.add.image(0, 0, texKey).setOrigin(0, 0).setDepth(5);
+      for (let gy = 0; gy < rows; gy++) {
+        let hasWall = false;
+        const rowBase = gy * cols;
+        for (let gx = 0; gx < cols; gx++) {
+          if ((wallGrid[rowBase + gx] ?? 0) > 0) {
+            hasWall = true;
+            break;
+          }
+        }
+        if (hasWall) {
+          const STRIP_H = 16;
+          const rowTop = gy * ts;
+          for (let off = 0; off < ts; off += STRIP_H) {
+            const sy = rowTop + off;
+            const sh = Math.min(STRIP_H, ts - off);
+            this.add
+              .image(0, 0, texKey)
+              .setOrigin(0, 0)
+              .setCrop(0, sy, mapW, sh)
+              .setDepth(sy + sh);
+          }
+        }
+      }
     }
 
     // 1 = stone (merged), 3 = iron (merged)
@@ -1350,7 +1488,7 @@ export class RaidScene extends Phaser.Scene {
   ): Phaser.Physics.Arcade.Image {
     const targetGroup = LOW_COVER_KEYS.has(key) ? this.lowObstacles : this.obstacles;
     const img = targetGroup.create(x, y, key) as Phaser.Physics.Arcade.Image;
-    img.setDepth(y);
+    img.setDepth(y + img.displayHeight / 2);
     img.setData('material', getObstacleMaterial(key));
     if (key === 'prop_barrel_red') {
       img.setData('explosiveHp', 40);
@@ -1366,8 +1504,10 @@ export class RaidScene extends Phaser.Scene {
     return img;
   }
 
-  private addGroundProp(x: number, y: number, key: string, depth = -85): Phaser.GameObjects.Image {
-    return this.add.image(x, y, key).setDepth(depth);
+  private addGroundProp(x: number, y: number, key: string, depth?: number): Phaser.GameObjects.Image {
+    const img = this.add.image(x, y, key);
+    img.setDepth(depth ?? y + img.displayHeight / 2);
+    return img;
   }
 
   private tryPlaceObstacle(
@@ -1735,6 +1875,9 @@ export class RaidScene extends Phaser.Scene {
     const isMilitiaBat = rank === 'militia_bat';
     const isMilitia = isMilitiaPipe || isMilitiaBat;
     const isHeavyGunner = rank === 'heavy_gunner';
+    const isSniper = rank === 'sniper';
+    const isShield = rank === 'shield';
+    const isChief = rank === 'raider_chief';
     const isDazhuang = rank === 'dazhuang';
     const isHound = rank === 'wasteland_hound';
     const isAcidBeast = rank === 'acid_sac_beast';
@@ -1745,7 +1888,13 @@ export class RaidScene extends Phaser.Scene {
     const isSmuggler = rank === 'smuggler';
     const textureKey = isHeavyGunner
       ? 'heavy_gunner_idle'
-      : isDazhuang
+      : isSniper
+        ? 'enemy_sniper_idle'
+        : isShield
+          ? 'enemy_shield_idle'
+          : isChief
+            ? 'raider_chief_idle'
+            : isDazhuang
         ? 'dazhuang_idle'
         : isHound
           ? 'wasteland_hound_idle'
@@ -1771,7 +1920,13 @@ export class RaidScene extends Phaser.Scene {
         ? ['E12']
         : rank === 'boss'
           ? rollAffixesForRole('boss', ENEMY_AFFIX_CONFIG.bossAffixCount)
-          : isHeavyGunner && Math.random() < HEAVY_GUNNER_CONFIG.affixChance
+          : isChief
+            ? rollAffixesForRole('boss', RAIDER_CHIEF_CONFIG.affixCount)
+            : isSniper && Math.random() < SNIPER_ENEMY_CONFIG.affixChance
+              ? rollAffixesForRole('mercenary', 1)
+              : isShield && Math.random() < SHIELD_ENEMY_CONFIG.affixChance
+                ? rollAffixesForRole('militia_leader', 1)
+                : isHeavyGunner && Math.random() < HEAVY_GUNNER_CONFIG.affixChance
             ? rollAffixesForRole('mercenary', 1)
             : rank === 'mercenary' && Math.random() < ENEMY_AFFIX_CONFIG.mercenaryChance
               ? rollAffixesForRole('mercenary', 1)
@@ -1780,7 +1935,13 @@ export class RaidScene extends Phaser.Scene {
     const sprite = this.physics.add.sprite(x, y, textureKey, 0);
     const cfgDefaultScale = isHeavyGunner
       ? HEAVY_GUNNER_CONFIG.defaultScale
-      : isDazhuang
+      : isSniper
+        ? SNIPER_ENEMY_CONFIG.defaultScale
+        : isShield
+          ? SHIELD_ENEMY_CONFIG.defaultScale
+          : isChief
+            ? RAIDER_CHIEF_CONFIG.defaultScale
+            : isDazhuang
         ? RAID_COMBAT_CONFIG.dazhuang.defaultScale
         : isHound
           ? WASTELAND_HOUND_CONFIG.defaultScale
@@ -1812,6 +1973,7 @@ export class RaidScene extends Phaser.Scene {
     if (affixes.includes('E5')) baseScale *= 1.08; // E5 强壮：体型微幅放大
     sprite.setScale(baseScale);
     if (isHeavyGunner) sprite.setOrigin(0.4, 0.9375);
+    else if (isSniper || isShield || isChief) sprite.setOrigin(0.5, 0.9306);
     else if (isNest) sprite.setOrigin(0.5, 0.9286);
     else if (isBlackBug || isRedBug) sprite.setOrigin(0.5, 0.875);
     else if (isHound || isAcidBeast || isCrawler) sprite.setOrigin(0.5, 0.8929);
@@ -1829,6 +1991,12 @@ export class RaidScene extends Phaser.Scene {
     } else if (isHeavyGunner) {
       sprite.body?.setSize(52, 34);
       sprite.body?.setOffset(38, 86);
+    } else if (isChief) {
+      sprite.body?.setSize(54, 34);
+      sprite.body?.setOffset(53, 100);
+    } else if (isSniper || isShield) {
+      sprite.body?.setSize(42, 28);
+      sprite.body?.setOffset(59, 104);
     } else if (isDazhuang) {
       sprite.body?.setSize(52, 34);
       sprite.body?.setOffset(38, 86);
@@ -1852,6 +2020,12 @@ export class RaidScene extends Phaser.Scene {
     let armorLevel = (
       isHeavyGunner
         ? Phaser.Math.Between(hgCfg.armorLevelRange[0], hgCfg.armorLevelRange[1])
+        : isChief
+        ? Phaser.Math.Between(RAIDER_CHIEF_CONFIG.armorLevelRange[0], RAIDER_CHIEF_CONFIG.armorLevelRange[1])
+        : isSniper
+        ? Phaser.Math.Between(SNIPER_ENEMY_CONFIG.armorLevelRange[0], SNIPER_ENEMY_CONFIG.armorLevelRange[1])
+        : isShield
+        ? Phaser.Math.Between(SHIELD_ENEMY_CONFIG.armorLevelRange[0], SHIELD_ENEMY_CONFIG.armorLevelRange[1])
         : isDazhuang
         ? Phaser.Math.Between(dzCfg.armorLevelRange[0], dzCfg.armorLevelRange[1])
         : rank === 'boss'
@@ -1879,6 +2053,12 @@ export class RaidScene extends Phaser.Scene {
     const baseHp =
       isHeavyGunner
         ? hgCfg.hp
+        : isChief
+        ? RAIDER_CHIEF_CONFIG.hp
+        : isSniper
+        ? SNIPER_ENEMY_CONFIG.hp
+        : isShield
+        ? SHIELD_ENEMY_CONFIG.hp
         : isDazhuang
         ? dzCfg.hp
         : isHound
@@ -1917,6 +2097,12 @@ export class RaidScene extends Phaser.Scene {
     const baseDamage =
       isHeavyGunner
         ? hgCfg.bulletDamage
+        : isChief
+        ? RAIDER_CHIEF_CONFIG.bulletDamage
+        : isSniper
+        ? SNIPER_ENEMY_CONFIG.bulletDamage
+        : isShield
+        ? SHIELD_ENEMY_CONFIG.damage
         : isDazhuang
         ? dzCfg.punchDamage
         : isHound
@@ -1950,6 +2136,12 @@ export class RaidScene extends Phaser.Scene {
       ? (Math.max(1, Math.min(6, custom.penLevelOverride)) as number)
       : isHeavyGunner
         ? hgCfg.bulletPenLevel
+        : isChief
+        ? RAIDER_CHIEF_CONFIG.bulletPenLevel
+        : isSniper
+        ? SNIPER_ENEMY_CONFIG.bulletPenLevel
+        : isShield
+        ? SHIELD_ENEMY_CONFIG.penLevel
         : isDazhuang
         ? dzCfg.punchPenLevel
         : rank === 'boss'
@@ -1966,6 +2158,12 @@ export class RaidScene extends Phaser.Scene {
 
     const baseChase = isHeavyGunner
       ? hgCfg.chaseSpeed
+      : isChief
+      ? RAIDER_CHIEF_CONFIG.chaseSpeed
+      : isSniper
+      ? SNIPER_ENEMY_CONFIG.chaseSpeed
+      : isShield
+      ? SHIELD_ENEMY_CONFIG.chaseSpeed
       : isDazhuang
       ? dzCfg.walkSpeed
       : isMilitiaPipe
@@ -1981,6 +2179,12 @@ export class RaidScene extends Phaser.Scene {
               : eCfg.scavenger.chaseSpeed;
     const basePatrol = isHeavyGunner
       ? hgCfg.patrolSpeed
+      : isChief
+      ? RAIDER_CHIEF_CONFIG.patrolSpeed
+      : isSniper
+      ? SNIPER_ENEMY_CONFIG.patrolSpeed
+      : isShield
+      ? SHIELD_ENEMY_CONFIG.patrolSpeed
       : isDazhuang
       ? dzCfg.patrolSpeed
       : isMilitia
@@ -2006,6 +2210,12 @@ export class RaidScene extends Phaser.Scene {
 
     const attackRangePx = isHeavyGunner
       ? hgCfg.attackRangePx
+      : isChief
+      ? RAIDER_CHIEF_CONFIG.attackRangePx
+      : isSniper
+      ? SNIPER_ENEMY_CONFIG.attackRangePx
+      : isShield
+      ? SHIELD_ENEMY_CONFIG.attackRangePx
       : isDazhuang
       ? dzCfg.punchRangePx
       : isMilitiaPipe
@@ -2015,6 +2225,10 @@ export class RaidScene extends Phaser.Scene {
         : eCfg.attackRangePx;
     const baseKnockback = isDazhuang
       ? dzCfg.punchKnockbackPx
+      : isShield
+      ? SHIELD_ENEMY_CONFIG.knockbackPx
+      : isChief
+      ? RAIDER_CHIEF_CONFIG.cleaveKnockbackPx
       : isMilitiaPipe
       ? mCfg.pipe.knockbackPx
       : isMilitiaBat
@@ -2025,6 +2239,12 @@ export class RaidScene extends Phaser.Scene {
     const baseInterval =
       isHeavyGunner
         ? hgCfg.fireIntervalMs
+        : isChief
+        ? RAIDER_CHIEF_CONFIG.shootCooldownMs
+        : isSniper
+        ? SNIPER_ENEMY_CONFIG.fireIntervalMs
+        : isShield
+        ? SHIELD_ENEMY_CONFIG.attackCooldownMs
         : isDazhuang
         ? dzCfg.punchCooldownMs
         : rank === 'boss'
@@ -2046,6 +2266,12 @@ export class RaidScene extends Phaser.Scene {
     const baseArmorDur =
       isHeavyGunner
         ? hgCfg.armorDurability
+        : isChief
+        ? RAIDER_CHIEF_CONFIG.armorDurability
+        : isSniper
+        ? SNIPER_ENEMY_CONFIG.armorDurability
+        : isShield
+        ? SHIELD_ENEMY_CONFIG.armorDurability
         : rank === 'boss'
         ? eCfg.boss.armorDurability
         : rank === 'mercenary'
@@ -2087,6 +2313,12 @@ export class RaidScene extends Phaser.Scene {
     const rawName =
       isHeavyGunner
         ? `🔥 重机枪兵 Lv${armorLevel}`
+        : isChief
+        ? `💀 装甲掠夺者首领 Lv${armorLevel}`
+        : isSniper
+        ? `🎯 狙击手 Lv${armorLevel}`
+        : isShield
+        ? `🛡️ 盾牌兵 Lv${armorLevel}`
         : isDazhuang
         ? `💪 精英·大壮 Lv${armorLevel}`
         : isHound
@@ -2122,7 +2354,13 @@ export class RaidScene extends Phaser.Scene {
     const labelStr = `${fPrefix}${prefix}${rawName}`;
     const labelColor = primaryAffix
       ? primaryAffix.colorHex
-      : isHeavyGunner
+      : isChief
+        ? '#fb923c'
+        : isSniper
+        ? '#38bdf8'
+        : isShield
+        ? '#94a3b8'
+        : isHeavyGunner
         ? '#f87171'
         : isDazhuang
         ? '#f87171'
@@ -2314,6 +2552,23 @@ export class RaidScene extends Phaser.Scene {
       this.spawnEnemy(hx, hy, 'heavy_gunner');
     }
 
+    // 5b. 刷新「狙击手」「盾牌兵」「BOSS 装甲掠夺者首领」
+    const snRange = SNIPER_ENEMY_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(snRange[0], snRange[1]); i++) {
+      const [sx, sy] = this.findEnemySpawn(1000);
+      this.spawnEnemy(sx, sy, 'sniper');
+    }
+    const shRange = SHIELD_ENEMY_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(shRange[0], shRange[1]); i++) {
+      const [sx, sy] = this.findEnemySpawn(850);
+      this.spawnEnemy(sx, sy, 'shield');
+    }
+    const rcRange = RAIDER_CHIEF_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(rcRange[0], rcRange[1]); i++) {
+      const [cx, cy] = this.findEnemySpawn(1650);
+      this.spawnEnemy(cx, cy, 'raider_chief');
+    }
+
     // 6. 刷新变异生物（荒原猎犬 / 酸液囊兽 / 腐肉爬行者）
     const houndRange = WASTELAND_HOUND_CONFIG.spawnCountRange;
     for (let i = 0; i < Phaser.Math.Between(houndRange[0], houndRange[1]); i++) {
@@ -2384,6 +2639,9 @@ export class RaidScene extends Phaser.Scene {
         if (this.raidEnded || !this.sys?.isActive()) return;
         const weaponChanged = nextLoadout.weapon !== this.loadout.weapon;
         this.loadout = { ...nextLoadout };
+        this.armorAffixAgg = aggregateArmorAffixes(this.loadout.headAffixes, this.loadout.bodyAffixes);
+        this.maxStamina = Math.max(40, RAID_COMBAT_CONFIG.playerMaxStamina + this.armorAffixAgg.maxStaminaAdd);
+        this.stamina = Math.min(this.stamina, this.maxStamina);
         if (weaponChanged) {
           this.usingKnife = !this.loadout.weapon;
         }
@@ -2415,12 +2673,68 @@ export class RaidScene extends Phaser.Scene {
         this.ammoName = ammoName;
         this.reserveAmmo = reserveAmmo;
         this.syncHud();
+      }),
+      eventBus.on('touch:move', (vec) => {
+        this.touchMoveVec = vec;
+        if (Math.hypot(vec.x, vec.y) > 0.05) {
+          this.useTouchAim = true;
+        }
+      }),
+      eventBus.on('touch:aim', (aim) => {
+        this.touchAimState = aim;
+        this.useTouchAim = true;
+      }),
+      eventBus.on('touch:ads', (ads) => {
+        this.touchAdsActive = ads;
+        this.useTouchAim = true;
+      }),
+      eventBus.on('touch:action', ({ type }) => {
+        if (this.raidEnded || !this.sys?.isActive() || this.isPausedByUi) return;
+        this.useTouchAim = true;
+        if (type === 'reload') {
+          this.startReload();
+        } else if (type === 'interact') {
+          this.performInteract();
+        } else if (type === 'weapon' && this.loadout.weapon) {
+          this.usingKnife = false;
+          this.playerRig.setLoadout(this.loadout);
+          this.syncHud();
+        } else if (type === 'knife') {
+          this.usingKnife = true;
+          this.playerRig.setLoadout({ ...this.loadout, weapon: null });
+          this.syncHud();
+        } else if (type === 'med_ifak') {
+          eventBus.emit('player:quick-med', { defId: 'med_ifak' });
+        } else if (type === 'med_bandage') {
+          eventBus.emit('player:quick-med', { defId: 'med_bandage' });
+        } else if (type === 'skill_q' && this.selectedOperatorId === 'genzi') {
+          const now = this.time.now;
+          if (now >= this.opQCdUntil) {
+            this.opQCdUntil = now + GENZI_OPERATOR_CONFIG.tacticalCooldownMs;
+            this.opQActiveUntil = now + GENZI_OPERATOR_CONFIG.tacticalDurationMs;
+            eventBus.emit('raid:log', { text: '释放「根之隐忍」：移速 +20%，持续 5 秒！', tone: 'info' });
+            this.emitOperatorSkillsHud(now);
+          }
+        } else if (type === 'skill_x' && this.selectedOperatorId === 'genzi') {
+          const now = this.time.now;
+          if (now >= this.opXCdUntil) {
+            this.opXCdUntil = now + GENZI_OPERATOR_CONFIG.ultimateCooldownMs;
+            this.opXActiveUntil = now + GENZI_OPERATOR_CONFIG.ultimateDurationMs;
+            eventBus.emit('raid:log', { text: '释放「根之愤怒」：10 秒内无限射击（强制 2 级弹）！', tone: 'warn' });
+            this.emitOperatorSkillsHud(now);
+          }
+        }
       })
     );
 
     const onPointerMove = (pointer: Phaser.Input.Pointer) => {
       if (this.raidEnded || this.isPausedByUi) return;
-      this.emitCrosshairUpdate(pointer.x, pointer.y, pointer.rightButtonDown(), true);
+      if (pointer.wasTouch) {
+        this.useTouchAim = true;
+        return;
+      }
+      this.useTouchAim = false;
+      this.emitCrosshairUpdate(pointer.x, pointer.y, pointer.rightButtonDown() || this.touchAdsActive, true);
     };
     this.input.on('pointermove', onPointerMove);
 
@@ -2507,7 +2821,8 @@ export class RaidScene extends Phaser.Scene {
     this.handleQuickKeys();
     if (this.playerBleedUntil > time && time >= this.playerBleedTickAt) {
       this.playerBleedTickAt = time + 1000;
-      this.hp = Math.max(0, this.hp - 3);
+      const dotDmg = Math.max(1, Math.round(3 * (1 - this.armorAffixAgg.dotResist)));
+      this.hp = Math.max(0, this.hp - dotDmg);
       this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 12, 3, true);
       eventBus.emit('combat:log', {
         side: 'enemy',
@@ -2522,6 +2837,29 @@ export class RaidScene extends Phaser.Scene {
       }
     }
     const moving = this.handleMovement(delta, body);
+    this.lastPlayerMoving = moving;
+    if (this.armorAffixAgg.autoRepairPerSec > 0 && time - this.lastPlayerDamagedAt >= 5000) {
+      if (time - this.lastArmorAutoRepairAt >= 1000) {
+        this.lastArmorAutoRepairAt = time;
+        const amt = this.armorAffixAgg.autoRepairPerSec;
+        if (this.bodyArmorState && this.bodyArmorState.currentDurability < this.bodyArmorState.maxDurability) {
+          this.bodyArmorState.currentDurability = Math.min(
+            this.bodyArmorState.maxDurability,
+            this.bodyArmorState.currentDurability + amt
+          );
+        } else if (this.headArmorState && this.headArmorState.currentDurability < this.headArmorState.maxDurability) {
+          this.headArmorState.currentDurability = Math.min(
+            this.headArmorState.maxDurability,
+            this.headArmorState.currentDurability + amt
+          );
+        }
+        eventBus.emit('player:armor-sync', {
+          headCurrent: this.headArmorState?.currentDurability ?? 0,
+          bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
+        });
+      }
+    }
+    this.updateOperatorSkills(time, moving);
     const aimAngle = this.handleAimAndShoot(time);
     this.playerRig.updateRig(time, moving, aimAngle);
     this.updateHeadAmmoUi();
@@ -2541,11 +2879,17 @@ export class RaidScene extends Phaser.Scene {
     }
 
     const pointer = this.input.activePointer;
-    const isAiming = pointer.rightButtonDown();
-    const movedEnough =
-      Math.hypot(pointer.x - this.lastCrosshairX, pointer.y - this.lastCrosshairY) > 0.5;
-    if (!this.lastCrosshairVisible || movedEnough || isAiming !== this.lastCrosshairAiming) {
-      this.emitCrosshairUpdate(pointer.x, pointer.y, isAiming, true);
+    const isAiming = pointer.rightButtonDown() || this.touchAdsActive;
+    if (this.useTouchAim) {
+      if (this.lastCrosshairVisible) {
+        this.hideCrosshair();
+      }
+    } else {
+      const movedEnough =
+        Math.hypot(pointer.x - this.lastCrosshairX, pointer.y - this.lastCrosshairY) > 0.5;
+      if (!this.lastCrosshairVisible || movedEnough || isAiming !== this.lastCrosshairAiming) {
+        this.emitCrosshairUpdate(pointer.x, pointer.y, isAiming, true);
+      }
     }
   }
 
@@ -2566,6 +2910,107 @@ export class RaidScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.keys.FIVE)) {
       eventBus.emit('player:quick-med', { defId: 'med_bandage' });
     }
+    if (this.selectedOperatorId === 'genzi') {
+      const now = this.time.now;
+      const gStats = getGenziEffectiveStats(this.selectedOperatorUpgrades);
+      if (Phaser.Input.Keyboard.JustDown(this.keys.Q) && now >= this.opQCdUntil) {
+        this.opQCdUntil = now + gStats.tacticalCooldownMs;
+        this.opQActiveUntil = now + gStats.tacticalDurationMs;
+        eventBus.emit('raid:log', {
+          text: `释放「根之隐忍」：移速 +${Math.round(gStats.tacticalSpeedBonus * 100)}%，持续 ${(gStats.tacticalDurationMs / 1000).toFixed(1)} 秒！`,
+          tone: 'info',
+        });
+        this.emitOperatorSkillsHud(now);
+      }
+      if (Phaser.Input.Keyboard.JustDown(this.keys.X) && now >= this.opXCdUntil) {
+        this.opXCdUntil = now + gStats.ultimateCooldownMs;
+        this.opXActiveUntil = now + gStats.ultimateDurationMs;
+        eventBus.emit('raid:log', {
+          text: `释放「根之愤怒」：${(gStats.ultimateDurationMs / 1000).toFixed(0)} 秒内无限射击（强制 ${gStats.ultimateAmmoTier} 级弹）！`,
+          tone: 'warn',
+        });
+        this.emitOperatorSkillsHud(now);
+      }
+    }
+  }
+
+  private updateOperatorSkills(time: number, moving: boolean): void {
+    if (this.selectedOperatorId !== 'genzi') return;
+    const cfg = getGenziEffectiveStats(this.selectedOperatorUpgrades);
+    if (this.hp < this.opLastHpSeen) {
+      this.opIdleSinceMs = time;
+    }
+    this.opLastHpSeen = this.hp;
+
+    const hpCap = Math.round(this.maxHp * cfg.passiveHpCapRatio);
+    if (moving || this.hp >= hpCap) {
+      this.opIdleSinceMs = time;
+    } else if (time - this.opIdleSinceMs >= cfg.passiveIdleDelayMs) {
+      if (time - this.opLastHealTickMs >= cfg.passiveHealIntervalMs) {
+        this.opLastHealTickMs = time;
+        const healAmt = Math.min(cfg.passiveHealAmount, hpCap - this.hp);
+        if (healAmt > 0) {
+          this.hp += healAmt;
+          this.opLastHpSeen = this.hp;
+          this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 26, healAmt, true);
+        }
+      }
+    }
+
+    const ultActive = time < this.opXActiveUntil;
+    if (ultActive) {
+      if (!this.opUltAura || !this.opUltAura.active) {
+        this.opUltAura = this.add
+          .circle(this.playerRig.x, this.playerRig.y + 18, 28, 0xff5a1f, 0.16)
+          .setStrokeStyle(2, 0xff7a29, 0.85)
+          .setDepth(this.playerRig.y - 2);
+      }
+      const pulse = 1 + Math.sin(time * 0.015) * 0.08;
+      this.opUltAura
+        .setPosition(this.playerRig.x, this.playerRig.y + 18)
+        .setScale(pulse)
+        .setDepth(this.playerRig.y - 2);
+    } else if (this.opUltAura) {
+      this.opUltAura.destroy();
+      this.opUltAura = null;
+    this.playerPoisonMedUntil = 0;
+    this.lastPlayerDamagedAt = 0;
+    this.emergencyCoatUsed = false;
+    this.emergencyCoatUntil = 0;
+    this.emptyMagFrenzyUntil = 0;
+    this.lastArmorAutoRepairAt = 0;
+    this.armorAffixAgg = aggregateArmorAffixes(this.loadout.headAffixes, this.loadout.bodyAffixes);
+    this.maxStamina = Math.max(40, RAID_COMBAT_CONFIG.playerMaxStamina + this.armorAffixAgg.maxStaminaAdd);
+    this.stamina = this.maxStamina;
+    }
+  }
+
+  private emitOperatorSkillsHud(now: number): void {
+    if (this.selectedOperatorId !== 'genzi') {
+      eventBus.emit('operator:skills-update', null);
+      return;
+    }
+    const cfg = getGenziEffectiveStats(this.selectedOperatorUpgrades);
+    const def = getOperatorDef('genzi');
+    const hpCap = Math.round(this.maxHp * cfg.passiveHpCapRatio);
+    const passiveActive = this.hp < hpCap && now - this.opIdleSinceMs >= cfg.passiveIdleDelayMs;
+    eventBus.emit('operator:skills-update', {
+      operatorId: 'genzi',
+      operatorName: def.name,
+      avatarSrc: def.avatarSrc,
+      passiveActive,
+      passiveLabel: '根之呼吸',
+      tacticalKey: 'Q',
+      tacticalName: def.tactical?.name ?? '根之隐忍',
+      tacticalCdLeftMs: Math.max(0, this.opQCdUntil - now),
+      tacticalCdTotalMs: cfg.tacticalCooldownMs,
+      tacticalActiveLeftMs: Math.max(0, this.opQActiveUntil - now),
+      ultimateKey: 'X',
+      ultimateName: def.ultimate?.name ?? '根之愤怒',
+      ultimateCdLeftMs: Math.max(0, this.opXCdUntil - now),
+      ultimateCdTotalMs: cfg.ultimateCooldownMs,
+      ultimateActiveLeftMs: Math.max(0, this.opXActiveUntil - now),
+    });
   }
 
   private handleMovement(delta: number, body: Phaser.Physics.Arcade.Body): boolean {
@@ -2576,9 +3021,16 @@ export class RaidScene extends Phaser.Scene {
     if (this.keys.W.isDown) vy -= 1;
     if (this.keys.S.isDown) vy += 1;
 
+    const touchMag = Math.hypot(this.touchMoveVec.x, this.touchMoveVec.y);
+    if (touchMag > 0.05) {
+      vx = this.touchMoveVec.x;
+      vy = this.touchMoveVec.y;
+    }
+
     const moving = vx !== 0 || vy !== 0;
-    const isAiming = this.input.activePointer.rightButtonDown();
-    const sprinting = moving && !isAiming && this.keys.SHIFT.isDown && this.stamina > 5;
+    const isAiming = this.input.activePointer.rightButtonDown() || this.touchAdsActive;
+    const sprinting =
+      moving && !isAiming && (this.keys.SHIFT.isDown || this.touchMoveVec.sprint) && this.stamina > 5;
 
     if (sprinting) {
       this.stamina = Math.max(0, this.stamina - (delta / 1000) * 28);
@@ -2597,7 +3049,31 @@ export class RaidScene extends Phaser.Scene {
       this.time.now < this.playerAcidSlowUntil
         ? Math.max(0.3, 1 - ACID_SAC_BEAST_CONFIG.puddleSlowFactor)
         : 1;
-    const speed = baseSpeed * aimMult * concussMult * acidMult * (1 - penalty);
+    const opSpeedMult =
+      this.selectedOperatorId === 'genzi' && this.time.now < this.opQActiveUntil
+        ? 1 + getGenziEffectiveStats(this.selectedOperatorUpgrades).tacticalSpeedBonus
+        : 1;
+    const armorSpeedMult = Math.max(0.45, 1 + this.armorAffixAgg.moveSpeedBonus);
+    const coatSpeedMult =
+      this.time.now < this.emergencyCoatUntil
+        ? 1 + this.armorAffixAgg.emergencyCoatSpeedBonus
+        : 1;
+    const frenzySpeedMult = this.time.now < this.emptyMagFrenzyUntil ? 1.25 : 1;
+    const reloadPenMult =
+      this.isReloading && this.armorAffixAgg.reloadMovePenalty > 0
+        ? Math.max(0.3, 1 - this.armorAffixAgg.reloadMovePenalty)
+        : 1;
+    const speed =
+      baseSpeed *
+      aimMult *
+      concussMult *
+      acidMult *
+      opSpeedMult *
+      armorSpeedMult *
+      coatSpeedMult *
+      frenzySpeedMult *
+      reloadPenMult *
+      (1 - penalty);
     if (moving) {
       const len = Math.hypot(vx, vy);
       body.setVelocity((vx / len) * speed, (vy / len) * speed);
@@ -2631,17 +3107,30 @@ export class RaidScene extends Phaser.Scene {
 
   private handleAimAndShoot(time: number): number {
     const pointer = this.input.activePointer;
-    const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-    const angle = Phaser.Math.Angle.Between(
-      this.playerRig.x,
-      this.playerRig.y,
-      worldPoint.x,
-      worldPoint.y
-    );
+    let angle = this.lastAimAngle;
 
-    const isAiming = pointer.rightButtonDown();
+    if (this.useTouchAim) {
+      if (this.touchAimState.active && this.touchAimState.angle !== null) {
+        angle = this.touchAimState.angle;
+        this.lastAimAngle = angle;
+      } else if (Math.hypot(this.touchMoveVec.x, this.touchMoveVec.y) > 0.15) {
+        angle = Math.atan2(this.touchMoveVec.y, this.touchMoveVec.x);
+        this.lastAimAngle = angle;
+      }
+    } else {
+      const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      angle = Phaser.Math.Angle.Between(
+        this.playerRig.x,
+        this.playerRig.y,
+        worldPoint.x,
+        worldPoint.y
+      );
+      this.lastAimAngle = angle;
+    }
 
-    const leftDown = pointer.leftButtonDown();
+    const isAiming = pointer.rightButtonDown() || this.touchAdsActive;
+
+    const leftDown = this.useTouchAim ? this.touchAimState.firing : pointer.leftButtonDown();
     const justPressed = leftDown && !this.wasLeftDown;
     this.wasLeftDown = leftDown;
 
@@ -2670,7 +3159,10 @@ export class RaidScene extends Phaser.Scene {
       return angle;
     }
 
-    if (!ballistics.infiniteAmmo) {
+    const genziUltActive =
+      this.selectedOperatorId === 'genzi' && time < this.opXActiveUntil;
+
+    if (!ballistics.infiniteAmmo && !genziUltActive) {
       if (this.ammoInMag <= 0) {
         if (justPressed) {
           this.startReload();
@@ -2699,6 +3191,10 @@ export class RaidScene extends Phaser.Scene {
       const freeShot = Boolean(agg && agg.freeShotChance > 0 && Math.random() < agg.freeShotChance);
       if (!freeShot) {
         this.ammoInMag -= 1;
+        if (this.ammoInMag <= 0 && this.armorAffixAgg.hasEmptyMagFrenzy) {
+          this.emptyMagFrenzyUntil = time + 2000;
+          eventBus.emit('raid:log', { text: '「空仓狂暴」触发！移速+25%、换弹翻倍 2s', tone: 'info' });
+        }
       }
     }
 
@@ -2744,12 +3240,16 @@ export class RaidScene extends Phaser.Scene {
     const maxRangePx = ballistics.maxRangeM * pxPerM;
     const falloffStartPx = ballistics.falloffStartM * pxPerM;
     const knockbackPx = ballistics.enemyKnockbackM * 18;
-    const spreadRad = isAiming ? ballistics.aimSpread : ballistics.hipSpread;
+    const baseSpreadRad = isAiming ? ballistics.aimSpread : ballistics.hipSpread;
+    const spreadRad = baseSpreadRad * (1 - this.armorAffixAgg.spreadReduce);
     // M1 双发扳机：25% 概率免费多射一发
     const extraDoubleShot = agg?.hasDoubleTrigger && Math.random() < 0.25 ? 1 : 0;
     const pellets = (ballistics.pelletCount ?? 1) + extraDoubleShot;
     const rawDmgPerPellet = ballistics.pelletDamage ?? ballistics.damage;
-    let dmgWithAmmo = calcAmmoDamage(rawDmgPerPellet, this.ammoLevel as GearTier);
+    const shotAmmoTier = genziUltActive
+      ? getGenziEffectiveStats(this.selectedOperatorUpgrades).ultimateAmmoTier
+      : (this.ammoLevel as GearTier);
+    let dmgWithAmmo = calcAmmoDamage(rawDmgPerPellet, shotAmmoTier);
     // A20 战术预备仓：换弹后首枪伤害加成
     if (this.postReloadShotReady) {
       this.postReloadShotReady = false;
@@ -2764,7 +3264,7 @@ export class RaidScene extends Phaser.Scene {
 
     for (let i = 0; i < pellets; i++) {
       // A22 弹丸升级：10% 概率将射出的子弹升级为词条对应品阶等级（只升不降）
-      let effectiveBulletTier = this.ammoLevel;
+      let effectiveBulletTier: number = shotAmmoTier;
       if (agg && agg.pelletUpgradeTier > 0 && Math.random() < 0.1) {
         effectiveBulletTier = Math.max(effectiveBulletTier, agg.pelletUpgradeTier);
       }
@@ -2959,6 +3459,25 @@ export class RaidScene extends Phaser.Scene {
       const incomingFromRight = Math.cos(angle) < 0;
       const isFrontHit = facingRight === incomingFromRight;
       baseDmg = Math.max(1, Math.round(baseDmg * (isFrontHit ? 0.8 : 1.25)));
+    }
+    // 盾牌兵正面举盾格挡：正面减伤 -75%，播格挡动画
+    if (enemy.rank === 'shield') {
+      const facingRight = !enemy.sprite.flipX;
+      const incomingFromRight = Math.cos(angle) < 0;
+      if (facingRight === incomingFromRight) {
+        baseDmg = Math.max(1, Math.round(baseDmg * SHIELD_ENEMY_CONFIG.frontalDamageMult));
+        enemy.shieldBlockUntil = time + 260;
+        enemy.sprite.play('enemy_shield_block', true);
+        soundEngine.playHit(false);
+        this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 42, baseDmg, false);
+        eventBus.emit('combat:log', {
+          side: 'player',
+          actor: '玩家',
+          target: enemy.baseLabel ?? '盾牌兵',
+          healthDamage: baseDmg,
+          tags: ['盾牌格挡'],
+        });
+      }
     }
 
     if (affixes) {
@@ -3821,6 +4340,12 @@ export class RaidScene extends Phaser.Scene {
 
     const agg = effBallistics?.affixesAgg;
     let reloadMs = effBallistics?.reloadTimeMs ?? weaponStats.reloadMs;
+    if (this.armorAffixAgg.reloadSpeedBonus > 0) {
+      reloadMs = Math.round(reloadMs / (1 + this.armorAffixAgg.reloadSpeedBonus));
+    }
+    if (this.time.now < this.emptyMagFrenzyUntil) {
+      reloadMs = Math.round(reloadMs * 0.5);
+    }
     // M8 过载热熔：连续开火超过半个弹匣后枪管过热，换弹耗时 +40%
     if (agg?.hasOverheatMelt && this.firedSinceReload > effectiveMagSize * 0.5) {
       reloadMs = Math.round(reloadMs * 1.4);
@@ -3909,6 +4434,10 @@ export class RaidScene extends Phaser.Scene {
 
   private handleInteract(): void {
     if (!Phaser.Input.Keyboard.JustDown(this.keys.E)) return;
+    this.performInteract();
+  }
+
+  private performInteract(): void {
     const nearestCrate = this.getNearestContainer();
     const nearestDoor = this.getNearestDoor(92);
 
@@ -3975,13 +4504,42 @@ export class RaidScene extends Phaser.Scene {
           }
         } else {
           if (Phaser.Math.Distance.Between(b.x, b.y, this.playerRig.x, this.playerRig.y) < 24) {
+            const eTags: string[] = [];
+            const aa = this.armorAffixAgg;
+            if (aa.reflectBulletChance > 0 && Math.random() < aa.reflectBulletChance) {
+              const revAng = b.rotation + Math.PI;
+              const refRange = Math.max(480, b.maxRange);
+              this.spawnBullet(
+                this.playerRig.x,
+                this.playerRig.y,
+                revAng,
+                680,
+                b.damage,
+                refRange,
+                true,
+                b.penLevel
+              );
+              const refBullet = this.playerBullets.getLast(true) as Bullet | null;
+              if (refBullet && refBullet.active) {
+                refBullet.bulletTier = b.penLevel;
+                refBullet.setTint(getBulletTierColor(b.penLevel));
+              }
+              b.destroy();
+              eventBus.emit('combat:log', {
+                side: 'player',
+                actor: '磁力弹开',
+                target: b.shooterLabel ?? '敌方枪手',
+                tags: ['弹反子弹'],
+              });
+              soundEngine.playHit(false);
+              continue;
+            }
             const activeArmor =
               this.bodyArmorState && this.bodyArmorState.currentDurability > 0
                 ? this.bodyArmorState
                 : this.headArmorState;
             const hit = applyDamageToArmorState(activeArmor, b.damage, b.penLevel as GearTier, 'enemyToPlayer');
             let extraWear = 0;
-            const eTags: string[] = [];
             if (b.enemyArmorWearMult && b.enemyArmorWearMult > 1 && activeArmor && activeArmor.currentDurability > 0) {
               extraWear = Math.round(hit.armorDamage * (b.enemyArmorWearMult - 1));
               activeArmor.currentDurability = Math.max(0, activeArmor.currentDurability - extraWear);
@@ -4009,9 +4567,34 @@ export class RaidScene extends Phaser.Scene {
                 eTags.push('嗜血');
               }
             }
-            if (hit.armorBroken) eTags.push('破甲');
+            let dmgMult = 1;
+            const shotDist = Phaser.Math.Distance.Between(b.spawnX, b.spawnY, this.playerRig.x, this.playerRig.y);
+            if (hit.penetrated && aa.ricochetChance > 0 && Math.random() < aa.ricochetChance) {
+              dmgMult *= 0.3;
+              eTags.push('跳弹');
+            }
+            if (shotDist <= 140 && aa.closeDmgResist > 0) dmgMult *= 1 - aa.closeDmgResist;
+            if (shotDist >= 250 && aa.farDmgResist > 0) dmgMult *= 1 - aa.farDmgResist;
+            if (!this.lastPlayerMoving && (this.input.activePointer.rightButtonDown() || this.input.activePointer.leftButtonDown()) && aa.stationaryDmgResist > 0) {
+              dmgMult *= 1 - aa.stationaryDmgResist;
+            }
+            if (this.hp <= this.maxHp * 0.35 && aa.lowHpDmgResist > 0) dmgMult *= 1 - aa.lowHpDmgResist;
+            if (time < this.emergencyCoatUntil) {
+              dmgMult *= 0.5;
+              eTags.push('应急镀膜');
+            }
+            if (hit.armorBroken) {
+              eTags.push('破甲');
+              if (!this.emergencyCoatUsed && aa.emergencyCoatSpeedBonus > 0) {
+                this.emergencyCoatUsed = true;
+                this.emergencyCoatUntil = time + 4000;
+                eventBus.emit('raid:log', { text: '「应急镀膜」触发！免伤50%并加速 4s', tone: 'info' });
+              }
+            }
             const penetrated = hit.penetrated;
-            this.hp = Math.max(0, this.hp - hit.healthDamage);
+            const finalHpDmg = Math.max(0, Math.round(hit.healthDamage * dmgMult));
+            this.lastPlayerDamagedAt = time;
+            this.hp = Math.max(0, this.hp - finalHpDmg);
             eventBus.emit('combat:log', {
               side: 'enemy',
               actor: b.shooterLabel ?? '敌方枪手',
@@ -4068,9 +4651,19 @@ export class RaidScene extends Phaser.Scene {
       rank === 'carrion_crawler' ||
       rank === 'burrow_nest' ||
       rank === 'burrow_black_bug' ||
-      rank === 'burrow_red_bug'
+      rank === 'burrow_red_bug' ||
+      rank === 'sniper' ||
+      rank === 'shield' ||
+      rank === 'raider_chief'
     ) {
-      const deathKey = rank === 'burrow_nest' ? 'burrow_nest_destroy' : `${rank}_death`;
+      const deathKey =
+        rank === 'burrow_nest'
+          ? 'burrow_nest_destroy'
+          : rank === 'sniper'
+            ? 'enemy_sniper_death'
+            : rank === 'shield'
+              ? 'enemy_shield_death'
+              : `${rank}_death`;
       if (this.anims.exists(deathKey)) {
         const corpse = this.add
           .sprite(ex, ey, deathKey, 0)
@@ -4097,8 +4690,24 @@ export class RaidScene extends Phaser.Scene {
     enemy.activeBubble?.destroy();
     enemy.auraCircle?.destroy();
     enemy.chargeTelegraph?.destroy();
+    enemy.aimLine?.destroy();
     this.enemies.splice(index, 1);
     this.kills += 1;
+    if (
+      this.armorAffixAgg.hasBloodFear &&
+      (rank === 'boss' || rank === 'raider_chief' || rank === 'heavy_gunner' || rank === 'dazhuang' || rank === 'mercenary')
+    ) {
+      const now = this.time.now;
+      for (const other of this.enemies) {
+        if (other.hp <= 0 || !other.sprite?.active) continue;
+        if (other.rank === 'scavenger' || other.rank === 'militia_pipe' || other.rank === 'militia_bat') {
+          if (Phaser.Math.Distance.Between(ex, ey, other.sprite.x, other.sprite.y) <= 240) {
+            other.fleeingUntil = Math.max(other.fleeingUntil ?? 0, now + 2500);
+            this.spawnSpeechBubble(other, '别杀我！我跑了！', now);
+          }
+        }
+      }
+    }
 
     // E21 自爆：死亡 0.8s 延迟后红圈爆炸
     if (enemy.affixes.includes('E21')) {
@@ -4165,6 +4774,27 @@ export class RaidScene extends Phaser.Scene {
         placeIn6x6(bodyLoot, extra.defId, extra.quantity, false);
       }
       eventBus.emit('raid:log', { text: '击倒金色「走私客」！掉落满载稀罕货的走私包！', tone: 'loot' });
+    } else if (rank === 'raider_chief') {
+      if (Math.random() < 0.45) {
+        placeIn6x6(bodyLoot, Math.random() < 0.5 ? 'weapon_rpk' : 'weapon_m4a1', 1, false);
+      }
+      for (const extra of rollContainerLoot('high_tier_safe').slice(0, 4)) {
+        placeIn6x6(bodyLoot, extra.defId, extra.quantity, false);
+      }
+      eventBus.emit('raid:log', { text: '击倒 BOSS「装甲掠夺者首领」！掉落顶级战利品袋！', tone: 'loot' });
+    } else if (rank === 'sniper') {
+      if (Math.random() < 0.35) {
+        placeIn6x6(bodyLoot, Math.random() < 0.5 ? 'weapon_dmr' : 'weapon_sniper', 1, false);
+      }
+      for (const extra of rollContainerLoot('military_crate').slice(0, 2)) {
+        placeIn6x6(bodyLoot, extra.defId, extra.quantity, false);
+      }
+      eventBus.emit('raid:log', { text: '击倒「狙击手」！掉落狙击军需战利品袋！', tone: 'loot' });
+    } else if (rank === 'shield') {
+      for (const extra of rollContainerLoot('military_crate').slice(0, 3)) {
+        placeIn6x6(bodyLoot, extra.defId, extra.quantity, false);
+      }
+      eventBus.emit('raid:log', { text: '击倒「盾牌兵」！掉落防护补给战利品袋！', tone: 'loot' });
     } else if (rank === 'heavy_gunner') {
       if (Math.random() < 0.35) {
         placeIn6x6(bodyLoot, 'weapon_rpk', 1, false);
@@ -4901,9 +5531,13 @@ export class RaidScene extends Phaser.Scene {
         if (!puddle.active || this.raidEnded) return;
         const d = Phaser.Math.Distance.Between(x, y, this.playerRig.x, this.playerRig.y);
         if (d <= cfg.puddleRadiusPx) {
-          this.hp = Math.max(0, this.hp - cfg.puddleDamage);
+          const acidDmg = Math.max(
+            1,
+            Math.round(cfg.puddleDamage * (1 - this.armorAffixAgg.acidResist) * (1 - this.armorAffixAgg.dotResist * 0.5))
+          );
+          this.hp = Math.max(0, this.hp - acidDmg);
           this.playerAcidSlowUntil = Math.max(this.playerAcidSlowUntil, this.time.now + cfg.puddleTickMs + 250);
-          this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 26, cfg.puddleDamage, false);
+          this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 26, acidDmg, false);
           this.playerRig.flashHit();
           soundEngine.playHit(false);
           if (this.hp <= 0) this.finishRaid('kia');
@@ -5351,6 +5985,319 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
+  /** 狙击手 AI：超远红线瞄准预警 → 高伤穿甲狙击 → 拉栓冷却，过近缓慢后撤 */
+  private updateSniperAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = SNIPER_ENEMY_CONFIG;
+    const hasLoS =
+      dist <= cfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+
+    if (!hasLoS) {
+      enemy.aimLine?.clear();
+      if (dist <= cfg.aggroRangePx * 1.15) {
+        enemy.sniperPhase = 'walk';
+        this.moveEnemyToward(enemy, this.playerRig.x, this.playerRig.y, enemy.chaseSpeed * slowMult, time);
+        enemy.sprite.play('enemy_sniper_walk', true);
+      } else {
+        enemy.sprite.setVelocity(0, 0);
+        enemy.sprite.play('enemy_sniper_idle', true);
+      }
+      return;
+    }
+
+    enemy.alertUntil = time + 6000;
+    enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+    const phase = enemy.sniperPhase ?? 'walk';
+
+    // 太近则先短暂拉距后撤
+    if (phase === 'walk' && dist < cfg.preferredMinRangePx) {
+      const away = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, enemy.sprite.x, enemy.sprite.y);
+      enemy.sprite.setVelocity(
+        Math.cos(away) * enemy.chaseSpeed * 0.8 * slowMult,
+        Math.sin(away) * enemy.chaseSpeed * 0.8 * slowMult
+      );
+      enemy.sprite.play('enemy_sniper_walk', true);
+      enemy.aimLine?.clear();
+      if (time - enemy.lastShotAt >= enemy.fireIntervalMs) {
+        enemy.sniperPhase = 'aim';
+        enemy.sniperPhaseUntil = time + cfg.aimWarningMs;
+      }
+      return;
+    }
+
+    if (phase === 'cooldown') {
+      enemy.sprite.setVelocity(0, 0);
+      enemy.sprite.play('enemy_sniper_idle', true);
+      enemy.aimLine?.clear();
+      if (!enemy.sniperPhaseUntil || time >= enemy.sniperPhaseUntil) {
+        enemy.sniperPhase = 'aim';
+        enemy.sniperPhaseUntil = time + cfg.aimWarningMs;
+      }
+      return;
+    }
+
+    if (phase === 'walk') {
+      enemy.sniperPhase = 'aim';
+      enemy.sniperPhaseUntil = time + cfg.aimWarningMs;
+    }
+
+    // 站桩红线瞄准阶段
+    enemy.sprite.setVelocity(0, 0);
+    enemy.sprite.play('enemy_sniper_idle', true);
+    if (!enemy.aimLine || !enemy.aimLine.active) {
+      enemy.aimLine = this.add.graphics().setDepth(9150);
+    }
+    const leftMs = Math.max(0, (enemy.sniperPhaseUntil ?? time) - time);
+    const progress = 1 - Math.min(1, leftMs / Math.max(1, cfg.aimWarningMs));
+    const facing = enemy.sprite.flipX ? -1 : 1;
+    const mx = enemy.sprite.x + facing * 34 * enemy.sprite.scaleX;
+    const my = enemy.sprite.y - 42 * enemy.sprite.scaleY;
+    enemy.aimLine.clear();
+    enemy.aimLine.lineStyle(1 + progress * 1.5, 0xff2b2b, 0.25 + progress * 0.65);
+    enemy.aimLine.beginPath();
+    enemy.aimLine.moveTo(mx, my);
+    enemy.aimLine.lineTo(this.playerRig.x, this.playerRig.y);
+    enemy.aimLine.strokePath();
+
+    if (leftMs <= 0) {
+      enemy.aimLine.clear();
+      enemy.lastShotAt = time;
+      enemy.sniperPhase = 'cooldown';
+      enemy.sniperPhaseUntil = time + enemy.fireIntervalMs;
+      enemy.sprite.play('enemy_sniper_shoot', true);
+      const angle = Phaser.Math.Angle.Between(mx, my, this.playerRig.x, this.playerRig.y);
+      const spread = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-cfg.spreadDeg, cfg.spreadDeg));
+      this.spawnMuzzleFlash(mx, my, angle);
+      this.spawnBullet(
+        mx,
+        my,
+        angle + spread,
+        cfg.bulletSpeedPx * (enemy.affixes.includes('E18') ? 1.25 : 1),
+        enemy.damage,
+        cfg.attackRangePx,
+        false,
+        enemy.penLevel
+      );
+      const b = this.enemyBullets.getLast(true) as Bullet | null;
+      if (b && b.active) {
+        b.enemyArmorWearMult = (enemy.affixes.includes('E7') ? 1.35 : 1) * (enemy.affixes.includes('E19') ? 1.2 : 1);
+        b.enemyConcussMs = enemy.affixes.includes('E9') ? 800 : 0;
+        b.enemyMarkPlayer = enemy.affixes.includes('E20');
+        b.enemyLifestealOwner = enemy.affixes.includes('E22') ? enemy : undefined;
+        b.shooterLabel = enemy.baseLabel ?? '狙击手';
+      }
+      soundEngine.playShot('weapon_sniper');
+    }
+  }
+
+  /** 盾牌兵 AI：正面举盾推进（正面受击 -75% 减伤在 applyPlayerHitToEnemy 处理），贴近挥棍 */
+  private updateShieldAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = SHIELD_ENEMY_CONFIG;
+    if (enemy.shieldBlockUntil && time < enemy.shieldBlockUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+    const isSwinging = Boolean(enemy.isAttackingUntil && time < enemy.isAttackingUntil);
+    if (isSwinging) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+    const hasLoS =
+      dist <= cfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+
+    if (dist <= enemy.attackRangePx && hasLoS) {
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      enemy.sprite.setVelocity(0, 0);
+      if (time - enemy.lastShotAt >= enemy.fireIntervalMs) {
+        enemy.lastShotAt = time;
+        enemy.isAttackingUntil = time + 420;
+        enemy.sprite.play('enemy_shield_melee', true);
+        this.time.delayedCall(190, () => {
+          if (this.raidEnded || !enemy.sprite.active || enemy.hp <= 0) return;
+          if (Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y) <= enemy.attackRangePx + 18) {
+            const activeArmor =
+              this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+                ? this.bodyArmorState
+                : this.headArmorState;
+            const hit = applyDamageToArmorState(activeArmor, enemy.damage, enemy.penLevel as GearTier, 'enemyToPlayer');
+            let shieldHpDmg = hit.healthDamage;
+            if (this.hp <= this.maxHp * 0.35 && this.armorAffixAgg.lowHpDmgResist > 0) {
+              shieldHpDmg = Math.max(0, Math.round(shieldHpDmg * (1 - this.armorAffixAgg.lowHpDmgResist)));
+            }
+            if (this.armorAffixAgg.closeDmgResist > 0) {
+              shieldHpDmg = Math.max(0, Math.round(shieldHpDmg * (1 - this.armorAffixAgg.closeDmgResist)));
+            }
+            if (this.time.now < this.emergencyCoatUntil) {
+              shieldHpDmg = Math.max(0, Math.round(shieldHpDmg * 0.5));
+            }
+            if (hit.armorBroken && !this.emergencyCoatUsed && this.armorAffixAgg.emergencyCoatSpeedBonus > 0) {
+              this.emergencyCoatUsed = true;
+              this.emergencyCoatUntil = this.time.now + 4000;
+              eventBus.emit('raid:log', { text: '「应急镀膜」触发！免伤50%并加速 4s', tone: 'info' });
+            }
+            this.lastPlayerDamagedAt = this.time.now;
+            this.hp = Math.max(0, this.hp - shieldHpDmg);
+            this.playerRig.flashHit();
+            const ang = Phaser.Math.Angle.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+            this.applyKnockbackSafely(this.playerRig, Math.cos(ang) * enemy.knockbackPx, Math.sin(ang) * enemy.knockbackPx);
+            soundEngine.playHit(hit.penetrated);
+            eventBus.emit('combat:log', {
+              side: 'enemy',
+              actor: enemy.baseLabel ?? '盾牌兵',
+              weapon: '防爆警棍',
+              bulletTier: enemy.penLevel,
+              target: '玩家',
+              penetrated: hit.penetrated,
+              armorDamage: hit.armorDamage,
+              healthDamage: hit.healthDamage,
+            });
+            if (this.hp <= 0) this.finishRaid('kia');
+          }
+        });
+      } else {
+        enemy.sprite.play('enemy_shield_idle', true);
+      }
+      return;
+    }
+
+    if (dist <= cfg.aggroRangePx * 1.25 || (enemy.alertUntil && time < enemy.alertUntil)) {
+      enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+      this.moveEnemyToward(enemy, this.playerRig.x, this.playerRig.y, enemy.chaseSpeed * slowMult, time);
+      enemy.sprite.play('enemy_shield_walk', true);
+    } else {
+      enemy.sprite.setVelocity(0, 0);
+      enemy.sprite.play('enemy_shield_idle', true);
+    }
+  }
+
+  /** BOSS 装甲掠夺者首领 AI：中远二连射 + 近战背刀重劈 + 半血狂暴 */
+  private updateRaiderChiefAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = RAIDER_CHIEF_CONFIG;
+    if (!enemy.chiefEnraged && enemy.hp <= enemy.maxHp * cfg.enrageHpRatio) {
+      enemy.chiefEnraged = true;
+      enemy.labelText.setColor('#ff4d4f');
+      if (enemy.baseLabel) {
+        enemy.baseLabel = `${enemy.baseLabel} [狂暴]`;
+        enemy.labelText.setText(enemy.baseLabel);
+      }
+      this.spawnSpeechBubble(enemy, '你们把老子彻底惹火了！', time);
+    }
+    const rageMult = enemy.chiefEnraged ? cfg.enrageMult : 1;
+    const isActing = Boolean(enemy.isAttackingUntil && time < enemy.isAttackingUntil);
+    if (isActing) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+
+    const hasLoS =
+      dist <= cfg.aggroRangePx &&
+      this.pathfinder.hasLineOfSight(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+
+    if (!hasLoS) {
+      if (dist <= cfg.aggroRangePx * 1.35 || (enemy.alertUntil && time < enemy.alertUntil)) {
+        this.moveEnemyToward(enemy, this.playerRig.x, this.playerRig.y, enemy.chaseSpeed * slowMult * rageMult, time);
+        enemy.sprite.play('raider_chief_walk', true);
+      } else {
+        enemy.sprite.setVelocity(0, 0);
+        enemy.sprite.play('raider_chief_idle', true);
+      }
+      return;
+    }
+
+    enemy.alertUntil = time + 7000;
+    enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+
+    // 近战重劈横扫
+    if (dist <= cfg.cleaveRangePx) {
+      enemy.sprite.setVelocity(0, 0);
+      if (time - enemy.lastShotAt >= cfg.cleaveCooldownMs / rageMult) {
+        enemy.lastShotAt = time;
+        enemy.isAttackingUntil = time + 480;
+        enemy.sprite.play('raider_chief_cleave', true);
+        this.time.delayedCall(220, () => {
+          if (this.raidEnded || !enemy.sprite.active || enemy.hp <= 0) return;
+          if (Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y) <= cfg.cleaveRangePx + 24) {
+            const activeArmor =
+              this.bodyArmorState && this.bodyArmorState.currentDurability > 0
+                ? this.bodyArmorState
+                : this.headArmorState;
+            const hit = applyDamageToArmorState(activeArmor, cfg.cleaveDamage, cfg.cleavePenLevel as GearTier, 'enemyToPlayer');
+            let cleaveHpDmg = hit.healthDamage;
+            if (this.hp <= this.maxHp * 0.35 && this.armorAffixAgg.lowHpDmgResist > 0) {
+              cleaveHpDmg = Math.max(0, Math.round(cleaveHpDmg * (1 - this.armorAffixAgg.lowHpDmgResist)));
+            }
+            if (this.armorAffixAgg.closeDmgResist > 0) {
+              cleaveHpDmg = Math.max(0, Math.round(cleaveHpDmg * (1 - this.armorAffixAgg.closeDmgResist)));
+            }
+            if (this.time.now < this.emergencyCoatUntil) {
+              cleaveHpDmg = Math.max(0, Math.round(cleaveHpDmg * 0.5));
+            }
+            if (hit.armorBroken && !this.emergencyCoatUsed && this.armorAffixAgg.emergencyCoatSpeedBonus > 0) {
+              this.emergencyCoatUsed = true;
+              this.emergencyCoatUntil = this.time.now + 4000;
+              eventBus.emit('raid:log', { text: '「应急镀膜」触发！免伤50%并加速 4s', tone: 'info' });
+            }
+            this.lastPlayerDamagedAt = this.time.now;
+            this.hp = Math.max(0, this.hp - cleaveHpDmg);
+            this.playerBleedUntil = Math.max(this.playerBleedUntil, this.time.now + 2400);
+            this.playerRig.flashHit();
+            const ang = Phaser.Math.Angle.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+            this.applyKnockbackSafely(this.playerRig, Math.cos(ang) * cfg.cleaveKnockbackPx, Math.sin(ang) * cfg.cleaveKnockbackPx);
+            soundEngine.playHit(hit.penetrated);
+            eventBus.emit('combat:log', {
+              side: 'enemy',
+              actor: enemy.baseLabel ?? '装甲掠夺者首领',
+              weapon: '掠夺者重刀',
+              bulletTier: cfg.cleavePenLevel,
+              target: '玩家',
+              penetrated: hit.penetrated,
+              armorDamage: hit.armorDamage,
+              healthDamage: hit.healthDamage,
+              tags: ['重劈', '流血'],
+            });
+            if (this.hp <= 0) this.finishRaid('kia');
+          }
+        });
+      } else {
+        enemy.sprite.play('raider_chief_idle', true);
+      }
+      return;
+    }
+
+    // 中远距离慢步逼近 + 二连发重弹
+    this.moveEnemyToward(enemy, this.playerRig.x, this.playerRig.y, enemy.chaseSpeed * 0.72 * slowMult * rageMult, time);
+    if (time - enemy.lastShotAt >= cfg.shootCooldownMs / rageMult) {
+      enemy.lastShotAt = time;
+      enemy.isAttackingUntil = time + 460;
+      enemy.sprite.setVelocity(0, 0);
+      enemy.sprite.play('raider_chief_shoot', true);
+      const fireChiefShot = () => {
+        if (this.raidEnded || !enemy.sprite.active || enemy.hp <= 0) return;
+        const facing = enemy.sprite.flipX ? -1 : 1;
+        const mx = enemy.sprite.x + facing * 42 * enemy.sprite.scaleX;
+        const my = enemy.sprite.y - 44 * enemy.sprite.scaleY;
+        const ang = Phaser.Math.Angle.Between(mx, my, this.playerRig.x, this.playerRig.y);
+        const sp = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-cfg.spreadDeg, cfg.spreadDeg));
+        this.spawnMuzzleFlash(mx, my, ang);
+        this.spawnBullet(mx, my, ang + sp, cfg.bulletSpeedPx, enemy.damage, cfg.attackRangePx, false, enemy.penLevel);
+        const b = this.enemyBullets.getLast(true) as Bullet | null;
+        if (b && b.active) {
+          b.enemyArmorWearMult = (enemy.affixes.includes('E7') ? 1.35 : 1) * (enemy.affixes.includes('E19') ? 1.2 : 1);
+          b.enemyConcussMs = enemy.affixes.includes('E9') ? 800 : 0;
+          b.enemyMarkPlayer = enemy.affixes.includes('E20');
+          b.enemyLifestealOwner = enemy.affixes.includes('E22') ? enemy : undefined;
+          b.shooterLabel = enemy.baseLabel ?? '装甲掠夺者首领';
+        }
+        soundEngine.playShot('weapon_shotgun');
+      };
+      this.time.delayedCall(120, fireChiefShot);
+      this.time.delayedCall(260, fireChiefShot);
+    } else {
+      enemy.sprite.play('raider_chief_walk', true);
+    }
+  }
+
   private updateEnemies(time: number): void {
     for (const enemy of [...this.enemies]) {
       if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
@@ -5365,7 +6312,13 @@ export class RaidScene extends Phaser.Scene {
       const baseOffsetY =
         enemy.rank === 'heavy_gunner'
           ? 134 * (enemy.sprite.scaleY / HEAVY_GUNNER_CONFIG.defaultScale)
-          : enemy.rank === 'dazhuang'
+          : enemy.rank === 'raider_chief'
+            ? 124 * (enemy.sprite.scaleY / RAIDER_CHIEF_CONFIG.defaultScale)
+            : enemy.rank === 'sniper'
+              ? 98 * (enemy.sprite.scaleY / SNIPER_ENEMY_CONFIG.defaultScale)
+              : enemy.rank === 'shield'
+                ? 100 * (enemy.sprite.scaleY / SHIELD_ENEMY_CONFIG.defaultScale)
+                : enemy.rank === 'dazhuang'
             ? 72 * (enemy.sprite.scaleY / RAID_COMBAT_CONFIG.dazhuang.defaultScale)
             : enemy.rank === 'wasteland_hound'
               ? 80 * (enemy.sprite.scaleY / WASTELAND_HOUND_CONFIG.defaultScale)
@@ -5404,6 +6357,9 @@ export class RaidScene extends Phaser.Scene {
       if (enemy.auraCircle?.active) {
         const isBottomOrigin =
           enemy.rank === 'heavy_gunner' ||
+          enemy.rank === 'sniper' ||
+          enemy.rank === 'shield' ||
+          enemy.rank === 'raider_chief' ||
           enemy.rank === 'wasteland_hound' ||
           enemy.rank === 'acid_sac_beast' ||
           enemy.rank === 'carrion_crawler' ||
@@ -5505,6 +6461,18 @@ export class RaidScene extends Phaser.Scene {
         this.updateDazhuangAI(enemy, time, dist, slowMult);
         continue;
       }
+      if (enemy.rank === 'sniper') {
+        this.updateSniperAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'shield') {
+        this.updateShieldAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'raider_chief') {
+        this.updateRaiderChiefAI(enemy, time, dist, slowMult);
+        continue;
+      }
       if (enemy.rank === 'wasteland_hound') {
         this.updateHoundAI(enemy, time, dist, slowMult);
         continue;
@@ -5568,6 +6536,20 @@ export class RaidScene extends Phaser.Scene {
       const isAlerted =
         hasLoS ||
         Boolean(enemy.alertUntil && time < enemy.alertUntil && dist < aggroRange * 1.45);
+
+      // AR19 嗜血恐惧：被吓到的小怪暂停攻击并朝反方向逃跑
+      if (!enemy.affixes.includes('E12') && enemy.fleeingUntil && time < enemy.fleeingUntil) {
+        const awayAngle = Phaser.Math.Angle.Between(
+          this.playerRig.x,
+          this.playerRig.y,
+          enemy.sprite.x,
+          enemy.sprite.y
+        );
+        const goalX = Phaser.Math.Clamp(enemy.sprite.x + Math.cos(awayAngle) * 220, 120, WORLD_W - 120);
+        const goalY = Phaser.Math.Clamp(enemy.sprite.y + Math.sin(awayAngle) * 220, 120, WORLD_H - 120);
+        this.moveEnemyToward(enemy, goalX, goalY, Math.max(90, enemy.chaseSpeed * 1.1) * slowMult, time);
+        continue;
+      }
 
       // E12 金色走私客：发现玩家或受击后朝反方向逃跑（脱战不消失）
       if (enemy.affixes.includes('E12')) {
@@ -5812,13 +6794,43 @@ export class RaidScene extends Phaser.Scene {
                     this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 14, healAmt, true);
                     mTags.push('嗜血');
                   }
-                  if (hit.armorBroken) mTags.push('破甲');
-                  this.hp = Math.max(0, this.hp - hit.healthDamage);
+                  if (hit.armorBroken) {
+                    mTags.push('破甲');
+                    if (!this.emergencyCoatUsed && this.armorAffixAgg.emergencyCoatSpeedBonus > 0) {
+                      this.emergencyCoatUsed = true;
+                      this.emergencyCoatUntil = this.time.now + 4000;
+                      eventBus.emit('raid:log', { text: '「应急镀膜」触发！免伤50%并加速 4s', tone: 'info' });
+                    }
+                  }
+                  let meleeHpDmg = hit.healthDamage;
+                  if (this.armorAffixAgg.closeDmgResist > 0) {
+                    meleeHpDmg = Math.max(0, Math.round(meleeHpDmg * (1 - this.armorAffixAgg.closeDmgResist)));
+                  }
+                  if (this.hp <= this.maxHp * 0.35 && this.armorAffixAgg.lowHpDmgResist > 0) {
+                    meleeHpDmg = Math.max(0, Math.round(meleeHpDmg * (1 - this.armorAffixAgg.lowHpDmgResist)));
+                  }
+                  if (this.time.now < this.emergencyCoatUntil) {
+                    meleeHpDmg = Math.max(0, Math.round(meleeHpDmg * 0.5));
+                    mTags.push('应急镀膜');
+                  }
+                  this.lastPlayerDamagedAt = this.time.now;
+                  this.hp = Math.max(0, this.hp - meleeHpDmg);
                   eventBus.emit('player:armor-sync', {
                     headCurrent: this.headArmorState?.currentDurability ?? 0,
                     bodyCurrent: this.bodyArmorState?.currentDurability ?? 0,
                   });
                   this.playerRig.flashHit();
+                  // AR17 反震棘刺：受到近战攻击反弹伤害给攻击者
+                  if (this.armorAffixAgg.thornsRatio > 0 && enemy.hp > 0) {
+                    const thornsDmg = Math.max(1, Math.round(enemy.damage * this.armorAffixAgg.thornsRatio));
+                    enemy.hp -= thornsDmg;
+                    this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 16, thornsDmg, true);
+                    mTags.push('反震棘刺');
+                    if (enemy.hp <= 0) {
+                      const eIdx = this.enemies.indexOf(enemy);
+                      if (eIdx !== -1) this.killEnemy(eIdx);
+                    }
+                  }
                   // E10 锯齿：近战命中附加 2 秒轻度流血
                   if (enemy.affixes.includes('E10')) {
                     this.playerBleedUntil = Math.max(this.playerBleedUntil, this.time.now + 2200);
@@ -6056,11 +7068,12 @@ export class RaidScene extends Phaser.Scene {
     dy: number,
     radius = 14
   ): void {
-    const dist = Math.hypot(dx, dy);
+    const kbMult = target === this.playerRig ? Math.max(0.2, 1 - this.armorAffixAgg.knockbackResist) : 1;
+    const dist = Math.hypot(dx * kbMult, dy * kbMult);
     if (dist <= 0.01) return;
     const steps = Math.max(1, Math.ceil(dist / 10));
-    const sx = dx / steps;
-    const sy = dy / steps;
+    const sx = (dx * kbMult) / steps;
+    const sy = (dy * kbMult) / steps;
 
     for (let i = 0; i < steps; i++) {
       const nx = Phaser.Math.Clamp(target.x + sx, 24, WORLD_W - 24);
@@ -6144,6 +7157,7 @@ export class RaidScene extends Phaser.Scene {
       }
     }
 
+    this.emitOperatorSkillsHud(this.time.now);
     eventBus.emit('hud:update', {
       hp: Math.round(this.hp),
       maxHp: this.maxHp,

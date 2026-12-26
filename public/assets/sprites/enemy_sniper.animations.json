@@ -1,0 +1,51 @@
+{
+  "name": "狙击手",
+  "frameWidth": 160,
+  "frameHeight": 144,
+  "frameCount": 4,
+  "origin": [
+    0.5,
+    0.9305555555555556
+  ],
+  "facing": "right",
+  "visibleIdleHeight": 88,
+  "animations": {
+    "idle": {
+      "texture": "enemy_sniper_idle",
+      "start": 0,
+      "end": 3,
+      "frameRate": 5,
+      "repeat": -1
+    },
+    "walk": {
+      "texture": "enemy_sniper_walk",
+      "start": 0,
+      "end": 3,
+      "frameRate": 5,
+      "repeat": -1
+    },
+    "shoot": {
+      "texture": "enemy_sniper_shoot",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "hurt": {
+      "texture": "enemy_sniper_hurt",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "death": {
+      "texture": "enemy_sniper_death",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    }
+  },
+  "status": "动作素材初版，战斗逻辑待接入",
+  "shootFrame": 2
+}

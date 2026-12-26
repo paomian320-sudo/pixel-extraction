@@ -40,6 +40,24 @@ export interface TargetEnemyInfo {
   maxHp: number;
 }
 
+export interface OperatorSkillsHudState {
+  operatorId: string;
+  operatorName: string;
+  avatarSrc: string;
+  passiveActive: boolean;
+  passiveLabel: string;
+  tacticalKey?: string;
+  tacticalName?: string;
+  tacticalCdLeftMs: number;
+  tacticalCdTotalMs: number;
+  tacticalActiveLeftMs: number;
+  ultimateKey?: string;
+  ultimateName?: string;
+  ultimateCdLeftMs: number;
+  ultimateCdTotalMs: number;
+  ultimateActiveLeftMs: number;
+}
+
 export interface GameEvents {
   'hud:update': HudSnapshot;
   'crosshair:update': CrosshairUpdatePayload;
@@ -56,7 +74,14 @@ export interface GameEvents {
   'raid:log': { text: string; tone?: 'info' | 'warn' | 'loot' | 'danger' };
   'combat:log': Omit<CombatLogEntry, 'id'>;
   'target:update': TargetEnemyInfo | null;
+  'operator:skills-update': OperatorSkillsHudState | null;
   'raid:ready': undefined;
+  'touch:move': { x: number; y: number; sprint: boolean };
+  'touch:aim': { angle: number | null; active: boolean; firing: boolean };
+  'touch:ads': boolean;
+  'touch:action': {
+    type: 'reload' | 'interact' | 'weapon' | 'knife' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x';
+  };
 }
 
 type Handler<T> = (payload: T) => void;
