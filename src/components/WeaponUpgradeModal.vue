@@ -980,6 +980,7 @@ const statRows = computed<StatBarRow[]>(() => {
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  padding: clamp(8px, 1.5vh, 16px);
   background: rgba(6, 8, 12, 0.84);
   backdrop-filter: blur(4px);
   display: flex;
@@ -988,28 +989,36 @@ const statRows = computed<StatBarRow[]>(() => {
   z-index: 60;
 }
 .upgrade-modal {
-  width: min(860px, 95vw);
+  width: min(900px, 96vw);
+  max-height: calc(100dvh - 16px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: rgba(11, 14, 19, 0.95);
   border: 1px solid rgba(175, 192, 212, 0.24);
   border-top: 2px solid #ff7a00;
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  padding: 14px;
+  padding: 12px 14px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
   color: #e8eef5;
 }
 .quad-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: auto auto;
-  gap: 12px;
+  gap: 10px;
 }
 .quad-box {
   background: rgba(16, 20, 27, 0.92);
   border: 1px solid rgba(175, 192, 212, 0.18);
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
 }
 .box-tag {
   font-family: monospace;
@@ -1019,7 +1028,7 @@ const statRows = computed<StatBarRow[]>(() => {
   color: #ff9529;
 }
 .weapon-stage {
-  height: 110px;
+  height: 88px;
   background: radial-gradient(circle at center, #221b14 0%, #0d1015 80%);
   border: 1px solid rgba(255, 122, 0, 0.35);
   display: flex;
@@ -1081,17 +1090,18 @@ const statRows = computed<StatBarRow[]>(() => {
   font-variant-numeric: tabular-nums;
 }
 .action-buttons {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 .quick-transfer-row {
+  grid-column: 1 / -1;
   display: flex;
   gap: 6px;
 }
 .op-btn {
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 9px;
   border-radius: 5px;
   font-size: 12px;
   font-weight: 700;
@@ -1420,22 +1430,94 @@ const statRows = computed<StatBarRow[]>(() => {
   object-fit: contain;
 }
 
-@media (max-height: 620px), (max-width: 960px), (pointer: coarse) {
+@media (max-height: 860px) {
+  .upgrade-modal {
+    padding: 9px 11px;
+  }
+  .quad-grid {
+    gap: 8px;
+  }
+  .quad-box {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .weapon-stage {
+    height: 68px;
+  }
+  .weapon-name {
+    font-size: 14px;
+  }
+  .op-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .stats-list {
+    gap: 5px;
+  }
+  .stat-top {
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  .stat-bar-bg {
+    height: 5px;
+  }
+  .affix-section {
+    margin-top: 4px;
+    padding-top: 5px;
+    gap: 4px;
+  }
+  .affix-row {
+    padding: 3px 6px;
+    font-size: 10.5px;
+  }
+  .upgrade-list {
+    gap: 5px;
+  }
+  .up-row {
+    padding: 5px 8px;
+    gap: 8px;
+  }
+  .up-name {
+    font-size: 11.5px;
+  }
+  .up-desc {
+    font-size: 10.5px;
+    margin-top: 1px;
+  }
+  .up-mats {
+    margin-top: 2px;
+    gap: 4px;
+  }
+  .mat-chip {
+    padding: 1px 5px;
+    font-size: 9.5px;
+  }
+  .up-btn,
+  .special-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+    min-width: 72px;
+  }
+}
+
+@media (max-height: 660px), (max-width: 960px), (pointer: coarse) {
   .modal-backdrop {
-    align-items: flex-start;
     padding: 6px;
-    overflow-y: auto;
   }
   .upgrade-modal {
-    width: min(860px, 98vw);
-    max-height: 95dvh;
-    overflow-y: auto;
-    padding: 10px 12px;
-    gap: 8px;
+    width: min(900px, 98vw);
+    max-height: calc(100dvh - 12px);
+    padding: 8px 10px;
   }
   .tactical-card {
     padding: 8px;
     font-size: 11px;
+  }
+}
+
+@media (max-width: 720px) {
+  .quad-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

@@ -46,6 +46,7 @@ const store = useGameStore();
 .result-backdrop {
   position: fixed;
   inset: 0;
+  padding: clamp(8px, 2vh, 18px);
   background: rgba(6, 8, 12, 0.86);
   backdrop-filter: blur(4px);
   display: flex;
@@ -54,17 +55,19 @@ const store = useGameStore();
   z-index: 60;
 }
 .result-card {
-  width: min(470px, 90vw);
+  width: min(470px, 92vw);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   background: rgba(11, 14, 19, 0.94);
   border: 1px solid rgba(57, 229, 182, 0.5);
   border-left: 4px solid #39e5b6;
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  padding: 24px;
+  padding: clamp(14px, 2.5vh, 24px);
   text-align: center;
   color: #e8eef5;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: clamp(10px, 2vh, 16px);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
 }
 .result-card.kia {

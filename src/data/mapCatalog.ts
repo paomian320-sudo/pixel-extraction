@@ -179,6 +179,8 @@ export interface PlacedContainer {
   name: string;
   x: number;
   y: number;
+  /** 可选方向贴图 key（如 container_parcel_box_front / _side），不填则使用默认 container_${kind} */
+  textureKey?: string;
   /** 可选刷新概率 (0~100)，默认 100 */
   spawnChance?: number;
 }
@@ -306,6 +308,14 @@ export interface PaletteContainerDef {
   kind: ContainerKind;
   label: string;
   src: string;
+  /** 对应 Phaser 纹理 key（默认 container_${kind}） */
+  textureKey?: string;
+  /** 同类箱柜多朝向分组 ID（在地图编辑器合并为一个格子，点击/滚轮切换） */
+  variantGroup?: string;
+  /** 朝向显示名（例如：默认 / 正面 / 侧面） */
+  variantLabel?: string;
+  /** 合并后在左侧格子显示的基础名称 */
+  baseLabel?: string;
 }
 
 export interface PaletteSpawnDef {
@@ -365,7 +375,9 @@ export const MAP_WALL_PALETTE: { key: 'wall_brick_h' | 'wall_brick_v' | 'wall_pi
 
 export const MAP_PROP_PALETTE: PalettePropDef[] = [
   // 载具 / 工业设备
-  { key: 'prop_truck_military', label: '军用卡车', src: '/assets/map/props/prop_truck_military.png', hitboxW: 226, hitboxH: 62, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_truck_military', label: '军用卡车(斜面)', baseLabel: '军用卡车', variantGroup: 'truck_military', variantLabel: '斜面', src: '/assets/map/props/prop_truck_military.png', hitboxW: 226, hitboxH: 62, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_truck_military_front', label: '军用卡车(竖向)', baseLabel: '军用卡车', variantGroup: 'truck_military', variantLabel: '竖向', src: '/assets/map/props/prop_truck_military_front.png', hitboxW: 88, hitboxH: 204, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_truck_military_side', label: '军用卡车(侧面)', baseLabel: '军用卡车', variantGroup: 'truck_military', variantLabel: '侧面', src: '/assets/map/props/prop_truck_military_side.png', hitboxW: 226, hitboxH: 62, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
   { key: 'prop_car_sedan_h', label: '轿车(横)', baseLabel: '轿车', variantGroup: 'car_sedan', variantLabel: '横', src: '/assets/map/props/prop_car_sedan_h.png', hitboxW: 152, hitboxH: 38, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
   { key: 'prop_car_sedan_v', label: '轿车(竖)', baseLabel: '轿车', variantGroup: 'car_sedan', variantLabel: '竖', src: '/assets/map/props/prop_car_sedan_v.png', hitboxW: 78, hitboxH: 76, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
   { key: 'prop_forklift', label: '废弃叉车(斜面)', baseLabel: '废弃叉车', variantGroup: 'forklift', variantLabel: '斜面', src: '/assets/map/props/prop_forklift.png', hitboxW: 118, hitboxH: 54, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
@@ -378,14 +390,22 @@ export const MAP_PROP_PALETTE: PalettePropDef[] = [
   { key: 'prop_pipe_bundle', label: '钢管束(斜面)', baseLabel: '钢管束', variantGroup: 'pipe_bundle', variantLabel: '斜面', src: '/assets/map/props/prop_pipe_bundle.png', hitboxW: 118, hitboxH: 38, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
   { key: 'prop_pipe_bundle_h', label: '钢管束(侧面)', baseLabel: '钢管束', variantGroup: 'pipe_bundle', variantLabel: '侧面', src: '/assets/map/props/prop_pipe_bundle_h.png', hitboxW: 126, hitboxH: 22, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
   { key: 'prop_pipe_bundle_v', label: '钢管束(正面)', baseLabel: '钢管束', variantGroup: 'pipe_bundle', variantLabel: '正面', src: '/assets/map/props/prop_pipe_bundle_v.png', hitboxW: 48, hitboxH: 38, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_electrical_cabinet', label: '电气柜', src: '/assets/map/props/prop_electrical_cabinet.png', hitboxW: 56, hitboxH: 76, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
+  { key: 'prop_electrical_cabinet', label: '电气柜(斜面)', baseLabel: '电气柜', variantGroup: 'electrical_cabinet', variantLabel: '斜面', src: '/assets/map/props/prop_electrical_cabinet.png', hitboxW: 56, hitboxH: 76, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
+  { key: 'prop_electrical_cabinet_front', label: '电气柜(正面)', baseLabel: '电气柜', variantGroup: 'electrical_cabinet', variantLabel: '正面', src: '/assets/map/props/prop_electrical_cabinet_front.png', hitboxW: 42, hitboxH: 62, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
+  { key: 'prop_electrical_cabinet_side', label: '电气柜(侧面)', baseLabel: '电气柜', variantGroup: 'electrical_cabinet', variantLabel: '侧面', src: '/assets/map/props/prop_electrical_cabinet_side.png', hitboxW: 38, hitboxH: 62, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
   { key: 'prop_warehouse_shelf', label: '仓储货架(斜面)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '斜面', src: '/assets/map/props/prop_warehouse_shelf.png', hitboxW: 108, hitboxH: 62, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_warehouse_shelf_h', label: '仓储货架(侧面)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '侧面', src: '/assets/map/props/prop_warehouse_shelf_h.png', hitboxW: 116, hitboxH: 36, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_warehouse_shelf_v', label: '仓储货架(正面)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '正面', src: '/assets/map/props/prop_warehouse_shelf_v.png', hitboxW: 48, hitboxH: 54, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
+  { key: 'prop_warehouse_shelf_front', label: '仓储货架(正面)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '正面', src: '/assets/map/props/prop_warehouse_shelf_front.png', hitboxW: 118, hitboxH: 54, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
+  { key: 'prop_warehouse_shelf_side', label: '仓储货架(竖向)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '竖向', src: '/assets/map/props/prop_warehouse_shelf_side.png', hitboxW: 44, hitboxH: 148, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
+  { key: 'prop_warehouse_shelf_h', label: '仓储货架(横)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '横版', src: '/assets/map/props/prop_warehouse_shelf_h.png', hitboxW: 116, hitboxH: 36, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
+  { key: 'prop_warehouse_shelf_v', label: '仓储货架(竖)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '竖版', src: '/assets/map/props/prop_warehouse_shelf_v.png', hitboxW: 48, hitboxH: 54, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
 
   // 高掩体
-  { key: 'prop_sandbag_h', label: '沙袋掩体', src: '/assets/map/props/prop_sandbag_h.png', hitboxW: 96, hitboxH: 24, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_sandbag_corner', label: '转角沙袋', src: '/assets/map/props/prop_sandbag_corner.png', hitboxW: 84, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_sandbag_h', label: '沙袋掩体(斜面)', baseLabel: '沙袋掩体', variantGroup: 'sandbag_h', variantLabel: '斜面', src: '/assets/map/props/prop_sandbag_h.png', hitboxW: 96, hitboxH: 24, group: 'cover', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_sandbag_h_front', label: '沙袋掩体(正面)', baseLabel: '沙袋掩体', variantGroup: 'sandbag_h', variantLabel: '正面', src: '/assets/map/props/prop_sandbag_h_front.png', hitboxW: 96, hitboxH: 24, group: 'cover', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_sandbag_h_side', label: '沙袋掩体(竖墙)', baseLabel: '沙袋掩体', variantGroup: 'sandbag_h', variantLabel: '竖墙', src: '/assets/map/props/prop_sandbag_h_side.png', hitboxW: 32, hitboxH: 106, group: 'cover', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_sandbag_corner', label: '转角沙袋(左L)', baseLabel: '转角沙袋', variantGroup: 'sandbag_corner', variantLabel: '左L', src: '/assets/map/props/prop_sandbag_corner.png', hitboxW: 84, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_sandbag_corner_front', label: '转角沙袋(右L)', baseLabel: '转角沙袋', variantGroup: 'sandbag_corner', variantLabel: '右L', src: '/assets/map/props/prop_sandbag_corner_front.png', hitboxW: 84, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_sandbag_corner_side', label: '转角沙袋(侧面)', baseLabel: '转角沙袋', variantGroup: 'sandbag_corner', variantLabel: '侧面', src: '/assets/map/props/prop_sandbag_corner_side.png', hitboxW: 60, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
   { key: 'prop_barrier_concrete', label: '水泥路障', src: '/assets/map/props/prop_barrier_concrete.png', hitboxW: 92, hitboxH: 26, group: 'cover', badge: '掩体', badgeTone: 'cover' },
   { key: 'prop_barrier_hazard', label: '警示路障', src: '/assets/map/props/prop_barrier_hazard.png', hitboxW: 96, hitboxH: 28, group: 'cover', badge: '掩体', badgeTone: 'cover' },
   { key: 'prop_barrier_cloth', label: '布围路障', src: '/assets/map/props/prop_barrier_cloth.png', hitboxW: 92, hitboxH: 28, group: 'cover', badge: '掩体', badgeTone: 'cover' },
@@ -422,11 +442,19 @@ export const MAP_PROP_PALETTE: PalettePropDef[] = [
 ];
 
 export const MAP_CONTAINER_PALETTE: PaletteContainerDef[] = [
-  { kind: 'trash_bag', label: '垃圾袋', src: '/assets/map/containers/container_trash_bag.png' },
-  { kind: 'parcel_box', label: '快递箱', src: '/assets/map/containers/container_parcel_box.png' },
-  { kind: 'locker_cabinet', label: '铁皮柜', src: '/assets/map/containers/container_locker_cabinet.png' },
-  { kind: 'military_crate', label: '军用补给箱', src: '/assets/map/containers/container_military_crate.png' },
-  { kind: 'high_tier_safe', label: '加密保险箱', src: '/assets/map/containers/container_high_tier_safe.png' },
+  { kind: 'trash_bag', label: '垃圾袋', src: '/assets/map/containers/container_trash_bag.png', textureKey: 'container_trash_bag' },
+  { kind: 'parcel_box', label: '快递箱(斜面)', baseLabel: '快递箱', variantGroup: 'parcel_box', variantLabel: '斜面', src: '/assets/map/containers/container_parcel_box.png', textureKey: 'container_parcel_box' },
+  { kind: 'parcel_box', label: '快递箱(正面)', baseLabel: '快递箱', variantGroup: 'parcel_box', variantLabel: '正面', src: '/assets/map/containers/container_parcel_box_front.png', textureKey: 'container_parcel_box_front' },
+  { kind: 'parcel_box', label: '快递箱(侧面)', baseLabel: '快递箱', variantGroup: 'parcel_box', variantLabel: '侧面', src: '/assets/map/containers/container_parcel_box_side.png', textureKey: 'container_parcel_box_side' },
+  { kind: 'locker_cabinet', label: '铁皮柜(斜面)', baseLabel: '铁皮柜', variantGroup: 'locker_cabinet', variantLabel: '斜面', src: '/assets/map/containers/container_locker_cabinet.png', textureKey: 'container_locker_cabinet' },
+  { kind: 'locker_cabinet', label: '铁皮柜(正面)', baseLabel: '铁皮柜', variantGroup: 'locker_cabinet', variantLabel: '正面', src: '/assets/map/containers/container_locker_cabinet_front.png', textureKey: 'container_locker_cabinet_front' },
+  { kind: 'locker_cabinet', label: '铁皮柜(侧面)', baseLabel: '铁皮柜', variantGroup: 'locker_cabinet', variantLabel: '侧面', src: '/assets/map/containers/container_locker_cabinet_side.png', textureKey: 'container_locker_cabinet_side' },
+  { kind: 'military_crate', label: '军用补给箱(斜面)', baseLabel: '军用补给箱', variantGroup: 'military_crate', variantLabel: '斜面', src: '/assets/map/containers/container_military_crate.png', textureKey: 'container_military_crate' },
+  { kind: 'military_crate', label: '军用补给箱(正面)', baseLabel: '军用补给箱', variantGroup: 'military_crate', variantLabel: '正面', src: '/assets/map/containers/container_military_crate_front.png', textureKey: 'container_military_crate_front' },
+  { kind: 'military_crate', label: '军用补给箱(侧面)', baseLabel: '军用补给箱', variantGroup: 'military_crate', variantLabel: '侧面', src: '/assets/map/containers/container_military_crate_side.png', textureKey: 'container_military_crate_side' },
+  { kind: 'high_tier_safe', label: '加密保险箱(斜面)', baseLabel: '加密保险箱', variantGroup: 'high_tier_safe', variantLabel: '斜面', src: '/assets/map/containers/container_high_tier_safe.png', textureKey: 'container_high_tier_safe' },
+  { kind: 'high_tier_safe', label: '加密保险箱(正面)', baseLabel: '加密保险箱', variantGroup: 'high_tier_safe', variantLabel: '正面', src: '/assets/map/containers/container_high_tier_safe_front.png', textureKey: 'container_high_tier_safe_front' },
+  { kind: 'high_tier_safe', label: '加密保险箱(侧面)', baseLabel: '加密保险箱', variantGroup: 'high_tier_safe', variantLabel: '侧面', src: '/assets/map/containers/container_high_tier_safe_side.png', textureKey: 'container_high_tier_safe_side' },
 ];
 
 export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [

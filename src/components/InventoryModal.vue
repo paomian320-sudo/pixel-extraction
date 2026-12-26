@@ -21,17 +21,27 @@ const vpSize = ref({
 function syncVpSize(): void {
   vpSize.value = { w: window.innerWidth, h: window.innerHeight };
 }
-const isCompactViewport = computed(() => vpSize.value.w <= 1024 || vpSize.value.h <= 580);
+const isCompactViewport = computed(() => vpSize.value.w <= 1180 || vpSize.value.h <= 780);
 const carryCellPx = computed(() => {
-  if (!isCompactViewport.value) return 40;
-  const colW = store.activeContainer ? Math.floor(vpSize.value.w * 0.46) : Math.min(340, Math.floor(vpSize.value.w * 0.85));
   const totalCols = Math.max(7, store.pocketCols + store.safeCols);
-  return Math.max(22, Math.min(34, Math.floor((colW - 36) / totalCols)));
+  const colW = isCompactViewport.value
+    ? store.activeContainer
+      ? Math.floor(vpSize.value.w * 0.47)
+      : Math.min(390, Math.floor(vpSize.value.w * 0.9))
+    : 380;
+  const byWidth = Math.floor((colW - 38) / totalCols);
+  const hasBag = store.bagCols > 0 && store.bagRows > 0;
+  const totalRows = Math.max(store.pocketRows, store.safeRows) + (hasBag ? store.bagRows : 0);
+  const stageAndChrome = vpSize.value.h <= 740 ? (hasBag ? 260 : 230) : (hasBag ? 315 : 280);
+  const availGridH = Math.max(110, vpSize.value.h - stageAndChrome);
+  const byHeight = Math.floor(availGridH / Math.max(1, totalRows));
+  return Math.max(22, Math.min(40, byWidth, byHeight));
 });
 const containerCellPx = computed(() => {
-  if (!isCompactViewport.value) return 42;
-  const colW = Math.floor(vpSize.value.w * 0.46);
-  return Math.max(24, Math.min(36, Math.floor((colW - 32) / CONTAINER_COLS)));
+  const colW = isCompactViewport.value ? Math.floor(vpSize.value.w * 0.47) : 368;
+  const byWidth = Math.floor((colW - 32) / CONTAINER_COLS);
+  const byHeight = Math.floor(Math.max(150, vpSize.value.h - 165) / CONTAINER_ROWS);
+  return Math.max(24, Math.min(42, byWidth, byHeight));
 });
 
 const store = useGameStore();
@@ -988,6 +998,7 @@ function previewStyle(
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  padding: clamp(6px, 1.5vh, 14px);
   background: rgba(6, 8, 12, 0.78);
   backdrop-filter: blur(4px);
   display: flex;
@@ -996,26 +1007,30 @@ function previewStyle(
   z-index: 40;
 }
 .inv-shell {
-  width: min(392px, 95vw);
-  max-height: 94vh;
+  width: min(404px, 95vw);
+  max-height: calc(100dvh - 16px);
   display: grid;
   grid-template-columns: 1fr;
-  gap: 12px;
+  gap: 10px;
   color: #e4e8ec;
 }
 .inv-shell.has-container {
-  width: min(748px, 96vw);
-  grid-template-columns: 380px 1fr;
+  width: min(768px, 96vw);
+  grid-template-columns: minmax(0, 392px) minmax(0, 1fr);
 }
 .panel {
+  max-height: calc(100dvh - 16px);
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: rgba(11, 14, 19, 0.94);
   border: 1px solid rgba(175, 192, 212, 0.22);
   border-top: 2px solid #ff7a00;
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
-  padding: 12px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   box-shadow: 0 20px 54px rgba(0, 0, 0, 0.68);
 }
 .panel-header {
@@ -1432,15 +1447,33 @@ function previewStyle(
   color: #ff8e88;
 }
 
-@media (max-height: 580px), (max-width: 1024px), (pointer: coarse) {
+@media (max-height: 820px) {
+  .operator-stage {
+    height: 84px;
+  }
+  .paper-doll {
+    transform: scale(0.92);
+  }
+  @keyframes dollBreath {
+    0%, 100% { transform: scale(0.92) translateY(0); }
+    50% { transform: scale(0.92, 0.95) translateY(-1px); }
+  }
+  .panel {
+    padding: 8px 10px;
+    gap: 5px;
+  }
+  .bag-section {
+    padding: 4px 6px;
+    gap: 3px;
+  }
+}
+
+@media (max-height: 640px), (max-width: 1024px), (pointer: coarse) {
   .modal-backdrop {
-    align-items: flex-start;
     padding: 6px;
-    overflow-y: auto;
   }
   .inv-shell {
-    max-height: none;
-    margin: auto 0;
+    max-height: calc(100dvh - 12px);
   }
   .inv-shell.has-container {
     width: min(760px, 98vw);
@@ -1448,6 +1481,7 @@ function previewStyle(
     gap: 6px;
   }
   .panel {
+    max-height: calc(100dvh - 12px);
     padding: 7px 8px;
     gap: 5px;
     min-width: 0;

@@ -152,18 +152,20 @@ function handleUpgrade(): void {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: clamp(8px, 1.5vh, 16px);
 }
 .sb-modal {
   width: min(680px, 95vw);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   background: #12171e;
   border: 1px solid #354352;
   border-radius: 10px;
-  padding: 16px 20px;
+  padding: 14px 18px;
   color: #e6edf5;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
 }
 .sb-header {
@@ -238,12 +240,12 @@ function handleUpgrade(): void {
   background: #161d25;
   border: 1px solid #26313d;
   border-radius: 8px;
-  padding: 12px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  min-height: 170px;
+  gap: 8px;
+  min-height: 138px;
   justify-content: center;
 }
 .sb-box-card.next-card {
@@ -383,22 +385,24 @@ function handleUpgrade(): void {
   cursor: not-allowed;
 }
 
-@media (max-height: 620px), (max-width: 960px), (pointer: coarse) {
+@media (max-height: 760px), (max-width: 960px), (pointer: coarse) {
   .sb-backdrop {
-    align-items: flex-start;
     padding: 6px;
-    overflow-y: auto;
   }
   .sb-modal {
     width: min(680px, 96vw);
-    max-height: 95dvh;
-    overflow-y: auto;
-    padding: 10px 12px;
+    max-height: calc(100dvh - 12px);
+    padding: 10px 14px;
     gap: 8px;
   }
+  .sb-box-card {
+    min-height: 112px;
+    padding: 8px;
+    gap: 6px;
+  }
   .preview-cell {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
   }
   .sb-up-btn {
     padding: 6px 12px;

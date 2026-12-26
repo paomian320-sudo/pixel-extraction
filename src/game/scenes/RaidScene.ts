@@ -909,7 +909,8 @@ export class RaidScene extends Phaser.Scene {
 
     // 6. Containers
     doc.containers.forEach((c, idx) => {
-      const sprite = this.physics.add.staticImage(c.x, c.y, `container_${c.kind}`);
+      const texKey = c.textureKey && this.textures.exists(c.textureKey) ? c.textureKey : `container_${c.kind}`;
+      const sprite = this.physics.add.staticImage(c.x, c.y, texKey);
       sprite.setDepth(c.y + sprite.displayHeight / 2);
       this.physics.add.collider(this.playerRig, sprite);
       this.containers.push({
@@ -2063,7 +2064,7 @@ export class RaidScene extends Phaser.Scene {
       sprite.body?.setOffset(13, 32);
     } else if (isHeavyGunner) {
       sprite.body?.setSize(52, 34);
-      sprite.body?.setOffset(38, 86);
+      sprite.body?.setOffset(54, 86);
     } else if (isChief) {
       sprite.body?.setSize(54, 34);
       sprite.body?.setOffset(53, 100);
@@ -3854,12 +3855,14 @@ export class RaidScene extends Phaser.Scene {
     // 3. 收集射线附近的所有敌人并按距离由近到远排序（实现穿透多目标）
     const hits: { enemy: EnemyEntity; dist: number }[] = [];
     for (const enemy of this.enemies) {
-      const vx = enemy.sprite.x - sx;
-      const vy = enemy.sprite.y - sy;
+      if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
+      const hb = this.getEnemyHitbox(enemy);
+      const vx = hb.cx - sx;
+      const vy = hb.cy - sy;
       const proj = vx * dx + vy * dy;
       if (proj < 0 || proj > hitDist) continue;
       const perp = Math.abs(vx * dy - vy * dx);
-      if (perp < 28) {
+      if (perp < Math.max(hb.rx, hb.ry * 0.85)) {
         hits.push({ enemy, dist: proj });
       }
     }
@@ -4975,6 +4978,36 @@ export class RaidScene extends Phaser.Scene {
     eventBus.emit('loot:open', nearestCrate.data);
   }
 
+  private getEnemyHitbox(enemy: EnemyEntity): { cx: number; cy: number; rx: number; ry: number } {
+    const sp = enemy.sprite;
+    const scX = Math.max(0.3, Math.abs(sp.scaleX || 1));
+    const scY = Math.max(0.3, Math.abs(sp.scaleY || 1));
+    const r = enemy.rank;
+    if (r === 'burrow_nest') {
+      return { cx: sp.x, cy: sp.y - 38 * scY, rx: 46 * scX, ry: 38 * scY };
+    }
+    if (r === 'burrow_black_bug' || r === 'burrow_red_bug') {
+      return { cx: sp.x, cy: sp.y - 16 * scY, rx: 20 * scX, ry: 16 * scY };
+    }
+    if (r === 'heavy_gunner') {
+      return { cx: sp.x, cy: sp.y - 54 * scY, rx: 36 * scX, ry: 52 * scY };
+    }
+    if (r === 'raider_chief') {
+      return { cx: sp.x, cy: sp.y - 58 * scY, rx: 36 * scX, ry: 56 * scY };
+    }
+    if (r === 'dazhuang') {
+      return { cx: sp.x, cy: sp.y - 44 * scY, rx: 30 * scX, ry: 48 * scY };
+    }
+    if (r === 'sniper' || r === 'shield') {
+      return { cx: sp.x, cy: sp.y - 42 * scY, rx: 28 * scX, ry: 44 * scY };
+    }
+    if (r === 'wasteland_hound' || r === 'acid_sac_beast' || r === 'carrion_crawler') {
+      return { cx: sp.x, cy: sp.y - 28 * scY, rx: 32 * scX, ry: 28 * scY };
+    }
+    // 标准人形（origin 居中 0.5, 0.5）
+    return { cx: sp.x, cy: sp.y - 4 * scY, rx: 24 * scX, ry: 38 * scY };
+  }
+
   private updateBullets(time: number): void {
     this.shotPings = this.shotPings.filter((p) => p.expiresAt > time);
 
@@ -5013,7 +5046,11 @@ export class RaidScene extends Phaser.Scene {
           for (const enemy of [...this.enemies]) {
             if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
             if (b.hitIds?.has(enemy)) continue;
-            if (Phaser.Math.Distance.Between(b.x, b.y, enemy.sprite.x, enemy.sprite.y) < hitRadius) {
+            const hb = this.getEnemyHitbox(enemy);
+            const pad = 6 * Math.max(1, b.bulletScale ?? 1);
+            const nx = (b.x - hb.cx) / (hb.rx + pad);
+            const ny = (b.y - hb.cy) / (hb.ry + pad);
+            if (nx * nx + ny * ny <= 1) {
               const curIdx = this.enemies.indexOf(enemy);
               if (curIdx === -1) continue;
               this.applyPlayerHitToEnemy(

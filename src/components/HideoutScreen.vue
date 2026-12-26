@@ -34,18 +34,27 @@ const vpSize = ref({
 function syncVpSize(): void {
   vpSize.value = { w: window.innerWidth, h: window.innerHeight };
 }
-const isCompactViewport = computed(() => vpSize.value.w <= 1220 || vpSize.value.h <= 650);
+const isCompactViewport = computed(() => vpSize.value.w <= 1280 || vpSize.value.h <= 800);
 const leftColPx = computed(() => {
-  if (vpSize.value.w >= 1220 && vpSize.value.h > 650) return 375;
-  return Math.max(210, Math.min(340, Math.floor(vpSize.value.w * 0.34)));
+  if (vpSize.value.w >= 1360 && vpSize.value.h > 820) return 400;
+  if (vpSize.value.w >= 1180) return 366;
+  return Math.max(220, Math.min(350, Math.floor(vpSize.value.w * 0.34)));
 });
 const carryCellPx = computed(() => {
   const totalCols = Math.max(7, store.pocketCols + store.safeCols);
-  return Math.max(20, Math.min(40, Math.floor((leftColPx.value - 52) / totalCols)));
+  const byWidth = Math.floor((leftColPx.value - 54) / totalCols);
+  // 同时根据屏幕高度自适应缩小口袋/安全箱/背包格子，保证整列一屏放得下无需滚动
+  const hasBag = Boolean(store.loadout.backpack) && store.bagRows > 0;
+  const totalRows = Math.max(store.pocketRows, store.safeRows) + (hasBag ? store.bagRows : 0);
+  const stageReserve = vpSize.value.h <= 760 ? 236 : vpSize.value.h <= 860 ? 276 : 326;
+  const chromeReserve = hasBag ? 210 : 175;
+  const availGridH = Math.max(110, vpSize.value.h - stageReserve - chromeReserve);
+  const byHeight = Math.floor(availGridH / Math.max(1, totalRows));
+  return Math.max(20, Math.min(38, byWidth, byHeight));
 });
 const stashCellPx = computed(() => {
   const rightW = Math.max(220, vpSize.value.w - leftColPx.value - 92);
-  return Math.max(19, Math.min(48, Math.floor(rightW / Math.max(1, store.stashCols))));
+  return Math.max(19, Math.min(46, Math.floor(rightW / Math.max(1, store.stashCols))));
 });
 const emit = defineEmits<{ 'back-title': []; 'open-editor': [] }>();
 const auth = useAuthStore();
@@ -949,13 +958,15 @@ onUnmounted(() => {
 
 <style scoped>
 .hideout-shell {
-  min-height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
   background: radial-gradient(circle at top, #17130f 0%, #090b0f 75%);
   color: #e8eef5;
   display: flex;
   flex-direction: column;
-  padding: 12px 18px;
-  gap: 10px;
+  padding: 10px 16px;
+  gap: 8px;
 }
 .topbar {
   display: flex;
@@ -1018,16 +1029,28 @@ onUnmounted(() => {
 }
 .currency-box .value { color: #ff9529; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
 .currency-box .muted { color: #8c9bae; font-size: 12px; font-variant-numeric: tabular-nums; }
-.hideout-two-col { display: grid; grid-template-columns: 408px 1fr; gap: 14px; flex: 1; }
+.hideout-two-col {
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
 .panel {
   background: rgba(11, 14, 19, 0.92);
   border: 1px solid rgba(175, 192, 212, 0.2);
   border-top: 2px solid #ff7a00;
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
-  padding: 12px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+  min-height: 0;
+}
+.operator-panel {
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .panel h2 { margin: 0; font-size: 14px; color: #e8eef5; letter-spacing: 0.04em; }
 .panel-header { display: flex; justify-content: space-between; align-items: baseline; }
@@ -1298,7 +1321,7 @@ onUnmounted(() => {
 .deploy-btn:hover {
   filter: brightness(1.08);
 }
-.stash-panel { min-height: 0; max-height: calc(100vh - 92px); }
+.stash-panel { min-height: 0; height: 100%; overflow: hidden; }
 .stash-grid-scroll {
   overflow: auto;
   display: flex;
@@ -1500,11 +1523,91 @@ onUnmounted(() => {
   background: rgba(255, 77, 79, 0.35);
 }
 
+@media (max-height: 860px) {
+  .hideout-shell {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .topbar {
+    padding-bottom: 6px;
+  }
+  .hideout-two-col {
+    grid-template-columns: 366px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .operator-stage.unified-stage {
+    min-height: 256px;
+    padding: 7px 8px 8px;
+    gap: 5px;
+  }
+  .pd-slot {
+    min-height: 82px;
+    padding: 4px 5px 3px;
+  }
+  .pd-icon {
+    height: 48px;
+  }
+  .pd-icon .slot-img {
+    width: 42px;
+    height: 42px;
+  }
+  .paper-doll {
+    transform: scale(1.55);
+  }
+  @keyframes dollBreath {
+    0%, 100% { transform: scale(1.55) translateY(0); }
+    50% { transform: scale(1.55, 1.58) translateY(-1px); }
+  }
+  .bag-section {
+    padding: 4px 6px;
+    gap: 3px;
+  }
+  .deploy-btn {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .r-tab-btn {
+    padding: 6px 13px;
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 740px) {
+  .operator-stage.unified-stage {
+    min-height: 216px;
+    padding: 5px 7px 6px;
+    gap: 4px;
+  }
+  .div-vitals {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+  .pd-slot {
+    min-height: 68px;
+    padding: 3px 4px;
+  }
+  .pd-icon {
+    height: 38px;
+  }
+  .pd-icon .slot-img {
+    width: 34px;
+    height: 34px;
+  }
+  .paper-doll {
+    transform: scale(1.32);
+  }
+  @keyframes dollBreath {
+    0%, 100% { transform: scale(1.32) translateY(0); }
+    50% { transform: scale(1.32, 1.35) translateY(-1px); }
+  }
+}
+
 @media (max-height: 650px), (max-width: 1220px), (pointer: coarse) {
   .hideout-shell {
-    min-height: 100dvh;
+    height: 100dvh;
+    max-height: 100dvh;
     max-width: 100vw;
-    overflow-x: hidden;
+    overflow: hidden;
     padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     gap: 6px;

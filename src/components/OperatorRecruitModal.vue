@@ -348,6 +348,7 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
 .recruit-backdrop {
   position: fixed;
   inset: 0;
+  padding: clamp(8px, 1.5vh, 16px);
   z-index: 60;
   display: flex;
   align-items: center;
@@ -356,13 +357,15 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
   backdrop-filter: blur(4px);
 }
 .recruit-panel {
-  width: min(880px, 95vw);
-  max-height: 90vh;
-  overflow-y: auto;
+  width: min(880px, 96vw);
+  max-height: calc(100dvh - 16px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: #10161d;
   border: 1px solid rgba(255, 140, 26, 0.45);
   border-radius: 10px;
-  padding: 20px 22px;
+  padding: 14px 18px;
   color: #e6eef5;
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
 }
@@ -371,6 +374,7 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .recruit-panel.embedded {
   width: 100%;
@@ -378,20 +382,22 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
   max-height: none;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   border: none;
   border-radius: 0;
   box-shadow: none;
   background: transparent;
-  padding: 4px 2px;
+  padding: 2px;
 }
 .recruit-header {
+  flex-shrink: 0;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding-bottom: 12px;
+  padding-bottom: 8px;
 }
 .recruit-header h2 {
   margin: 0 0 4px;
@@ -429,25 +435,26 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
   background: rgba(255, 255, 255, 0.14);
 }
 .avatar-strip {
+  flex-shrink: 0;
   display: flex;
-  gap: 12px;
+  gap: 10px;
   overflow-x: auto;
-  padding-bottom: 12px;
-  margin-bottom: 14px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .avatar-tab {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 8px;
+  gap: 4px;
+  padding: 6px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: #161e28;
   color: #c8d4e0;
   cursor: pointer;
-  min-width: 86px;
+  min-width: 76px;
 }
 .avatar-tab.previewing {
   border-color: #ff9f40;
@@ -459,8 +466,8 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
 }
 .tab-img-box {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 50px;
+  height: 50px;
   border-radius: 6px;
   overflow: hidden;
   background: #0d1218;
@@ -499,24 +506,30 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
   white-space: nowrap;
 }
 .detail-panel {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 16px;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 12px;
+  overflow: hidden;
 }
 @media (max-width: 740px) {
   .detail-panel {
     grid-template-columns: 1fr;
+    overflow-y: auto;
   }
 }
 .detail-left,
 .detail-right {
+  min-height: 0;
+  overflow-y: auto;
   background: #161e28;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 8px;
-  padding: 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 .op-hero {
   display: flex;
@@ -614,17 +627,17 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
 .skill-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   flex: 1;
 }
 .skill-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   background: rgba(0, 0, 0, 0.24);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 6px;
-  padding: 10px 11px;
+  padding: 7px 10px;
 }
 .skill-top-row {
   display: flex;
@@ -807,6 +820,8 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
 }
 .up-modal {
   width: min(440px, 92vw);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
   background: #121922;
   border: 1px solid rgba(255, 140, 26, 0.55);
   border-radius: 10px;

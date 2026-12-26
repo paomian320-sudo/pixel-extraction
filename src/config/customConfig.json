@@ -1,1 +1,2945 @@
-{}
+{
+  "economy": {
+    "initialRoubles": 35000,
+    "stashCols": 15,
+    "stashRows": 15,
+    "pocketCols": 5,
+    "pocketRows": 1,
+    "initialSafeBoxLevel": 1,
+    "safeCols": 2,
+    "safeRows": 1,
+    "initialReserveAmmo": 0,
+    "initialLoadout": {
+      "head": null,
+      "body": null,
+      "weapon": "weapon_pistol",
+      "backpack": "bag_tactical"
+    }
+  },
+  "player": {
+    "playerMaxHp": 100,
+    "playerMaxStamina": 100,
+    "walkSpeed": 175,
+    "sprintSpeed": 265,
+    "extractDurationMs": 5000,
+    "bulletSpeedScale": 14,
+    "penetratedDamageRatio": {
+      "playerToEnemyHp": 0.85,
+      "playerToEnemyArmorWear": 0.35,
+      "enemyToPlayerHp": 0.8,
+      "enemyToPlayerArmorWear": 0.35
+    },
+    "blockedDamageRatio": {
+      "playerToEnemyHp": 0.3,
+      "playerToEnemyArmorWear": 0.65,
+      "enemyToPlayerHp": 0.25,
+      "enemyToPlayerArmorWear": 0.7
+    }
+  },
+  "rangedEnemy": {
+    "aggroRangePx": 420,
+    "holdFireRangePx": 190,
+    "attackRangePx": 460,
+    "bulletSpeedPx": 480,
+    "magSize": 10,
+    "reloadTimeMs": 1650,
+    "chaseSpeed": 95,
+    "patrolSpeed": 55,
+    "hp": 75,
+    "armor": 35,
+    "armorLevelRange": [
+      1,
+      2
+    ],
+    "bulletPenLevel": 2,
+    "bulletDamage": 11,
+    "fireIntervalMs": 950,
+    "scavenger": {
+      "spawnCountRange": [
+        5,
+        7
+      ],
+      "hp": 75,
+      "armorDurability": 55,
+      "armorLevelRange": [
+        1,
+        2
+      ],
+      "chaseSpeed": 95,
+      "patrolSpeed": 55,
+      "bulletDamage": 11,
+      "bulletPenLevel": 2,
+      "fireIntervalMs": 950,
+      "defaultScale": 0.75
+    },
+    "mercenary": {
+      "spawnCountRange": [
+        2,
+        3
+      ],
+      "hp": 100,
+      "armorDurability": 100,
+      "armorLevelRange": [
+        3,
+        4
+      ],
+      "chaseSpeed": 104,
+      "patrolSpeed": 60,
+      "bulletDamage": 13,
+      "bulletPenLevel": 3,
+      "fireIntervalMs": 820,
+      "defaultScale": 0.75
+    },
+    "boss": {
+      "hp": 200,
+      "armorDurability": 155,
+      "armorLevelRange": [
+        5,
+        6
+      ],
+      "chaseSpeed": 98,
+      "patrolSpeed": 52,
+      "bulletDamage": 15,
+      "bulletPenLevel": 4,
+      "fireIntervalMs": 680,
+      "defaultScale": 0.95
+    }
+  },
+  "militiaEnemy": {
+    "groupCountRange": [
+      2,
+      3
+    ],
+    "groupSizeRange": [
+      2,
+      6
+    ],
+    "clusterRadiusPx": 95,
+    "pipeRatio": 0.55,
+    "aggroRangePx": 460,
+    "patrolSpeed": 60,
+    "hitDelayMs": 170,
+    "hitCheckRadiusPx": 78,
+    "pipe": {
+      "hp": 80,
+      "armorDurability": 50,
+      "armorLevelRange": [
+        1,
+        2
+      ],
+      "chaseSpeed": 132,
+      "attackRangePx": 62,
+      "attackCooldownMs": 950,
+      "damage": 13,
+      "penLevel": 2,
+      "knockbackPx": 14,
+      "defaultScale": 0.78
+    },
+    "bat": {
+      "hp": 95,
+      "armorDurability": 75,
+      "armorLevelRange": [
+        2,
+        3
+      ],
+      "chaseSpeed": 140,
+      "attackRangePx": 68,
+      "attackCooldownMs": 1050,
+      "damage": 17,
+      "penLevel": 3,
+      "knockbackPx": 18,
+      "defaultScale": 0.78
+    }
+  },
+  "smugglerEnemy": {
+    "spawnCountRange": [
+      1,
+      2
+    ],
+    "hp": 195,
+    "armorDurability": 95,
+    "armorLevelRange": [
+      2,
+      3
+    ],
+    "patrolSpeed": 65,
+    "fleeSpeed": 148,
+    "fleeSafeDistancePx": 880,
+    "fleeResetMs": 11000,
+    "bulletDamage": 6,
+    "bulletPenLevel": 1,
+    "fireIntervalMs": 1800,
+    "defaultScale": 0.75
+  },
+  "heavyGunner": {
+    "spawnCountRange": [
+      1,
+      2
+    ],
+    "hp": 220,
+    "armorDurability": 150,
+    "armorLevelRange": [
+      4,
+      5
+    ],
+    "chaseSpeed": 62,
+    "patrolSpeed": 40,
+    "aggroRangePx": 460,
+    "attackRangePx": 480,
+    "bulletDamage": 8,
+    "bulletPenLevel": 3,
+    "bulletSpeedPx": 500,
+    "fireIntervalMs": 115,
+    "burstMagSize": 24,
+    "spreadDeg": 11,
+    "windupMs": 700,
+    "cooldownMs": 2800,
+    "affixChance": 0.5,
+    "defaultScale": 1.08
+  },
+  "sniperEnemy": {
+    "spawnCountRange": [
+      1,
+      2
+    ],
+    "hp": 95,
+    "armorDurability": 60,
+    "armorLevelRange": [
+      2,
+      3
+    ],
+    "chaseSpeed": 88,
+    "patrolSpeed": 50,
+    "aggroRangePx": 720,
+    "preferredMinRangePx": 320,
+    "attackRangePx": 760,
+    "bulletDamage": 32,
+    "bulletPenLevel": 4,
+    "bulletSpeedPx": 880,
+    "aimWarningMs": 1100,
+    "fireIntervalMs": 2600,
+    "spreadDeg": 1.5,
+    "affixChance": 0.4,
+    "defaultScale": 0.88
+  },
+  "shieldEnemy": {
+    "spawnCountRange": [
+      1,
+      3
+    ],
+    "hp": 150,
+    "armorDurability": 110,
+    "armorLevelRange": [
+      3,
+      4
+    ],
+    "chaseSpeed": 74,
+    "patrolSpeed": 48,
+    "aggroRangePx": 440,
+    "attackRangePx": 75,
+    "damage": 16,
+    "penLevel": 3,
+    "attackCooldownMs": 1150,
+    "knockbackPx": 26,
+    "frontalDamageMult": 0.25,
+    "affixChance": 0.45,
+    "defaultScale": 0.88
+  },
+  "raiderChief": {
+    "spawnCountRange": [
+      1,
+      1
+    ],
+    "hp": 480,
+    "armorDurability": 280,
+    "armorLevelRange": [
+      5,
+      6
+    ],
+    "chaseSpeed": 82,
+    "patrolSpeed": 46,
+    "aggroRangePx": 540,
+    "attackRangePx": 500,
+    "cleaveRangePx": 120,
+    "bulletDamage": 20,
+    "bulletPenLevel": 4,
+    "bulletSpeedPx": 580,
+    "spreadDeg": 6,
+    "shootCooldownMs": 1950,
+    "cleaveDamage": 32,
+    "cleavePenLevel": 4,
+    "cleaveCooldownMs": 1750,
+    "cleaveKnockbackPx": 42,
+    "enrageHpRatio": 0.5,
+    "enrageMult": 1.25,
+    "affixCount": 2,
+    "defaultScale": 0.96
+  },
+  "dazhuang": {
+    "spawnCountRange": [
+      1,
+      2
+    ],
+    "hp": 260,
+    "armorLevelRange": [
+      1,
+      2
+    ],
+    "walkSpeed": 88,
+    "patrolSpeed": 55,
+    "aggroRangePx": 540,
+    "chargeMinRangePx": 140,
+    "chargeMaxRangePx": 520,
+    "chargeDistanceM": 60,
+    "chargeSpeed": 330,
+    "chargeWindupMs": 380,
+    "chargeCooldownMs": 5500,
+    "chargeDamage": 26,
+    "chargePenLevel": 3,
+    "chargeKnockbackPx": 36,
+    "chargeStunMs": 1100,
+    "defaultScale": 1.06,
+    "punchRangePx": 76,
+    "punchCooldownMs": 1050,
+    "punchHitDelayMs": 190,
+    "punchDamage": 22,
+    "punchPenLevel": 2,
+    "punchKnockbackPx": 22
+  },
+  "wastelandHound": {
+    "spawnCountRange": [
+      2,
+      3
+    ],
+    "hp": 65,
+    "armorDurability": 0,
+    "armorLevelRange": [
+      1,
+      1
+    ],
+    "chaseSpeed": 178,
+    "patrolSpeed": 72,
+    "aggroRangePx": 460,
+    "attackRangePx": 54,
+    "attackCooldownMs": 850,
+    "damage": 14,
+    "penLevel": 2,
+    "knockbackPx": 14,
+    "defaultScale": 0.78
+  },
+  "acidSacBeast": {
+    "spawnCountRange": [
+      1,
+      2
+    ],
+    "hp": 135,
+    "armorDurability": 45,
+    "armorLevelRange": [
+      2,
+      3
+    ],
+    "chaseSpeed": 68,
+    "patrolSpeed": 42,
+    "aggroRangePx": 480,
+    "attackRangePx": 420,
+    "windupMs": 650,
+    "attackCooldownMs": 2800,
+    "projectileDamage": 16,
+    "projectilePenLevel": 2,
+    "flightTimeMs": 720,
+    "puddleRadiusPx": 54,
+    "puddleDurationMs": 4500,
+    "puddleTickMs": 600,
+    "puddleDamage": 5,
+    "puddleSlowFactor": 0.35,
+    "defaultScale": 0.88
+  },
+  "carrionCrawler": {
+    "spawnCountRange": [
+      2,
+      3
+    ],
+    "hp": 85,
+    "armorDurability": 20,
+    "armorLevelRange": [
+      1,
+      2
+    ],
+    "awakenRangePx": 230,
+    "awakenMs": 720,
+    "chaseSpeed": 128,
+    "patrolSpeed": 45,
+    "pounceRangePx": 140,
+    "pounceSpeed": 310,
+    "pounceCooldownMs": 2600,
+    "damage": 18,
+    "penLevel": 2,
+    "knockbackPx": 18,
+    "defaultScale": 0.82
+  },
+  "burrowNest": {
+    "spawnCountRange": [
+      1,
+      2
+    ],
+    "hp": 260,
+    "armorDurability": 40,
+    "armorLevelRange": [
+      1,
+      2
+    ],
+    "triggerRangePx": 460,
+    "initialSpawnCount": 2,
+    "spawnIntervalMsRange": [
+      2000,
+      8000
+    ],
+    "maxAliveBugs": 5,
+    "blackBugRatio": 0.7,
+    "spawnBugLevel": 0,
+    "spawnBugHpMult": 1,
+    "spawnBugDamageMult": 1,
+    "spawnBugSpeedMult": 1,
+    "defaultScale": 1
+  },
+  "burrowBlackBug": {
+    "spawnCountRange": [
+      0,
+      0
+    ],
+    "hp": 38,
+    "armorDurability": 0,
+    "armorLevelRange": [
+      1,
+      1
+    ],
+    "chaseSpeed": 165,
+    "patrolSpeed": 72,
+    "aggroRangePx": 500,
+    "attackRangePx": 42,
+    "attackCooldownMs": 780,
+    "damage": 9,
+    "penLevel": 1,
+    "knockbackPx": 10,
+    "defaultScale": 0.95
+  },
+  "burrowRedBug": {
+    "spawnCountRange": [
+      0,
+      0
+    ],
+    "hp": 46,
+    "armorDurability": 0,
+    "armorLevelRange": [
+      1,
+      1
+    ],
+    "chaseSpeed": 148,
+    "patrolSpeed": 64,
+    "aggroRangePx": 500,
+    "warningTriggerRangePx": 68,
+    "warningDurationMs": 760,
+    "blastRadiusPx": 120,
+    "explosionDamage": 32,
+    "explosionPenLevel": 3,
+    "enemySplashDamageRatio": 0.1,
+    "enemyKnockbackPx": 96,
+    "playerKnockbackPx": 52,
+    "defaultScale": 1
+  },
+  "enemyTierMultipliers": {
+    "1": {
+      "hpMult": 1,
+      "armorDurabilityMult": 1,
+      "damageMult": 1,
+      "speedMult": 1,
+      "attackIntervalMult": 1
+    },
+    "2": {
+      "hpMult": 1.15,
+      "armorDurabilityMult": 1.05,
+      "damageMult": 1.1,
+      "speedMult": 1.04,
+      "attackIntervalMult": 0.96
+    },
+    "3": {
+      "hpMult": 1.3,
+      "armorDurabilityMult": 1.1,
+      "damageMult": 1.2,
+      "speedMult": 1.08,
+      "attackIntervalMult": 0.92
+    },
+    "4": {
+      "hpMult": 1.5,
+      "armorDurabilityMult": 1.15,
+      "damageMult": 1.32,
+      "speedMult": 1.12,
+      "attackIntervalMult": 0.88
+    },
+    "5": {
+      "hpMult": 1.75,
+      "armorDurabilityMult": 1.2,
+      "damageMult": 1.45,
+      "speedMult": 1.15,
+      "attackIntervalMult": 0.84
+    },
+    "6": {
+      "hpMult": 2,
+      "armorDurabilityMult": 1.3,
+      "damageMult": 1.6,
+      "speedMult": 1.18,
+      "attackIntervalMult": 0.8
+    }
+  },
+  "enemyAffix": {
+    "militiaLeaderChance": 0.7,
+    "mercenaryChance": 0.5,
+    "bossAffixCount": 2,
+    "auraAlpha": 0.32
+  },
+  "weaponBallistics": {
+    "slingshot": {
+      "fireMode": "semi",
+      "fireIntervalMs": 1000,
+      "magSize": 0,
+      "reloadTimeMs": 0,
+      "damage": 8,
+      "falloffStartM": 6,
+      "falloffMultiplier": 0.6,
+      "maxRangeM": 12,
+      "bulletSpeedMps": 45,
+      "hipSpread": 0.5,
+      "aimSpread": 0.25,
+      "moveSpeedPenalty": 0.02,
+      "enemyKnockbackM": 0.1,
+      "infiniteAmmo": true
+    },
+    "pistol": {
+      "fireMode": "semi",
+      "fireIntervalMs": 500,
+      "magSize": 7,
+      "reloadTimeMs": 1000,
+      "damage": 25,
+      "falloffStartM": 8,
+      "falloffMultiplier": 0.7,
+      "maxRangeM": 16,
+      "bulletSpeedMps": 50,
+      "hipSpread": 0.3,
+      "aimSpread": 0.1,
+      "moveSpeedPenalty": 0.05,
+      "enemyKnockbackM": 0.3
+    },
+    "rhino": {
+      "fireMode": "auto",
+      "fireIntervalMs": 67,
+      "magSize": 64,
+      "reloadTimeMs": 2200,
+      "damage": 12,
+      "falloffStartM": 6,
+      "falloffMultiplier": 0.6,
+      "maxRangeM": 12,
+      "bulletSpeedMps": 50,
+      "hipSpread": 0.65,
+      "aimSpread": 0.25,
+      "moveSpeedPenalty": 0.05,
+      "enemyKnockbackM": 0.05
+    },
+    "smg": {
+      "fireMode": "auto",
+      "fireIntervalMs": 100,
+      "magSize": 30,
+      "reloadTimeMs": 1500,
+      "damage": 25,
+      "falloffStartM": 8,
+      "falloffMultiplier": 0.75,
+      "maxRangeM": 16,
+      "bulletSpeedMps": 50,
+      "hipSpread": 0.4,
+      "aimSpread": 0.2,
+      "moveSpeedPenalty": 0.05,
+      "enemyKnockbackM": 0.2
+    },
+    "rifle": {
+      "fireMode": "auto",
+      "fireIntervalMs": 200,
+      "magSize": 30,
+      "reloadTimeMs": 1750,
+      "damage": 35,
+      "falloffStartM": 14,
+      "falloffMultiplier": 0.8,
+      "maxRangeM": 22,
+      "bulletSpeedMps": 70,
+      "hipSpread": 0.4,
+      "aimSpread": 0.1,
+      "moveSpeedPenalty": 0.1,
+      "enemyKnockbackM": 0.4
+    },
+    "m4a1": {
+      "fireMode": "auto",
+      "fireIntervalMs": 143,
+      "magSize": 30,
+      "reloadTimeMs": 1750,
+      "damage": 32,
+      "falloffStartM": 11,
+      "falloffMultiplier": 0.75,
+      "maxRangeM": 22,
+      "bulletSpeedMps": 80,
+      "hipSpread": 0.2,
+      "aimSpread": 0.1,
+      "moveSpeedPenalty": 0.1,
+      "enemyKnockbackM": 0.3
+    },
+    "rpk": {
+      "fireMode": "auto",
+      "fireIntervalMs": 67,
+      "magSize": 50,
+      "reloadTimeMs": 2750,
+      "damage": 33,
+      "falloffStartM": 15,
+      "falloffMultiplier": 0.75,
+      "maxRangeM": 24,
+      "bulletSpeedMps": 50,
+      "hipSpread": 0.6,
+      "aimSpread": 0.3,
+      "moveSpeedPenalty": 0.2,
+      "enemyKnockbackM": 0.4
+    },
+    "shotgun": {
+      "fireMode": "semi",
+      "fireIntervalMs": 333,
+      "magSize": 8,
+      "reloadTimeMs": 1750,
+      "damage": 8,
+      "pelletCount": 5,
+      "pelletDamage": 8,
+      "falloffStartM": 13,
+      "falloffMultiplier": 0.75,
+      "maxRangeM": 15,
+      "bulletSpeedMps": 50,
+      "hipSpread": 0.5,
+      "aimSpread": 0.4,
+      "moveSpeedPenalty": 0.1,
+      "enemyKnockbackM": 0.8
+    },
+    "dmr": {
+      "fireMode": "semi",
+      "fireIntervalMs": 500,
+      "magSize": 10,
+      "reloadTimeMs": 1500,
+      "damage": 75,
+      "falloffStartM": 40,
+      "falloffMultiplier": 0.8,
+      "maxRangeM": 50,
+      "bulletSpeedMps": 80,
+      "hipSpread": 0.6,
+      "aimSpread": 0.03,
+      "moveSpeedPenalty": 0.1,
+      "enemyKnockbackM": 5
+    },
+    "sniper": {
+      "fireMode": "semi",
+      "fireIntervalMs": 500,
+      "magSize": 7,
+      "reloadTimeMs": 2000,
+      "damage": 100,
+      "falloffStartM": 80,
+      "falloffMultiplier": 0.8,
+      "maxRangeM": 80,
+      "bulletSpeedMps": 80,
+      "hipSpread": 0.6,
+      "aimSpread": 0.03,
+      "moveSpeedPenalty": 0.1,
+      "enemyKnockbackM": 5,
+      "piercing": true,
+      "tracer": true
+    }
+  },
+  "weaponAffix": {
+    "shopWeaponsClean": true,
+    "rerollCostRoubles": 1800,
+    "lootAffixCountRange": [
+      1,
+      4
+    ],
+    "lootMechanismChance": 0.22,
+    "lootNegativeChance": 0.28,
+    "tierWeights": {
+      "white": 34,
+      "green": 28,
+      "blue": 18,
+      "purple": 11,
+      "gold": 6,
+      "orange": 3
+    }
+  },
+  "weaponUpgrade": {
+    "pistol": {
+      "weaponId": "pistol",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 5
+            },
+            {
+              "damageAdd": 8
+            }
+          ],
+          "costs": [
+            1500,
+            3600
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_bolts",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 3
+            },
+            {
+              "magAdd": 4
+            }
+          ],
+          "costs": [
+            1200,
+            2700
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_copper_wire",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 2
+            },
+            {
+              "rangeAdd": 3
+            }
+          ],
+          "costs": [
+            1200,
+            2400
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_usb",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 50
+            },
+            {
+              "fireRateMsOff": 80
+            }
+          ],
+          "costs": [
+            1800,
+            4200
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_radio",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gold_watch",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.02
+            },
+            {
+              "movePenaltyOff": 0.02
+            }
+          ],
+          "costs": [
+            900,
+            1800
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_tape",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "pistol-slow",
+        "label": "冰弹头",
+        "icon": "❄️",
+        "cost": 6000,
+        "materials": [
+          {
+            "defId": "loot_gpu",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "slowOnHit",
+          "slowPercent": 0.2,
+          "durationMs": 2000
+        }
+      }
+    },
+    "smg": {
+      "weaponId": "smg",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 3
+            },
+            {
+              "damageAdd": 5
+            }
+          ],
+          "costs": [
+            1800,
+            4500
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_usb",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 5
+            },
+            {
+              "magAdd": 10
+            }
+          ],
+          "costs": [
+            1500,
+            3600
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_bolts",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 1
+            },
+            {
+              "rangeAdd": 2
+            }
+          ],
+          "costs": [
+            1500,
+            3000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_radio",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 10
+            },
+            {
+              "fireRateMsOff": 17
+            }
+          ],
+          "costs": [
+            2100,
+            4800
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_battery_pack",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gold_watch",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.02
+            },
+            {
+              "movePenaltyOff": 0.02
+            }
+          ],
+          "costs": [
+            900,
+            1800
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_copper_wire",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "smg-knockback",
+        "label": "冲击弹头",
+        "icon": "💨",
+        "cost": 5400,
+        "materials": [
+          {
+            "defId": "loot_gold_bar",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "knockback",
+          "knockbackM": 0.5
+        }
+      }
+    },
+    "rhino": {
+      "weaponId": "rhino",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 2
+            },
+            {
+              "damageAdd": 3
+            }
+          ],
+          "costs": [
+            1500,
+            3000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_usb",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 10
+            },
+            {
+              "magAdd": 16
+            }
+          ],
+          "costs": [
+            1800,
+            4200
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_battery_pack",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 1
+            },
+            {
+              "rangeAdd": 2
+            }
+          ],
+          "costs": [
+            1200,
+            2400
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_silver_watch",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 5
+            },
+            {
+              "fireRateMsOff": 8
+            }
+          ],
+          "costs": [
+            2400,
+            5400
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_radio",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gold_watch",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.02
+            },
+            {
+              "movePenaltyOff": 0.02
+            }
+          ],
+          "costs": [
+            900,
+            1800
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_powerbank",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "rhino-heal",
+        "label": "吸血弹头",
+        "icon": "🩸",
+        "cost": 7500,
+        "materials": [
+          {
+            "defId": "loot_medal_box",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "healOnKill",
+          "healAmount": 5
+        }
+      }
+    },
+    "rifle": {
+      "weaponId": "rifle",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 5
+            },
+            {
+              "damageAdd": 8
+            }
+          ],
+          "costs": [
+            2400,
+            6000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gpu",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 5
+            },
+            {
+              "magAdd": 10
+            }
+          ],
+          "costs": [
+            1800,
+            4200
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_battery_pack",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_medal_box",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 2
+            },
+            {
+              "rangeAdd": 3
+            }
+          ],
+          "costs": [
+            2100,
+            4500
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_mandel_cpu",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 20
+            },
+            {
+              "fireRateMsOff": 30
+            }
+          ],
+          "costs": [
+            2700,
+            6600
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gold_bar",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.03
+            },
+            {
+              "movePenaltyOff": 0.03
+            }
+          ],
+          "costs": [
+            1200,
+            2700
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_radio",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_medal_box",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "rifle-pierce",
+        "label": "穿甲弹头",
+        "icon": "🔩",
+        "cost": 12000,
+        "materials": [
+          {
+            "defId": "loot_golden_rifle",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "pierce",
+          "enabled": true
+        }
+      }
+    },
+    "m4a1": {
+      "weaponId": "m4a1",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 4
+            },
+            {
+              "damageAdd": 7
+            }
+          ],
+          "costs": [
+            2400,
+            5400
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gpu",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 5
+            },
+            {
+              "magAdd": 10
+            }
+          ],
+          "costs": [
+            1800,
+            4200
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_battery_pack",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_medal_box",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 2
+            },
+            {
+              "rangeAdd": 3
+            }
+          ],
+          "costs": [
+            2100,
+            4500
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_mandel_cpu",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 15
+            },
+            {
+              "fireRateMsOff": 25
+            }
+          ],
+          "costs": [
+            2700,
+            6000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gold_bar",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.03
+            },
+            {
+              "movePenaltyOff": 0.03
+            }
+          ],
+          "costs": [
+            1200,
+            2700
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_radio",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gpu",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "m4a1-spread",
+        "label": "精准套件",
+        "icon": "🔭",
+        "cost": 10500,
+        "materials": [
+          {
+            "defId": "loot_quantum_terminal",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "spreadReduce",
+          "percent": 0.25
+        }
+      }
+    },
+    "rpk": {
+      "weaponId": "rpk",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 4
+            },
+            {
+              "damageAdd": 6
+            }
+          ],
+          "costs": [
+            2700,
+            6000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_gpu",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_golden_rifle",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 10
+            },
+            {
+              "magAdd": 20
+            }
+          ],
+          "costs": [
+            2400,
+            6000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_quantum_terminal",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 2
+            },
+            {
+              "rangeAdd": 3
+            }
+          ],
+          "costs": [
+            1800,
+            3900
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_heart_of_africa",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 5
+            },
+            {
+              "fireRateMsOff": 8
+            }
+          ],
+          "costs": [
+            3000,
+            6600
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_mandel_cpu",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_quantum_terminal",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.05
+            },
+            {
+              "movePenaltyOff": 0.05
+            }
+          ],
+          "costs": [
+            1500,
+            3600
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_golden_rifle",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "rpk-slow",
+        "label": "重型弹头",
+        "icon": "🐌",
+        "cost": 13500,
+        "materials": [
+          {
+            "defId": "loot_heart_of_africa",
+            "count": 1
+          },
+          {
+            "defId": "loot_golden_rifle",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "slowOnHit",
+          "slowPercent": 0.25,
+          "durationMs": 3000
+        }
+      }
+    },
+    "shotgun": {
+      "weaponId": "shotgun",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 2
+            },
+            {
+              "damageAdd": 3
+            }
+          ],
+          "costs": [
+            2100,
+            4800
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gpu",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 2
+            },
+            {
+              "magAdd": 2
+            }
+          ],
+          "costs": [
+            1800,
+            3900
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_battery_pack",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_medal_box",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 1
+            },
+            {
+              "rangeAdd": 2
+            }
+          ],
+          "costs": [
+            1500,
+            3300
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_radio",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_gold_bar",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 100
+            },
+            {
+              "fireRateMsOff": 150
+            }
+          ],
+          "costs": [
+            2700,
+            6000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_sat_phone",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_mandel_cpu",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.03
+            },
+            {
+              "movePenaltyOff": 0.03
+            }
+          ],
+          "costs": [
+            1200,
+            2700
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_usb",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_medal_box",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "shotgun-pellet",
+        "label": "扩展弹仓",
+        "icon": "💣",
+        "cost": 11400,
+        "materials": [
+          {
+            "defId": "loot_golden_rifle",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "pelletPlus",
+          "count": 1
+        }
+      }
+    },
+    "dmr": {
+      "weaponId": "dmr",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 10
+            },
+            {
+              "damageAdd": 15
+            }
+          ],
+          "costs": [
+            3600,
+            9000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_mandel_cpu",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_quantum_terminal",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 3
+            },
+            {
+              "magAdd": 5
+            }
+          ],
+          "costs": [
+            2100,
+            4800
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_intel",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_golden_rifle",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 5
+            },
+            {
+              "rangeAdd": 10
+            }
+          ],
+          "costs": [
+            2700,
+            6000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_heart_of_africa",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 100
+            },
+            {
+              "fireRateMsOff": 150
+            }
+          ],
+          "costs": [
+            3600,
+            8400
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_gpu",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_quantum_terminal",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.03
+            },
+            {
+              "movePenaltyOff": 0.03
+            }
+          ],
+          "costs": [
+            1500,
+            3600
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_gold_watch",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_golden_rifle",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "dmr-armor",
+        "label": "反器材弹头",
+        "icon": "🛡️",
+        "cost": 15000,
+        "materials": [
+          {
+            "defId": "loot_quantum_terminal",
+            "count": 1
+          },
+          {
+            "defId": "loot_golden_rifle",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "damageBonusVsArmor",
+          "percent": 0.2
+        }
+      }
+    },
+    "sniper": {
+      "weaponId": "sniper",
+      "dimensions": {
+        "damage": {
+          "levels": [
+            {
+              "damageAdd": 15
+            },
+            {
+              "damageAdd": 25
+            }
+          ],
+          "costs": [
+            4500,
+            12000
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_gpu",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_heart_of_africa",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "magSize": {
+          "levels": [
+            {
+              "magAdd": 2
+            },
+            {
+              "magAdd": 3
+            }
+          ],
+          "costs": [
+            2400,
+            5400
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_medal_box",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_quantum_terminal",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "range": {
+          "levels": [
+            {
+              "rangeAdd": 10
+            },
+            {
+              "rangeAdd": 20
+            }
+          ],
+          "costs": [
+            3000,
+            7500
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_surveyor",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_heart_of_africa",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "fireRate": {
+          "levels": [
+            {
+              "fireRateMsOff": 100
+            },
+            {
+              "fireRateMsOff": 200
+            }
+          ],
+          "costs": [
+            4500,
+            10500
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_mandel_cpu",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_golden_rifle",
+                "count": 1
+              }
+            ]
+          ]
+        },
+        "moveSpeed": {
+          "levels": [
+            {
+              "movePenaltyOff": 0.03
+            },
+            {
+              "movePenaltyOff": 0.03
+            }
+          ],
+          "costs": [
+            1500,
+            3600
+          ],
+          "materials": [
+            [
+              {
+                "defId": "loot_gold_bar",
+                "count": 1
+              }
+            ],
+            [
+              {
+                "defId": "loot_quantum_terminal",
+                "count": 1
+              }
+            ]
+          ]
+        }
+      },
+      "special": {
+        "id": "sniper-slow",
+        "label": "标记弹头",
+        "icon": "🔴",
+        "cost": 16500,
+        "materials": [
+          {
+            "defId": "loot_heart_of_africa",
+            "count": 1
+          },
+          {
+            "defId": "loot_quantum_terminal",
+            "count": 1
+          }
+        ],
+        "effect": {
+          "kind": "slowOnHit",
+          "slowPercent": 0.15,
+          "durationMs": 4000
+        }
+      }
+    }
+  },
+  "rarity": {
+    "common": {
+      "tier": 1,
+      "label": "1级 (白色)",
+      "color": "#d8dee6",
+      "revealMs": 400
+    },
+    "uncommon": {
+      "tier": 2,
+      "label": "2级 (绿色)",
+      "color": "#2ecc71",
+      "revealMs": 500
+    },
+    "rare": {
+      "tier": 3,
+      "label": "3级 (蓝色)",
+      "color": "#3498db",
+      "revealMs": 750
+    },
+    "epic": {
+      "tier": 4,
+      "label": "4级 (紫色)",
+      "color": "#b469ff",
+      "revealMs": 1000
+    },
+    "legendary": {
+      "tier": 5,
+      "label": "5级 (金色)",
+      "color": "#f3c64f",
+      "revealMs": 1500
+    },
+    "mythic": {
+      "tier": 6,
+      "label": "6级 (红色)",
+      "color": "#ff4d4f",
+      "revealMs": 2500
+    }
+  },
+  "containerLoot": {
+    "trash_bag": {
+      "label": "垃圾袋",
+      "countRange": [
+        1,
+        4
+      ],
+      "weights": {
+        "common": 80,
+        "uncommon": 20,
+        "rare": 10,
+        "epic": 5,
+        "legendary": 0.5,
+        "mythic": 0.01
+      }
+    },
+    "parcel_box": {
+      "label": "快递箱",
+      "countRange": [
+        2,
+        3
+      ],
+      "weights": {
+        "common": 40,
+        "uncommon": 30,
+        "rare": 20,
+        "epic": 10,
+        "legendary": 0.7,
+        "mythic": 0.05
+      }
+    },
+    "locker_cabinet": {
+      "label": "办公/铁皮柜子",
+      "countRange": [
+        2,
+        4
+      ],
+      "weights": {
+        "common": 35,
+        "uncommon": 40,
+        "rare": 30,
+        "epic": 15,
+        "legendary": 2,
+        "mythic": 0.08
+      }
+    },
+    "military_crate": {
+      "label": "军用补给箱",
+      "countRange": [
+        2,
+        4
+      ],
+      "weights": {
+        "common": 20,
+        "uncommon": 25,
+        "rare": 40,
+        "epic": 35,
+        "legendary": 10,
+        "mythic": 0.5
+      }
+    },
+    "high_tier_safe": {
+      "label": "高级储物箱/保险箱",
+      "countRange": [
+        1,
+        6
+      ],
+      "weights": {
+        "common": 0,
+        "uncommon": 10,
+        "rare": 25,
+        "epic": 44,
+        "legendary": 20,
+        "mythic": 2
+      }
+    }
+  },
+  "collectibles": {
+    "loot_newspaper": {
+      "id": "loot_newspaper",
+      "name": "旧报纸",
+      "shortName": "报纸",
+      "category": "valuable",
+      "rarity": "common",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.1,
+      "baseValue": 450,
+      "maxStack": 5,
+      "description": "垃圾袋常见废纸，勉强能卖一点零钱。"
+    },
+    "loot_lighter": {
+      "id": "loot_lighter",
+      "name": "生锈打火机",
+      "shortName": "打火机",
+      "category": "valuable",
+      "rarity": "common",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.08,
+      "baseValue": 680,
+      "maxStack": 5,
+      "description": "随手可拿的小件杂物。"
+    },
+    "loot_water_bottle": {
+      "id": "loot_water_bottle",
+      "name": "塑料水瓶",
+      "shortName": "水瓶",
+      "category": "valuable",
+      "rarity": "common",
+      "gridW": 1,
+      "gridH": 2,
+      "weightKg": 0.5,
+      "baseValue": 750,
+      "maxStack": 3,
+      "description": "基础日用物资。"
+    },
+    "loot_screws": {
+      "id": "loot_screws",
+      "name": "普通螺丝钉",
+      "shortName": "螺丝",
+      "category": "valuable",
+      "rarity": "common",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.2,
+      "baseValue": 950,
+      "maxStack": 5,
+      "description": "基础工业零件。"
+    },
+    "loot_bolts": {
+      "id": "loot_bolts",
+      "name": "精密螺母零件",
+      "shortName": "螺母",
+      "category": "valuable",
+      "rarity": "uncommon",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.3,
+      "baseValue": 1800,
+      "maxStack": 5,
+      "description": "藏身处升级与武器改装的基础工业材料。"
+    },
+    "loot_tape": {
+      "id": "loot_tape",
+      "name": "多功能军用胶带",
+      "shortName": "胶带",
+      "category": "valuable",
+      "rarity": "uncommon",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.2,
+      "baseValue": 2400,
+      "maxStack": 5,
+      "description": "快递箱与柜子常见的实用物资。"
+    },
+    "loot_powerbank": {
+      "id": "loot_powerbank",
+      "name": "便携充电宝",
+      "shortName": "充电宝",
+      "category": "valuable",
+      "rarity": "uncommon",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.35,
+      "baseValue": 3200,
+      "maxStack": 3,
+      "description": "可拆解电池元件的电子杂物。"
+    },
+    "loot_copper_wire": {
+      "id": "loot_copper_wire",
+      "name": "铜质线缆卷",
+      "shortName": "铜线",
+      "category": "valuable",
+      "rarity": "uncommon",
+      "gridW": 1,
+      "gridH": 2,
+      "weightKg": 0.9,
+      "baseValue": 4100,
+      "maxStack": 3,
+      "description": "工业维修常用的高纯度铜线。"
+    },
+    "loot_dogtag": {
+      "id": "loot_dogtag",
+      "name": "拾荒者身份牌",
+      "shortName": "狗牌",
+      "category": "valuable",
+      "rarity": "uncommon",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.05,
+      "baseValue": 5500,
+      "maxStack": 5,
+      "description": "击败敌对武装分子后缴获的身份铭牌。"
+    },
+    "loot_usb": {
+      "id": "loot_usb",
+      "name": "军用加密U盘",
+      "shortName": "加密U盘",
+      "category": "valuable",
+      "rarity": "rare",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.05,
+      "baseValue": 8500,
+      "maxStack": 3,
+      "description": "柜子与办公区热门单格小蓝藏品。"
+    },
+    "loot_silver_watch": {
+      "id": "loot_silver_watch",
+      "name": "银质袖珍怀表",
+      "shortName": "怀表",
+      "category": "valuable",
+      "rarity": "rare",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.15,
+      "baseValue": 11000,
+      "maxStack": 1,
+      "description": "做工精良的复古银质怀表。"
+    },
+    "loot_radio": {
+      "id": "loot_radio",
+      "name": "损坏的军用对讲机",
+      "shortName": "对讲机",
+      "category": "valuable",
+      "rarity": "rare",
+      "gridW": 1,
+      "gridH": 2,
+      "weightKg": 0.7,
+      "baseValue": 13500,
+      "maxStack": 1,
+      "description": "内含加密频段芯片的战术通讯件。"
+    },
+    "loot_battery_pack": {
+      "id": "loot_battery_pack",
+      "name": "高纯度锂电池组",
+      "shortName": "电池组",
+      "category": "valuable",
+      "rarity": "rare",
+      "gridW": 2,
+      "gridH": 1,
+      "weightKg": 1.4,
+      "baseValue": 16000,
+      "maxStack": 1,
+      "description": "高能量密度军用电源模块。"
+    },
+    "loot_gold_watch": {
+      "id": "loot_gold_watch",
+      "name": "劳力士金表",
+      "shortName": "金表",
+      "category": "valuable",
+      "rarity": "epic",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.2,
+      "baseValue": 24000,
+      "maxStack": 1,
+      "description": "体积小巧但价值极高的单格紫色藏品。"
+    },
+    "loot_sat_phone": {
+      "id": "loot_sat_phone",
+      "name": "军用卫星电话",
+      "shortName": "卫星电话",
+      "category": "valuable",
+      "rarity": "epic",
+      "gridW": 1,
+      "gridH": 2,
+      "weightKg": 0.6,
+      "baseValue": 29500,
+      "maxStack": 1,
+      "description": "可直连低轨卫星的加密通信设备。"
+    },
+    "loot_surveyor": {
+      "id": "loot_surveyor",
+      "name": "高精度测绘仪",
+      "shortName": "测绘仪",
+      "category": "valuable",
+      "rarity": "epic",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 2.2,
+      "baseValue": 35000,
+      "maxStack": 1,
+      "description": "工程与战区侦察高价值精密仪器。"
+    },
+    "loot_intel": {
+      "id": "loot_intel",
+      "name": "机密行动档案袋",
+      "shortName": "机密档案",
+      "category": "valuable",
+      "rarity": "epic",
+      "gridW": 2,
+      "gridH": 1,
+      "weightKg": 0.3,
+      "baseValue": 38000,
+      "maxStack": 1,
+      "description": "记录绝密撤离通道的情报文件。"
+    },
+    "loot_gpu": {
+      "id": "loot_gpu",
+      "name": "军用加密显卡",
+      "shortName": "显卡",
+      "category": "valuable",
+      "rarity": "legendary",
+      "gridW": 2,
+      "gridH": 1,
+      "weightKg": 1.1,
+      "baseValue": 58000,
+      "maxStack": 1,
+      "description": "高价值电子大金，黑市商人重金收购。"
+    },
+    "loot_medal_box": {
+      "id": "loot_medal_box",
+      "name": "纯金勋章礼盒",
+      "shortName": "金勋章",
+      "category": "valuable",
+      "rarity": "legendary",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.4,
+      "baseValue": 65000,
+      "maxStack": 1,
+      "description": "单格超高价值小金藏品。"
+    },
+    "loot_mandel_cpu": {
+      "id": "loot_mandel_cpu",
+      "name": "曼德尔核心处理器",
+      "shortName": "曼德尔核",
+      "category": "valuable",
+      "rarity": "legendary",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 1.5,
+      "baseValue": 88000,
+      "maxStack": 1,
+      "description": "高级储物箱核心产出的高算力军用处理器。"
+    },
+    "loot_gold_bar": {
+      "id": "loot_gold_bar",
+      "name": "24K 军用储备金条",
+      "shortName": "金条",
+      "category": "valuable",
+      "rarity": "legendary",
+      "gridW": 2,
+      "gridH": 1,
+      "weightKg": 2,
+      "baseValue": 96000,
+      "maxStack": 1,
+      "description": "硬通货大金，极易变现。"
+    },
+    "loot_heart_of_africa": {
+      "id": "loot_heart_of_africa",
+      "name": "“非洲之心”钻石",
+      "shortName": "非洲之心",
+      "category": "valuable",
+      "rarity": "mythic",
+      "gridW": 1,
+      "gridH": 1,
+      "weightKg": 0.1,
+      "baseValue": 180000,
+      "maxStack": 1,
+      "description": "全图最高单格价值传奇大红收藏品！"
+    },
+    "loot_quantum_terminal": {
+      "id": "loot_quantum_terminal",
+      "name": "军用量子加密终端",
+      "shortName": "量子终端",
+      "category": "valuable",
+      "rarity": "mythic",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 2.4,
+      "baseValue": 240000,
+      "maxStack": 1,
+      "description": "高级储物箱终极大红产出。"
+    },
+    "loot_golden_rifle": {
+      "id": "loot_golden_rifle",
+      "name": "黄金步枪纪念模型",
+      "shortName": "黄金步枪",
+      "category": "valuable",
+      "rarity": "mythic",
+      "gridW": 3,
+      "gridH": 1,
+      "weightKg": 3,
+      "baseValue": 320000,
+      "maxStack": 1,
+      "description": "超稀有收藏级大红模型，价值连城！"
+    }
+  },
+  "safeBoxUpgrade": {
+    "1": {
+      "level": 1,
+      "name": "基础安全盒",
+      "cols": 2,
+      "rows": 1,
+      "costRoubles": 0,
+      "materials": [],
+      "description": "初始自带 2×1（2 格）基础保险盒，阵亡不掉落（可放入 U盘、无线电、医疗包或一组弹药）。"
+    },
+    "2": {
+      "level": 2,
+      "name": "战术安全箱",
+      "cols": 2,
+      "rows": 2,
+      "costRoubles": 20000,
+      "materials": [
+        {
+          "defId": "loot_bolts",
+          "count": 2
+        },
+        {
+          "defId": "loot_battery_pack",
+          "count": 1
+        },
+        {
+          "defId": "loot_usb",
+          "count": 1
+        }
+      ],
+      "description": "扩容至 2×2（4 格），可安全带出显卡、曼德尔超算、卫星电话等中型高价值物品。"
+    },
+    "3": {
+      "level": 3,
+      "name": "加密安全箱",
+      "cols": 2,
+      "rows": 3,
+      "costRoubles": 60000,
+      "materials": [
+        {
+          "defId": "loot_sat_phone",
+          "count": 1
+        },
+        {
+          "defId": "loot_intel",
+          "count": 1
+        },
+        {
+          "defId": "loot_gpu",
+          "count": 1
+        }
+      ],
+      "description": "扩容至 2×3（6 格），可同时容纳大金与多件高价值收藏品。"
+    },
+    "4": {
+      "level": 4,
+      "name": "钛金安全箱",
+      "cols": 3,
+      "rows": 3,
+      "costRoubles": 150000,
+      "materials": [
+        {
+          "defId": "loot_gold_bar",
+          "count": 1
+        },
+        {
+          "defId": "loot_quantum_terminal",
+          "count": 1
+        },
+        {
+          "defId": "loot_heart_of_africa",
+          "count": 1
+        }
+      ],
+      "description": "终极 3×3（9 格）钛金安全箱，可容纳黄金步枪模型、非洲之心等多件大红收藏品。"
+    }
+  },
+  "armorTiers": [
+    {
+      "tier": 1,
+      "name": "1级护甲",
+      "initialMaxDurability": 30,
+      "price": 100,
+      "color": "#94a3b8"
+    },
+    {
+      "tier": 2,
+      "name": "2级护甲",
+      "initialMaxDurability": 80,
+      "price": 200,
+      "color": "#22c55e"
+    },
+    {
+      "tier": 3,
+      "name": "3级护甲",
+      "initialMaxDurability": 150,
+      "price": 500,
+      "color": "#3b82f6"
+    },
+    {
+      "tier": 4,
+      "name": "4级护甲",
+      "initialMaxDurability": 220,
+      "price": 800,
+      "color": "#a855f7"
+    },
+    {
+      "tier": 5,
+      "name": "5级护甲",
+      "initialMaxDurability": 125,
+      "price": 1000,
+      "color": "#fbbf24"
+    },
+    {
+      "tier": 6,
+      "name": "6级护甲",
+      "initialMaxDurability": 150,
+      "price": 2000,
+      "color": "#ef4444"
+    }
+  ],
+  "gearItems": {
+    "helmet_lv1": {
+      "id": "helmet_lv1",
+      "name": "1级 耳机鸭舌帽",
+      "shortName": "Lv1帽",
+      "category": "gear",
+      "rarity": "common",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 0.6,
+      "baseValue": 1800,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_helmet_lv1.png",
+      "equipSlot": "head",
+      "rigVisual": {
+        "textureKey": "rig_helmet_lv1",
+        "scale": 1
+      },
+      "armorLevel": 1,
+      "armorBonus": 60,
+      "description": "1级战术鸭舌帽配降噪耳机，耐久 60。"
+    },
+    "helmet_lv2": {
+      "id": "helmet_lv2",
+      "name": "2级 摩托车头盔",
+      "shortName": "Lv2摩托盔",
+      "category": "gear",
+      "rarity": "uncommon",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 1.1,
+      "baseValue": 3600,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_helmet_lv2.png",
+      "equipSlot": "head",
+      "rigVisual": {
+        "textureKey": "rig_helmet_lv2",
+        "scale": 1
+      },
+      "armorLevel": 2,
+      "armorBonus": 80,
+      "description": "2级全覆式摩托车头盔配深色护目面罩，耐久 80。"
+    },
+    "helmet_tactical": {
+      "id": "helmet_tactical",
+      "name": "3级 越战 M1 钢盔",
+      "shortName": "Lv3越战盔",
+      "category": "gear",
+      "rarity": "rare",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 1.4,
+      "baseValue": 7200,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_helmet_lv3.png",
+      "equipSlot": "head",
+      "rigVisual": {
+        "textureKey": "rig_helmet_lv3",
+        "scale": 1
+      },
+      "armorLevel": 3,
+      "armorBonus": 100,
+      "description": "3级经典越战 M1 钢盔配迷彩罩布，耐久 100。"
+    },
+    "helmet_lv4": {
+      "id": "helmet_lv4",
+      "name": "4级 FAST 战术头盔",
+      "shortName": "Lv4战术盔",
+      "category": "gear",
+      "rarity": "epic",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 1.6,
+      "baseValue": 14500,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_helmet_lv4.png",
+      "equipSlot": "head",
+      "rigVisual": {
+        "textureKey": "rig_helmet_lv4",
+        "scale": 1
+      },
+      "armorLevel": 4,
+      "armorBonus": 110,
+      "description": "4级军绿导轨战术头盔配护目镜，耐久 110。"
+    },
+    "helmet_nvg": {
+      "id": "helmet_nvg",
+      "name": "5级 OPS 夜视特种头盔",
+      "shortName": "Lv5夜视盔",
+      "category": "gear",
+      "rarity": "legendary",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 1.8,
+      "baseValue": 26000,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_helmet_lv5.png",
+      "equipSlot": "head",
+      "rigVisual": {
+        "textureKey": "rig_helmet_lv5",
+        "scale": 1
+      },
+      "armorLevel": 5,
+      "armorBonus": 125,
+      "description": "5级特种防弹盔配双目夜视仪，耐久 125。"
+    },
+    "helmet_lv6": {
+      "id": "helmet_lv6",
+      "name": "6级 泰坦重型面罩头盔",
+      "shortName": "Lv6泰坦盔",
+      "category": "gear",
+      "rarity": "mythic",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 2.5,
+      "baseValue": 48000,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_helmet_lv6.png",
+      "equipSlot": "head",
+      "rigVisual": {
+        "textureKey": "rig_helmet_lv6",
+        "scale": 1
+      },
+      "armorLevel": 6,
+      "armorBonus": 150,
+      "description": "6级泰坦/Altyn 重型防弹面罩头盔，耐久 150。"
+    },
+    "armor_lv1": {
+      "id": "armor_lv1",
+      "name": "1级 轻型战术防刺服",
+      "shortName": "Lv1甲",
+      "category": "gear",
+      "rarity": "common",
+      "gridW": 2,
+      "gridH": 2,
+      "weightKg": 2.2,
+      "baseValue": 2600,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_armor_lv1.png",
+      "equipSlot": "body",
+      "rigVisual": {
+        "textureKey": "rig_armor_lv1",
+        "scale": 1
+      },
+      "armorLevel": 1,
+      "armorBonus": 60,
+      "description": "1级轻型浅灰防刺背心，耐久 60。"
+    },
+    "armor_lv2": {
+      "id": "armor_lv2",
+      "name": "2级 巡逻防弹背心",
+      "shortName": "Lv2甲",
+      "category": "gear",
+      "rarity": "uncommon",
+      "gridW": 2,
+      "gridH": 3,
+      "weightKg": 3.1,
+      "baseValue": 5400,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_armor_lv2.png",
+      "equipSlot": "body",
+      "rigVisual": {
+        "textureKey": "rig_armor_lv2",
+        "scale": 1
+      },
+      "armorLevel": 2,
+      "armorBonus": 80,
+      "description": "2级藏青警用巡逻防弹背心，耐久 80。"
+    },
+    "armor_kevlar": {
+      "id": "armor_kevlar",
+      "name": "3级 制式凯夫拉插板甲",
+      "shortName": "Lv3甲",
+      "category": "gear",
+      "rarity": "rare",
+      "gridW": 3,
+      "gridH": 3,
+      "weightKg": 4.5,
+      "baseValue": 11500,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_armor_lv3.png",
+      "equipSlot": "body",
+      "rigVisual": {
+        "textureKey": "rig_armor_lv3",
+        "scale": 1
+      },
+      "armorLevel": 3,
+      "armorBonus": 100,
+      "description": "3级军绿制式战术插板甲，耐久 100。"
+    },
+    "armor_lv4": {
+      "id": "armor_lv4",
+      "name": "4级 突击陶瓷插板甲",
+      "shortName": "Lv4甲",
+      "category": "gear",
+      "rarity": "epic",
+      "gridW": 3,
+      "gridH": 3,
+      "weightKg": 5.6,
+      "baseValue": 21000,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_armor_lv4.png",
+      "equipSlot": "body",
+      "rigVisual": {
+        "textureKey": "rig_armor_lv4",
+        "scale": 1
+      },
+      "armorLevel": 4,
+      "armorBonus": 110,
+      "description": "4级深色 MOLLE 陶瓷插板甲，耐久 110。"
+    },
+    "armor_heavy": {
+      "id": "armor_heavy",
+      "name": "5级 重型防爆插板甲",
+      "shortName": "Lv5甲",
+      "category": "gear",
+      "rarity": "legendary",
+      "gridW": 3,
+      "gridH": 3,
+      "weightKg": 7.2,
+      "baseValue": 36000,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_armor_lv5.png",
+      "equipSlot": "body",
+      "rigVisual": {
+        "textureKey": "rig_armor_lv5",
+        "scale": 1
+      },
+      "armorLevel": 5,
+      "armorBonus": 125,
+      "description": "5级带护颈护肩的重型防爆装甲，耐久 125。"
+    },
+    "armor_lv6": {
+      "id": "armor_lv6",
+      "name": "6级 泰坦全防护重甲",
+      "shortName": "Lv6甲",
+      "category": "gear",
+      "rarity": "mythic",
+      "gridW": 3,
+      "gridH": 3,
+      "weightKg": 9,
+      "baseValue": 64000,
+      "maxStack": 1,
+      "icon": "/assets/gear/icon_armor_lv6.png",
+      "equipSlot": "body",
+      "rigVisual": {
+        "textureKey": "rig_armor_lv6",
+        "scale": 1
+      },
+      "armorLevel": 6,
+      "armorBonus": 150,
+      "description": "6级泰坦全防护重型防弹装甲（含护颈护肩护裆），耐久 150。"
+    }
+  }
+}

@@ -52,16 +52,18 @@ const emit = defineEmits<{
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: clamp(8px, 2vh, 20px);
 }
 
 .mode-modal {
   width: min(560px, 100%);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   background: rgba(11, 14, 19, 0.95);
   border: 1px solid rgba(175, 192, 212, 0.24);
   border-top: 2px solid #ff7a00;
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  padding: 22px;
+  padding: clamp(14px, 2.5vh, 22px);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
   color: #e8eef5;
 }

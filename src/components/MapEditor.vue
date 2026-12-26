@@ -327,6 +327,86 @@ function cyclePropVariant(step: 1 | -1, targetSlot?: PropSlotEntry): void {
   draw();
 }
 const selectedContainer = ref<ContainerKind>('military_crate');
+const selectedContainerTexKey = ref<string>('container_military_crate');
+const containerVariantByGroup = ref<Record<string, string>>({});
+
+interface ContainerSlotEntry {
+  groupId: string;
+  displayLabel: string;
+  variants: (typeof MAP_CONTAINER_PALETTE)[number][];
+  activeDef: (typeof MAP_CONTAINER_PALETTE)[number];
+  activeIndex: number;
+}
+
+const groupedContainers = computed<ContainerSlotEntry[]>(() => {
+  const slots: ContainerSlotEntry[] = [];
+  const seen = new Map<string, ContainerSlotEntry>();
+  for (const c of MAP_CONTAINER_PALETTE) {
+    const gid = c.variantGroup ?? c.kind;
+    const existing = seen.get(gid);
+    if (existing) {
+      existing.variants.push(c);
+    } else {
+      const slot: ContainerSlotEntry = {
+        groupId: gid,
+        displayLabel: c.baseLabel ?? c.label,
+        variants: [c],
+        activeDef: c,
+        activeIndex: 0,
+      };
+      seen.set(gid, slot);
+      slots.push(slot);
+    }
+  }
+  for (const slot of slots) {
+    if (slot.variants.length > 1) {
+      const savedTex = containerVariantByGroup.value[slot.groupId];
+      const idx = savedTex ? slot.variants.findIndex((v) => v.textureKey === savedTex) : 0;
+      const validIdx = idx >= 0 ? idx : 0;
+      slot.activeIndex = validIdx;
+      slot.activeDef = slot.variants[validIdx];
+    }
+  }
+  return slots;
+});
+
+const selectedContainerSlot = computed<ContainerSlotEntry | null>(
+  () => groupedContainers.value.find((s) => s.variants.some((v) => v.textureKey === selectedContainerTexKey.value)) ?? null
+);
+
+const selectedContainerHasVariants = computed(
+  () => activeTool.value === 'containers' && (selectedContainerSlot.value?.variants.length ?? 0) > 1
+);
+
+const isContainerSlotSelected = (slot: ContainerSlotEntry): boolean =>
+  slot.variants.some((v) => v.textureKey === selectedContainerTexKey.value);
+
+function selectContainerSlot(slot: ContainerSlotEntry): void {
+  if (isContainerSlotSelected(slot) && slot.variants.length > 1) {
+    cycleContainerVariant(1, slot);
+    return;
+  }
+  selectedContainer.value = slot.activeDef.kind;
+  selectedContainerTexKey.value = slot.activeDef.textureKey ?? `container_${slot.activeDef.kind}`;
+  draw();
+}
+
+function cycleContainerVariant(step: 1 | -1, targetSlot?: ContainerSlotEntry): void {
+  const slot = targetSlot ?? selectedContainerSlot.value;
+  if (!slot || slot.variants.length <= 1) return;
+  const curIdx = Math.max(0, slot.variants.findIndex((v) => v.textureKey === selectedContainerTexKey.value));
+  const nextIdx = (curIdx + step + slot.variants.length) % slot.variants.length;
+  const nextDef = slot.variants[nextIdx];
+  const nextKey = nextDef.textureKey ?? `container_${nextDef.kind}`;
+  containerVariantByGroup.value = {
+    ...containerVariantByGroup.value,
+    [slot.groupId]: nextKey,
+  };
+  selectedContainer.value = nextDef.kind;
+  selectedContainerTexKey.value = nextKey;
+  notify(`${slot.displayLabel} · ${nextDef.variantLabel ?? nextDef.label} (${nextIdx + 1}/${slot.variants.length})`);
+  draw();
+}
 const selectedSpawn = ref<SpawnKind>('scavenger');
 const spawnSubMode = ref<'place' | 'patrol'>('place');
 type ColliderSubMode = 'draw' | 'toggle_prop';
@@ -399,7 +479,13 @@ function getImage(src: string): HTMLImageElement | null {
 
 const tileSrcMap = new Map(MAP_TILE_PALETTE.map((t) => [t.key, t.src]));
 const propDefMap = new Map(MAP_PROP_PALETTE.map((p) => [p.key, p]));
-const containerSrcMap = new Map(MAP_CONTAINER_PALETTE.map((c) => [c.kind, c.src]));
+const containerSrcMap = new Map(
+  MAP_CONTAINER_PALETTE.map((c) => [c.textureKey ?? `container_${c.kind}`, c.src])
+);
+const containerFallbackSrcMap = new Map<ContainerKind, string>();
+for (const c of MAP_CONTAINER_PALETTE) {
+  if (!containerFallbackSrcMap.has(c.kind)) containerFallbackSrcMap.set(c.kind, c.src);
+}
 const spawnColorMap = new Map(MAP_SPAWN_PALETTE.map((s) => [s.kind, s.color]));
 const spawnLabelMap = new Map(MAP_SPAWN_PALETTE.map((s) => [s.kind, s.label]));
 const spawnDefMap = new Map(MAP_SPAWN_PALETTE.map((s) => [s.kind, s]));
@@ -520,6 +606,30 @@ function toggleSpawnAffix(sp: PlacedSpawn, id: EnemyAffixId): void {
   if (!isSpawnAffixCompatible(sp, id)) return;
   sp.affixes.push(id);
   draw();
+}
+
+function getEditorEnemyHitbox(
+  kind: SpawnKind,
+  drawScale: number,
+  frameH: number,
+  isBottomOrigin: boolean
+): { offsetY: number; rx: number; ry: number } {
+  // 将 RaidScene 基于脚底原点的偏移转换为编辑器居中绘制的偏移
+  const originShift = isBottomOrigin ? Math.round((frameH * drawScale) * 0.43) : 0;
+  if (kind === 'burrow_nest') return { offsetY: originShift - 38 * drawScale, rx: 46 * drawScale, ry: 38 * drawScale };
+  if (kind === 'burrow_black_bug' || kind === 'burrow_red_bug') {
+    return { offsetY: originShift - 16 * drawScale, rx: 20 * drawScale, ry: 16 * drawScale };
+  }
+  if (kind === 'heavy_gunner') return { offsetY: originShift - 54 * drawScale, rx: 36 * drawScale, ry: 52 * drawScale };
+  if (kind === 'raider_chief') return { offsetY: originShift - 58 * drawScale, rx: 36 * drawScale, ry: 56 * drawScale };
+  if (kind === 'dazhuang') return { offsetY: originShift - 44 * drawScale, rx: 30 * drawScale, ry: 48 * drawScale };
+  if (kind === 'sniper' || kind === 'shield') {
+    return { offsetY: originShift - 42 * drawScale, rx: 28 * drawScale, ry: 44 * drawScale };
+  }
+  if (kind === 'wasteland_hound' || kind === 'acid_sac_beast' || kind === 'carrion_crawler') {
+    return { offsetY: originShift - 28 * drawScale, rx: 32 * drawScale, ry: 28 * drawScale };
+  }
+  return { offsetY: -4 * drawScale, rx: 24 * drawScale, ry: 38 * drawScale };
 }
 
 function getDefaultSpawnScale(sp: PlacedSpawn): number {
@@ -915,13 +1025,17 @@ function placeSingleAt(wx: number, wy: number): void {
   } else if (activeTool.value === 'containers') {
     pushHistory();
     const p = snapCoord(wx, wy);
-    const def = MAP_CONTAINER_PALETTE.find((c) => c.kind === selectedContainer.value);
+    const def = MAP_CONTAINER_PALETTE.find(
+      (c) => (c.textureKey ?? `container_${c.kind}`) === selectedContainerTexKey.value
+    );
+    const texKey = def?.textureKey ?? `container_${selectedContainer.value}`;
     doc.value.containers.push({
       id: uid('c'),
       kind: selectedContainer.value,
-      name: def?.label ?? '物资箱',
+      name: def?.baseLabel ?? def?.label ?? '物资箱',
       x: p.x,
       y: p.y,
+      textureKey: texKey !== `container_${selectedContainer.value}` ? texKey : undefined,
     });
   } else if (activeTool.value === 'spawns') {
     if (spawnSubMode.value === 'patrol' && selectedPlacedSpawn.value && selectedPlacedSpawn.value.kind !== 'player_spawn') {
@@ -1248,6 +1362,10 @@ function onWheel(e: WheelEvent): void {
   e.preventDefault();
   if (selectedPropHasVariants.value && !e.ctrlKey && !e.metaKey) {
     cyclePropVariant(e.deltaY > 0 ? 1 : -1);
+    return;
+  }
+  if (selectedContainerHasVariants.value && !e.ctrlKey && !e.metaKey) {
+    cycleContainerVariant(e.deltaY > 0 ? 1 : -1);
     return;
   }
   const factor = e.deltaY < 0 ? 1.12 : 0.89;
@@ -1694,7 +1812,10 @@ function draw(): void {
 
   // 9. Loot containers
   for (const c of doc.value.containers) {
-    const src = containerSrcMap.get(c.kind);
+    const src =
+      (c.textureKey ? containerSrcMap.get(c.textureKey) : undefined) ??
+      containerSrcMap.get(`container_${c.kind}`) ??
+      containerFallbackSrcMap.get(c.kind);
     const img = src ? getImage(src) : null;
     if (img) {
       ctx.drawImage(img, c.x - img.naturalWidth / 2, c.y - img.naturalHeight / 2);
@@ -1762,24 +1883,16 @@ function draw(): void {
     const primaryAffix = s.affixes && s.affixes.length > 0 ? ENEMY_AFFIX_DEFS[s.affixes[0]] : null;
 
     const defaultScale = getDefaultSpawnScale(s);
-    const scaleRatio =
+    const drawScale =
       s.scaleOverride && s.scaleOverride > 0
-        ? Math.max(0.3, Math.min(3.0, s.scaleOverride)) / defaultScale
-        : 1;
-    const baseDrawW =
-      s.kind === 'burrow_nest'
-        ? 92
-        : s.kind === 'heavy_gunner'
-          ? 84
-          : s.kind === 'dazhuang'
-            ? 78
-            : s.kind === 'boss'
-              ? 60
-              : s.kind === 'burrow_black_bug' || s.kind === 'burrow_red_bug'
-                ? 42
-                : 46;
-    const drawW = Math.round(baseDrawW * scaleRatio);
-    const isBig = s.kind === 'heavy_gunner' || s.kind === 'dazhuang';
+        ? Math.max(0.3, Math.min(3.0, s.scaleOverride))
+        : defaultScale;
+    const isBig =
+      s.kind === 'heavy_gunner' ||
+      s.kind === 'dazhuang' ||
+      s.kind === 'raider_chief' ||
+      s.kind === 'burrow_nest';
+    const scaleRatio = drawScale / Math.max(0.01, defaultScale);
 
     // 脚底光环 / 选中高亮圈
     if (primaryAffix || isSel) {
@@ -1798,8 +1911,18 @@ function draw(): void {
     if (img) {
       const fw = def?.isSheet ? Math.floor(img.width / 4) : img.width;
       const fh = img.height;
-      const drawH = Math.round(drawW * (fh / Math.max(1, fw)));
-      labelTopY = s.y - drawH / 2 - 16;
+      // 与 RaidScene 保持 1:1 真实渲染缩放，避免 160x144 画布被误压成小蚂蚁
+      const drawW = Math.round(fw * drawScale);
+      const drawH = Math.round(fh * drawScale);
+      const topPadRatio =
+        s.kind === 'sniper' || s.kind === 'shield'
+          ? 0.30
+          : s.kind === 'raider_chief' || s.kind === 'heavy_gunner'
+            ? 0.10
+            : s.kind === 'dazhuang'
+              ? 0.14
+              : 0.08;
+      labelTopY = s.y - drawH / 2 + Math.round(drawH * topPadRatio) - 16;
       ctx.save();
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(img, 0, 0, fw, fh, s.x - drawW / 2, s.y - drawH / 2, drawW, drawH);
@@ -1812,6 +1935,22 @@ function draw(): void {
       ctx.strokeStyle = '#0b0e12';
       ctx.lineWidth = 2;
       ctx.stroke();
+    }
+
+    // 敌人受击面积椭圆框（与 RaidScene.getEnemyHitbox 保持一致）
+    if (s.kind !== 'player_spawn' && (showHitboxes.value || isSel)) {
+      const hb = getEditorEnemyHitbox(s.kind, drawScale, img ? img.height : 96, s.kind === 'sniper' || s.kind === 'shield' || s.kind === 'raider_chief' || s.kind === 'heavy_gunner' || s.kind === 'dazhuang' || s.kind === 'burrow_nest' || s.kind === 'burrow_black_bug' || s.kind === 'burrow_red_bug' || s.kind === 'wasteland_hound' || s.kind === 'acid_sac_beast' || s.kind === 'carrion_crawler');
+      ctx.save();
+      ctx.strokeStyle = isSel ? '#5ef29d' : 'rgba(255, 107, 107, 0.85)';
+      ctx.fillStyle = isSel ? 'rgba(94, 242, 157, 0.08)' : 'rgba(255, 107, 107, 0.08)';
+      ctx.lineWidth = isSel ? 2 : 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y + hb.offsetY, hb.rx, hb.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
     const prefix =
@@ -1934,6 +2073,83 @@ function draw(): void {
         ctx.fillRect(p.x - tw / 2, ty, tw, 15);
         ctx.fillStyle = '#7dd3fc';
         ctx.fillText(tag, p.x, ty + 11);
+      }
+    } else if (activeTool.value === 'containers' && hoverWorld.value) {
+      const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
+      const src =
+        containerSrcMap.get(selectedContainerTexKey.value) ??
+        containerFallbackSrcMap.get(selectedContainer.value);
+      const img = src ? getImage(src) : null;
+      if (img) {
+        ctx.save();
+        ctx.globalAlpha = 0.7;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, p.x - img.naturalWidth / 2, p.y - img.naturalHeight / 2);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.strokeStyle = '#f3c64f';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      const bw = img ? Math.max(36, img.naturalWidth) : 40;
+      const bh = img ? Math.max(32, img.naturalHeight) : 40;
+      ctx.strokeRect(p.x - bw / 2, p.y - bh / 2, bw, bh);
+      ctx.setLineDash([]);
+      ctx.restore();
+      const slot = selectedContainerSlot.value;
+      if (slot && slot.variants.length > 1) {
+        const tag = `${slot.activeDef.variantLabel ?? slot.displayLabel} · 滚轮切换`;
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        const tw = ctx.measureText(tag).width + 10;
+        const ty = p.y - bh / 2 - 18;
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
+        ctx.fillRect(p.x - tw / 2, ty, tw, 15);
+        ctx.fillStyle = '#f3c64f';
+        ctx.fillText(tag, p.x, ty + 11);
+      }
+    } else if (activeTool.value === 'spawns' && spawnSubMode.value === 'place' && hoverWorld.value) {
+      const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
+      const def = spawnDefMap.get(selectedSpawn.value);
+      const img = def ? getImage(def.src) : null;
+      const tempSpawn: PlacedSpawn = { id: '__preview', kind: selectedSpawn.value, x: p.x, y: p.y };
+      const drawScale = getDefaultSpawnScale(tempSpawn);
+      const fw = img ? (def?.isSheet ? Math.floor(img.width / 4) : img.width) : 96;
+      const fh = img ? img.height : 96;
+      const drawW = Math.round(fw * drawScale);
+      const drawH = Math.round(fh * drawScale);
+      if (img) {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, 0, 0, fw, fh, p.x - drawW / 2, p.y - drawH / 2, drawW, drawH);
+        ctx.restore();
+      }
+      if (selectedSpawn.value !== 'player_spawn') {
+        const isBottomOrigin =
+          selectedSpawn.value === 'sniper' ||
+          selectedSpawn.value === 'shield' ||
+          selectedSpawn.value === 'raider_chief' ||
+          selectedSpawn.value === 'heavy_gunner' ||
+          selectedSpawn.value === 'dazhuang' ||
+          selectedSpawn.value === 'burrow_nest' ||
+          selectedSpawn.value === 'burrow_black_bug' ||
+          selectedSpawn.value === 'burrow_red_bug' ||
+          selectedSpawn.value === 'wasteland_hound' ||
+          selectedSpawn.value === 'acid_sac_beast' ||
+          selectedSpawn.value === 'carrion_crawler';
+        const hb = getEditorEnemyHitbox(selectedSpawn.value, drawScale, fh, isBottomOrigin);
+        ctx.save();
+        ctx.strokeStyle = '#ff6b6b';
+        ctx.fillStyle = 'rgba(255, 107, 107, 0.14)';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + hb.offsetY, hb.rx, hb.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
       }
     } else if (hoverWorld.value) {
       const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
@@ -2222,14 +2438,18 @@ onUnmounted(() => {
 
           <div v-else-if="activeTool === 'containers'" class="pal-grid">
             <button
-              v-for="c in MAP_CONTAINER_PALETTE"
-              :key="c.kind"
-              class="pal-item"
-              :class="{ selected: selectedContainer === c.kind }"
-              @click="selectedContainer = c.kind"
+              v-for="slot in groupedContainers"
+              :key="slot.groupId"
+              class="pal-item has-badge"
+              :class="{ selected: isContainerSlotSelected(slot) }"
+              :title="slot.variants.length > 1 ? `${slot.displayLabel}（共${slot.variants.length}面，点击或滚轮切换）` : slot.displayLabel"
+              @click="selectContainerSlot(slot)"
             >
-              <img :src="c.src" class="pixel-art pal-img" />
-              <span>{{ c.label }}</span>
+              <span v-if="slot.variants.length > 1" class="variant-badge">
+                {{ slot.activeDef.variantLabel ?? `${slot.variants.length}面` }} · {{ slot.variants.length }}
+              </span>
+              <img :src="slot.activeDef.src" class="pixel-art pal-img" />
+              <span class="pal-name">{{ slot.displayLabel }}</span>
             </button>
           </div>
 

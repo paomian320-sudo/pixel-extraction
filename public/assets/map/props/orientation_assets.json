@@ -153,10 +153,54 @@
           "source": "existing"
         }
       }
+    },
+    {
+      "label": "电气柜",
+      "asset": "props/prop_electrical_cabinet",
+      "frameSize": [
+        128,
+        144
+      ],
+      "origin": [
+        0.5,
+        0.9444444444444444
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/props/prop_electrical_cabinet_front.png",
+          "source": "generated"
+        },
+        "side": {
+          "file": "assets/map/props/prop_electrical_cabinet_side.png",
+          "source": "generated"
+        }
+      }
+    },
+    {
+      "label": "仓储货架",
+      "asset": "props/prop_warehouse_shelf",
+      "frameSize": [
+        160,
+        160
+      ],
+      "origin": [
+        0.5,
+        0.95
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/props/prop_warehouse_shelf_front.png",
+          "source": "existing"
+        },
+        "side": {
+          "file": "assets/map/props/prop_warehouse_shelf_side.png",
+          "source": "existing"
+        }
+      }
     }
   ],
-  "generatedViewCount": 12,
-  "reusedViewCount": 2,
+  "generatedViewCount": 14,
+  "reusedViewCount": 4,
   "camera": "保持地图略俯视，正面与侧面采用水平垂直边线",
   "placementStatus": "方向素材已导出，地图编辑器方向选择待接入"
 }

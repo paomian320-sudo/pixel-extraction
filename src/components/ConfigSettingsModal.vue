@@ -1096,11 +1096,12 @@ async function handleReset(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: clamp(6px, 1.5vh, 14px);
 }
 .cfg-modal {
   width: min(1100px, 96vw);
-  height: min(86vh, 780px);
+  height: min(780px, calc(100dvh - 16px));
+  max-height: calc(100dvh - 16px);
   background: #12171e;
   border: 1px solid #2d3846;
   border-radius: 10px;

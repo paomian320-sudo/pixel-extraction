@@ -131,13 +131,14 @@ function handleResetProfile(): void {
 <style scoped>
 .title-shell {
   position: relative;
-  min-height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
   background: radial-gradient(circle at 55% 30%, #1c1610 0%, #0d1015 65%, #07090c 100%);
   color: #e8eef5;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: clamp(10px, 2vh, 24px);
   overflow: hidden;
 }
 .bg-grid {
@@ -164,15 +165,17 @@ function handleResetProfile(): void {
   position: relative;
   z-index: 2;
   width: min(840px, 95vw);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
   background: rgba(11, 14, 19, 0.92);
   border: 1px solid rgba(175, 192, 212, 0.22);
   border-top: 2px solid #ff7a00;
   clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
-  padding: 28px 32px;
+  padding: clamp(16px, 2.8vh, 28px) clamp(18px, 3vw, 32px);
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8), 0 0 36px rgba(255, 122, 0, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: clamp(12px, 2vh, 22px);
 }
 .top-status {
   display: flex;

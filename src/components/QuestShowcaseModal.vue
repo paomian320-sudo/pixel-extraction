@@ -54,6 +54,7 @@ const allTrophies = computed(() =>
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  padding: clamp(8px, 1.5vh, 16px);
   background: rgba(6, 8, 12, 0.84);
   backdrop-filter: blur(4px);
   display: flex;
@@ -63,15 +64,15 @@ const allTrophies = computed(() =>
 }
 .modal-card {
   width: min(560px, 94vw);
-  max-height: 85vh;
+  max-height: calc(100dvh - 16px);
   background: rgba(11, 14, 19, 0.95);
   border: 1px solid rgba(175, 192, 212, 0.24);
   border-top: 2px solid #ff7a00;
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  padding: 18px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   color: #e8eef5;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
 }

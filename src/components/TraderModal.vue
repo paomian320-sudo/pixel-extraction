@@ -345,6 +345,7 @@ const selectedBallistics = computed(() => {
 .shop-backdrop {
   position: fixed;
   inset: 0;
+  padding: clamp(8px, 1.5vh, 16px);
   background: rgba(6, 8, 12, 0.84);
   backdrop-filter: blur(4px);
   display: flex;
@@ -353,17 +354,17 @@ const selectedBallistics = computed(() => {
   z-index: 50;
 }
 .shop-modal {
-  width: min(1060px, 95vw);
-  height: 640px;
-  max-height: 90vh;
+  width: min(1060px, 96vw);
+  height: min(620px, calc(100dvh - 16px));
+  max-height: calc(100dvh - 16px);
   background: rgba(11, 14, 19, 0.95);
   border: 1px solid rgba(175, 192, 212, 0.24);
   border-top: 2px solid #ff7a00;
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  padding: 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   color: #e8eef5;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
 }
@@ -497,10 +498,10 @@ const selectedBallistics = computed(() => {
   background: #0e1217;
   border: 1px solid #27303b;
   border-radius: 6px;
-  padding: 12px;
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   overflow-y: auto;
   min-height: 0;
 }
@@ -513,15 +514,16 @@ const selectedBallistics = computed(() => {
 .text-mythic { color: #ff6b6b; }
 .d-size { font-size: 11px; color: #7e8a98; }
 .d-preview {
-  height: 82px;
+  height: 66px;
   background: #141920;
   border: 1px solid #262e38;
   border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
-.d-img { width: 70px; height: 70px; object-fit: contain; }
+.d-img { width: 58px; height: 58px; object-fit: contain; }
 .d-badge { font-size: 15px; font-weight: 800; color: #f3c64f; }
 .d-desc { margin: 0; font-size: 11px; color: #8d99a8; line-height: 1.4; }
 .stats-block { display: flex; flex-direction: column; gap: 7px; }
@@ -556,27 +558,25 @@ const selectedBallistics = computed(() => {
 }
 .buy-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-@media (max-height: 620px), (max-width: 960px), (pointer: coarse) {
+@media (max-height: 760px), (max-width: 960px), (pointer: coarse) {
   .shop-backdrop {
-    align-items: flex-start;
     padding: 6px;
-    overflow-y: auto;
   }
   .shop-modal {
-    width: min(920px, 98vw);
-    height: min(640px, 95dvh);
-    max-height: 95dvh;
+    width: min(980px, 98vw);
+    height: min(580px, calc(100dvh - 12px));
+    max-height: calc(100dvh - 12px);
     padding: 8px 10px;
     gap: 6px;
   }
-  .shop-header h2 {
+  .shop-head {
+    padding-bottom: 6px;
+  }
+  .shop-head h2 {
     font-size: 14px;
   }
-  .shop-header p {
-    font-size: 10px;
-  }
   .shop-body {
-    grid-template-columns: 104px minmax(0, 1fr) 210px;
+    grid-template-columns: 112px minmax(0, 1fr) 235px;
     gap: 6px;
   }
   .cat-btn {
@@ -584,31 +584,44 @@ const selectedBallistics = computed(() => {
     font-size: 11px;
   }
   .cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
-  .shop-card {
-    padding: 6px;
-    gap: 4px;
+  .clean-card {
+    height: 94px;
+    padding: 6px 8px;
   }
-  .card-title {
+  .c-icon {
+    width: 44px;
+    height: 44px;
+  }
+  .c-name,
+  .c-price {
     font-size: 11px;
-  }
-  .card-price {
-    font-size: 10px;
   }
   .detail-pane {
     padding: 8px;
-    gap: 6px;
-    overflow-y: auto;
-    min-height: 0;
+    gap: 5px;
   }
-  .detail-pane h3 {
-    font-size: 13px;
+  .d-preview {
+    height: 52px;
+  }
+  .d-img {
+    width: 44px;
+    height: 44px;
   }
   .buy-btn {
-    padding: 7px 10px;
-    font-size: 11px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .shop-body {
+    grid-template-columns: 96px minmax(0, 1fr) 190px;
+  }
+  .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>
