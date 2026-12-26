@@ -31,13 +31,22 @@ if ! command -v nginx >/dev/null 2>&1; then
 fi
 
 echo "[3/5] Preparing ${APP_DIR}..."
-mkdir -p "${APP_DIR}/server" "${APP_DIR}/dist"
+mkdir -p "${APP_DIR}/server" "${APP_DIR}/dist" "${APP_DIR}/node_modules"
 if [ -d "./dist" ]; then
   rm -rf "${APP_DIR}/dist"/*
   cp -a ./dist/. "${APP_DIR}/dist/"
 fi
-if [ -f "./server/index.mjs" ]; then
-  cp -a ./server/index.mjs "${APP_DIR}/server/index.mjs"
+if [ -f "./package.json" ]; then
+  cp -a ./package.json "${APP_DIR}/package.json"
+fi
+if [ -d "./server" ]; then
+  for f in ./server/*.mjs; do
+    [ -f "$f" ] && cp -a "$f" "${APP_DIR}/server/"
+  done
+fi
+if [ -d "./node_modules/ws" ]; then
+  rm -rf "${APP_DIR}/node_modules/ws"
+  cp -a ./node_modules/ws "${APP_DIR}/node_modules/ws"
 fi
 
 # Preserve existing TOKEN_SECRET across redeploys so players stay logged in
@@ -96,6 +105,19 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /ws {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
     }
 
     location /assets/ {

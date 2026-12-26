@@ -1,21 +1,162 @@
 {
-  "frameWidth": 256,
-  "frameHeight": 192,
-  "views": [
-    "front",
-    "side"
+  "items": [
+    {
+      "label": "快递箱",
+      "asset": "containers/container_parcel_box",
+      "frameSize": [
+        128,
+        112
+      ],
+      "origin": [
+        0.5,
+        0.9285714285714286
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/containers/container_parcel_box_front.png",
+          "source": "generated"
+        },
+        "side": {
+          "file": "assets/map/containers/container_parcel_box_side.png",
+          "source": "generated"
+        }
+      }
+    },
+    {
+      "label": "铁皮柜",
+      "asset": "containers/container_locker_cabinet",
+      "frameSize": [
+        128,
+        112
+      ],
+      "origin": [
+        0.5,
+        0.9285714285714286
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/containers/container_locker_cabinet_front.png",
+          "source": "generated"
+        },
+        "side": {
+          "file": "assets/map/containers/container_locker_cabinet_side.png",
+          "source": "generated"
+        }
+      }
+    },
+    {
+      "label": "军用补给箱",
+      "asset": "containers/container_military_crate",
+      "frameSize": [
+        128,
+        112
+      ],
+      "origin": [
+        0.5,
+        0.9285714285714286
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/containers/container_military_crate_front.png",
+          "source": "generated"
+        },
+        "side": {
+          "file": "assets/map/containers/container_military_crate_side.png",
+          "source": "generated"
+        }
+      }
+    },
+    {
+      "label": "加密保险箱",
+      "asset": "containers/container_high_tier_safe",
+      "frameSize": [
+        128,
+        112
+      ],
+      "origin": [
+        0.5,
+        0.9285714285714286
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/containers/container_high_tier_safe_front.png",
+          "source": "generated"
+        },
+        "side": {
+          "file": "assets/map/containers/container_high_tier_safe_side.png",
+          "source": "generated"
+        }
+      }
+    },
+    {
+      "label": "沙袋掩体",
+      "asset": "props/prop_sandbag_h",
+      "frameSize": [
+        128,
+        112
+      ],
+      "origin": [
+        0.5,
+        0.9285714285714286
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/props/prop_sandbag_h_front.png",
+          "source": "existing"
+        },
+        "side": {
+          "file": "assets/map/props/prop_sandbag_h_side.png",
+          "source": "generated"
+        }
+      }
+    },
+    {
+      "label": "转角沙袋",
+      "asset": "props/prop_sandbag_corner",
+      "frameSize": [
+        128,
+        112
+      ],
+      "origin": [
+        0.5,
+        0.9285714285714286
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/props/prop_sandbag_corner_front.png",
+          "source": "generated"
+        },
+        "side": {
+          "file": "assets/map/props/prop_sandbag_corner_side.png",
+          "source": "generated"
+        }
+      }
+    },
+    {
+      "label": "军用卡车",
+      "asset": "props/prop_truck_military",
+      "frameSize": [
+        272,
+        160
+      ],
+      "origin": [
+        0.5,
+        0.95
+      ],
+      "views": {
+        "front": {
+          "file": "assets/map/props/prop_truck_military_front.png",
+          "source": "generated"
+        },
+        "side": {
+          "file": "assets/map/props/prop_truck_military_side.png",
+          "source": "existing"
+        }
+      }
+    }
   ],
-  "containers": [
-    "container_parcel_box",
-    "container_locker_cabinet",
-    "container_military_crate",
-    "container_high_tier_safe"
-  ],
-  "fieldProps": [
-    "prop_sandbag_stack",
-    "prop_sandbag_h",
-    "prop_sandbag_corner",
-    "prop_truck_military"
-  ],
-  "status": "补充正面和侧面素材，未接入地图逻辑"
+  "generatedViewCount": 12,
+  "reusedViewCount": 2,
+  "camera": "保持地图略俯视，正面与侧面采用水平垂直边线",
+  "placementStatus": "方向素材已导出，地图编辑器方向选择待接入"
 }

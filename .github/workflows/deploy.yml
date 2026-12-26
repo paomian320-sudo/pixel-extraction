@@ -6,6 +6,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -14,45 +18,46 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '22'
           cache: 'npm'
 
-      - name: Install dependencies & build frontend
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production frontend
+        run: npx vite build
+
+      - name: Pack deployment bundle
         run: |
-          npm ci
-          npx vite build
+          sed -i 's/\r$//' deploy/deploy.sh
+          tar -czf deploy-bundle.tar.gz \
+            dist \
+            server/index.mjs \
+            server/pvpveRooms.mjs \
+            package.json \
+            node_modules/ws \
+            deploy/deploy.sh
 
-      - name: Upload dist & server files via SCP
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          password: ${{ secrets.SSH_PASSWORD }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT || 22 }}
-          source: 'dist,server/index.mjs,server/pvpveRooms.mjs,package.json,package-lock.json'
-          target: '~/px-deploy'
-          overwrite: true
+      - name: Deploy over SSH
+        env:
+          SSH_HOST: ${{ secrets.SERVER_HOST }}
+          SSH_USER: ${{ secrets.SERVER_USER }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SSH_PORT: ${{ secrets.SERVER_PORT || '22' }}
+        run: |
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_USER}" ] || [ -z "${SSH_KEY}" ]; then
+            echo "::error::Missing required GitHub Secrets: SERVER_HOST, SERVER_USER, SERVER_SSH_KEY"
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${SSH_KEY}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${SSH_PORT}" -H "${SSH_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Install prod deps & restart PM2
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          password: ${{ secrets.SSH_PASSWORD }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT || 22 }}
-          script: |
-            export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
-            cd ~/px-deploy
-            npm install --omit=dev
-            if pm2 describe pixel-api >/dev/null 2>&1; then
-              pm2 restart pixel-api
-            else
-              pm2 start server/index.mjs --name pixel-api
-            fi
-            pm2 save
-            curl -fsS http://127.0.0.1:3001/api/health
+          scp -i ~/.ssh/id_deploy -P "${SSH_PORT}" deploy-bundle.tar.gz "${SSH_USER}@${SSH_HOST}:/tmp/deploy-bundle.tar.gz"
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" \
+            "mkdir -p ~/px-deploy && rm -rf ~/px-deploy/* && tar -xzf /tmp/deploy-bundle.tar.gz -C ~/px-deploy && mv ~/px-deploy/deploy/deploy.sh ~/px-deploy/deploy.sh && chmod +x ~/px-deploy/deploy.sh && cd ~/px-deploy && sudo bash deploy.sh && rm -f /tmp/deploy-bundle.tar.gz"
