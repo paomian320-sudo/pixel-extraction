@@ -2921,13 +2921,41 @@ export class RaidScene extends Phaser.Scene {
           rp.rig.triggerMeleeSlash();
           return;
         }
-        soundEngine.playGunshot((msg.weaponId as string) || 'weapon_pistol');
-        const endX = sx + Math.cos(ang) * 460;
-        const endY = sy + Math.sin(ang) * 460;
-        const tracer = this.add.graphics().setDepth(9200);
-        tracer.lineStyle(2, 0xfbbf24, 0.75);
-        tracer.lineBetween(sx, sy, endX, endY);
-        this.tweens.add({ targets: tracer, alpha: 0, duration: 90, onComplete: () => tracer.destroy() });
+        const wId = (msg.weaponId as string) || 'weapon_pistol';
+        const ammoLevel = Math.max(1, Math.min(6, Number(msg.ammoLevel) || 2));
+        const maxRange = Math.max(120, Math.min(1800, Number(msg.range) || 520));
+        const speed = Math.max(250, Math.min(2400, Number(msg.speed) || 900));
+        const bScale = Math.max(0.5, Math.min(2.5, Number(msg.bulletScale) || 1));
+        const color = getBulletTierColor(ammoLevel);
+        soundEngine.playShot(wId);
+        rp.rig.triggerRecoil?.();
+
+        if (msg.hitscan) {
+          const endX = sx + Math.cos(ang) * maxRange;
+          const endY = sy + Math.sin(ang) * maxRange;
+          const tracer = this.add.graphics().setDepth(9400);
+          tracer.lineStyle(2, color, 0.85);
+          tracer.lineBetween(sx, sy, endX, endY);
+          this.tweens.add({ targets: tracer, alpha: 0, duration: 220, onComplete: () => tracer.destroy() });
+          return;
+        }
+
+        // 视觉飞行子弹（不造成重复伤害，撞墙或到达射程自动销毁）
+        const vb = this.physics.add.image(sx, sy, 'bullet_player');
+        vb.setTint(color);
+        vb.setScale(bScale);
+        vb.setRotation(ang);
+        vb.setDepth(sy + 10);
+        if (vb.body) {
+          this.physics.velocityFromRotation(ang, speed, (vb.body as Phaser.Physics.Arcade.Body).velocity);
+        }
+        const lifeMs = Math.max(60, Math.round((maxRange / speed) * 1000));
+        const destroyVb = () => {
+          if (vb.active) vb.destroy();
+        };
+        this.physics.add.collider(vb, this.obstacles, destroyVb);
+        this.physics.add.collider(vb, this.lowObstacles, destroyVb);
+        this.time.delayedCall(lifeMs, destroyVb);
         return;
       }
 
@@ -3692,6 +3720,19 @@ export class RaidScene extends Phaser.Scene {
           agg,
           weaponCaliber
         );
+        const mpHs = useMultiplayerStore();
+        if (mpHs.isMultiplayerRaid) {
+          mpHs.sendWs('raid:shoot', {
+            x: Math.round(sx),
+            y: Math.round(sy),
+            angle: Number(shotAngle.toFixed(3)),
+            weaponId,
+            isKnife: false,
+            ammoLevel: effectiveBulletTier,
+            range: Math.round(maxRangePx),
+            hitscan: true,
+          });
+        }
         continue;
       }
 
@@ -3735,10 +3776,14 @@ export class RaidScene extends Phaser.Scene {
         mp.sendWs('raid:shoot', {
           x: Math.round(sx),
           y: Math.round(sy),
-          angle: Number(shotAngle.toFixed(2)),
+          angle: Number(shotAngle.toFixed(3)),
           weaponId,
           isKnife: false,
           ammoLevel: effectiveBulletTier,
+          speed: Math.round(speedPx),
+          range: Math.round(maxRangePx),
+          bulletScale,
+          hitscan: false,
         });
       }
     }

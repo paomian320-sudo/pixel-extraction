@@ -457,6 +457,10 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
             weaponId: msg.weaponId || null,
             isKnife: Boolean(msg.isKnife),
             ammoLevel: Number(msg.ammoLevel) || 1,
+            speed: Number(msg.speed) || 900,
+            range: Number(msg.range) || 520,
+            bulletScale: Number(msg.bulletScale) || 1,
+            hitscan: Boolean(msg.hitscan),
           },
           user.id
         );
