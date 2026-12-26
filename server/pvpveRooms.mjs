@@ -99,6 +99,42 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
     return `${Date.now().toString(36).slice(-4).toUpperCase()}`;
   }
 
+  function migrateHostIfNeeded(room, leavingUserId) {
+    if (room.hostId !== leavingUserId) return;
+    let nextHost = null;
+    for (const m of room.members.values()) {
+      if (m.userId === leavingUserId) continue;
+      if (room.status === 'playing') {
+        if (m.alive && !m.extracted) {
+          nextHost = m;
+          break;
+        }
+      } else {
+        nextHost = m;
+        break;
+      }
+    }
+    if (!nextHost) {
+      for (const m of room.members.values()) {
+        if (m.userId !== leavingUserId) {
+          nextHost = m;
+          break;
+        }
+      }
+    }
+    if (nextHost) {
+      room.hostId = nextHost.userId;
+      nextHost.ready = true;
+      if (room.status === 'playing') {
+        broadcastRoom(room, 'raid:host_changed', {
+          hostId: nextHost.userId,
+          hostName: nextHost.username,
+        });
+        broadcastRoom(room, 'room:updated', { room: serializeRoom(room) });
+      }
+    }
+  }
+
   function leaveCurrentRoom(userId) {
     const client = clients.get(userId);
     if (!client || !client.roomCode) return;
@@ -107,17 +143,14 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
     if (!room) return;
 
     const wasMember = room.members.get(userId);
+    const wasHost = room.hostId === userId;
     room.members.delete(userId);
     if (room.members.size === 0) {
       rooms.delete(room.code);
       return;
     }
-    if (room.hostId === userId) {
-      const nextHost = room.members.values().next().value;
-      if (nextHost) {
-        room.hostId = nextHost.userId;
-        nextHost.ready = true;
-      }
+    if (wasHost) {
+      migrateHostIfNeeded(room, userId);
     }
     if (room.status === 'playing' && wasMember && wasMember.alive) {
       broadcastRoom(room, 'raid:player_left', { userId, username: wasMember.username });
@@ -511,7 +544,25 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
             x: target.x,
             y: target.y,
           });
+          migrateHostIfNeeded(room, targetId);
         }
+        return;
+      }
+
+      if (msg.type === 'raid:player_dead') {
+        if (!selfMember.alive) return;
+        selfMember.alive = false;
+        selfMember.hp = 0;
+        broadcastRoom(room, 'raid:player_killed', {
+          killerId: 0,
+          killerName: '废土危险',
+          victimId: user.id,
+          victimName: user.username,
+          weaponName: '致命伤',
+          x: Number(msg.x) || selfMember.x,
+          y: Number(msg.y) || selfMember.y,
+        });
+        migrateHostIfNeeded(room, user.id);
         return;
       }
 
@@ -618,6 +669,8 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         const anyActive = Array.from(room.members.values()).some((m) => m.alive && !m.extracted);
         if (!anyActive) {
           rooms.delete(room.code);
+        } else {
+          migrateHostIfNeeded(room, user.id);
         }
         return;
       }

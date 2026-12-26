@@ -3110,6 +3110,16 @@ export class RaidScene extends Phaser.Scene {
         return;
       }
 
+      if (t === 'raid:host_changed') {
+        const hostName = String(msg.hostName || '队友');
+        const isNowMe = Number(msg.hostId) === selfId;
+        eventBus.emit('raid:log', {
+          text: isNowMe ? `👑 房主已切换为你，已接管战局怪物控制` : `👑 房主已切换为 ${hostName}`,
+          tone: 'info',
+        });
+        return;
+      }
+
       if (t === 'raid:player_left' || t === 'raid:player_extracted') {
         const uid = Number(msg.userId);
         const rp = this.remotePlayers.get(uid);
@@ -7665,6 +7675,10 @@ export class RaidScene extends Phaser.Scene {
           x: Math.round(this.playerRig.x),
           y: Math.round(this.playerRig.y),
           items: dropItems,
+        });
+        mp.sendWs('raid:player_dead', {
+          x: Math.round(this.playerRig.x),
+          y: Math.round(this.playerRig.y),
         });
       }
     }

@@ -172,6 +172,9 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
           return;
         }
         if (t.startsWith('raid:')) {
+          if (t === 'raid:host_changed' && currentRoom.value) {
+            currentRoom.value.hostId = Number(msg.hostId);
+          }
           if (t === 'raid:container_take_ok') {
             eventBus.emit('mp:container-take-ok', {
               containerId: String(msg.containerId || ''),
