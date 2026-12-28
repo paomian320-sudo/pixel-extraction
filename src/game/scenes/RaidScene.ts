@@ -9,6 +9,7 @@ import {
   CARRION_CRAWLER_CONFIG,
   ENEMY_AFFIX_CONFIG,
   HEAVY_GUNNER_CONFIG,
+  PYRO_ENEMY_CONFIG,
   RAIDER_CHIEF_CONFIG,
   SHIELD_ENEMY_CONFIG,
   SMUGGLER_ENEMY_CONFIG,
@@ -118,6 +119,7 @@ type EnemyRank =
   | 'shield'
   | 'raider_chief'
   | 'zombie'
+  | 'pyro'
   | 'dazhuang'
   | 'wasteland_hound'
   | 'acid_sac_beast'
@@ -1054,12 +1056,15 @@ export class RaidScene extends Phaser.Scene {
     const isShield = e.rank === 'shield';
     const isChief = e.rank === 'raider_chief';
     const isZombie = e.rank === 'zombie';
+    const isPyro = e.rank === 'pyro';
     const rawName =
       e.rank === 'boss'
         ? '首领·铁砧'
         : isChief
           ? '装甲掠夺者首领'
-          : isZombie
+          : isPyro
+            ? '纵火狂'
+            : isZombie
             ? e.zombieStage === 2
               ? '爬行丧尸'
               : e.zombieStage === 1
@@ -1084,7 +1089,9 @@ export class RaidScene extends Phaser.Scene {
       ? '/assets/sprites/heavy_gunner.png'
       : isChief
         ? '/assets/sprites/raider_chief.png'
-        : isZombie
+        : isPyro
+          ? '/assets/sprites/enemy_pyro.png'
+          : isZombie
           ? e.zombieStage === 2
             ? '/assets/sprites/zombie_crawler_crawl.png'
             : e.zombieStage === 1
@@ -2236,6 +2243,7 @@ export class RaidScene extends Phaser.Scene {
     const isShield = rank === 'shield';
     const isChief = rank === 'raider_chief';
     const isZombie = rank === 'zombie';
+    const isPyro = rank === 'pyro';
     const isDazhuang = rank === 'dazhuang';
     const isHound = rank === 'wasteland_hound';
     const isAcidBeast = rank === 'acid_sac_beast';
@@ -2254,7 +2262,9 @@ export class RaidScene extends Phaser.Scene {
             ? 'raider_chief_idle'
             : isZombie
               ? 'zombie_normal_idle'
-              : isDazhuang
+              : isPyro
+                ? 'enemy_pyro_idle'
+                : isDazhuang
         ? 'dazhuang_idle'
         : isHound
           ? 'wasteland_hound_idle'
@@ -2288,6 +2298,8 @@ export class RaidScene extends Phaser.Scene {
                 ? rollAffixesForRole('militia_leader', 1)
                 : isHeavyGunner && Math.random() < HEAVY_GUNNER_CONFIG.affixChance
             ? rollAffixesForRole('mercenary', 1)
+            : isPyro && Math.random() < PYRO_ENEMY_CONFIG.affixChance
+              ? rollAffixesForRole('mercenary', 1)
             : rank === 'mercenary' && Math.random() < ENEMY_AFFIX_CONFIG.mercenaryChance
               ? rollAffixesForRole('mercenary', 1)
               : []);
@@ -2303,7 +2315,9 @@ export class RaidScene extends Phaser.Scene {
             ? RAIDER_CHIEF_CONFIG.defaultScale
             : isZombie
               ? ZOMBIE_ENEMY_CONFIG.defaultScale
-              : isDazhuang
+              : isPyro
+                ? PYRO_ENEMY_CONFIG.defaultScale
+                : isDazhuang
         ? RAID_COMBAT_CONFIG.dazhuang.defaultScale
         : isHound
           ? WASTELAND_HOUND_CONFIG.defaultScale
@@ -2335,7 +2349,7 @@ export class RaidScene extends Phaser.Scene {
     if (affixes.includes('E5')) baseScale *= 1.08; // E5 强壮：体型微幅放大
     sprite.setScale(baseScale);
     if (isHeavyGunner) sprite.setOrigin(0.4, 0.9375);
-    else if (isSniper || isShield || isChief) sprite.setOrigin(0.5, 0.9306);
+    else if (isSniper || isShield || isChief || isPyro) sprite.setOrigin(0.5, 0.9306);
     else if (isNest) sprite.setOrigin(0.5, 0.9286);
     else if (isBlackBug || isRedBug) sprite.setOrigin(0.5, 0.875);
     else if (isHound || isAcidBeast || isCrawler || isZombie) sprite.setOrigin(0.5, 0.8929);
@@ -2391,6 +2405,8 @@ export class RaidScene extends Phaser.Scene {
         ? Phaser.Math.Between(SNIPER_ENEMY_CONFIG.armorLevelRange[0], SNIPER_ENEMY_CONFIG.armorLevelRange[1])
         : isShield
         ? Phaser.Math.Between(SHIELD_ENEMY_CONFIG.armorLevelRange[0], SHIELD_ENEMY_CONFIG.armorLevelRange[1])
+        : isPyro
+        ? Phaser.Math.Between(PYRO_ENEMY_CONFIG.armorLevelRange[0], PYRO_ENEMY_CONFIG.armorLevelRange[1])
         : isDazhuang
         ? Phaser.Math.Between(dzCfg.armorLevelRange[0], dzCfg.armorLevelRange[1])
         : rank === 'boss'
@@ -2422,6 +2438,8 @@ export class RaidScene extends Phaser.Scene {
         ? RAIDER_CHIEF_CONFIG.hp
         : isZombie
         ? ZOMBIE_ENEMY_CONFIG.hp
+        : isPyro
+        ? PYRO_ENEMY_CONFIG.hp
         : isSniper
         ? SNIPER_ENEMY_CONFIG.hp
         : isShield
@@ -2468,6 +2486,8 @@ export class RaidScene extends Phaser.Scene {
         ? RAIDER_CHIEF_CONFIG.bulletDamage
         : isZombie
         ? ZOMBIE_ENEMY_CONFIG.damage
+        : isPyro
+        ? PYRO_ENEMY_CONFIG.impactDamage
         : isSniper
         ? SNIPER_ENEMY_CONFIG.bulletDamage
         : isShield
@@ -2509,6 +2529,8 @@ export class RaidScene extends Phaser.Scene {
         ? RAIDER_CHIEF_CONFIG.bulletPenLevel
         : isZombie
         ? ZOMBIE_ENEMY_CONFIG.penLevel
+        : isPyro
+        ? PYRO_ENEMY_CONFIG.penLevel
         : isSniper
         ? SNIPER_ENEMY_CONFIG.bulletPenLevel
         : isShield
@@ -2533,6 +2555,8 @@ export class RaidScene extends Phaser.Scene {
       ? RAIDER_CHIEF_CONFIG.chaseSpeed
       : isZombie
       ? ZOMBIE_ENEMY_CONFIG.chaseSpeed
+      : isPyro
+      ? PYRO_ENEMY_CONFIG.chaseSpeed
       : isSniper
       ? SNIPER_ENEMY_CONFIG.chaseSpeed
       : isShield
@@ -2556,6 +2580,8 @@ export class RaidScene extends Phaser.Scene {
       ? RAIDER_CHIEF_CONFIG.patrolSpeed
       : isZombie
       ? ZOMBIE_ENEMY_CONFIG.patrolSpeed
+      : isPyro
+      ? PYRO_ENEMY_CONFIG.patrolSpeed
       : isSniper
       ? SNIPER_ENEMY_CONFIG.patrolSpeed
       : isShield
@@ -2589,6 +2615,8 @@ export class RaidScene extends Phaser.Scene {
       ? RAIDER_CHIEF_CONFIG.attackRangePx
       : isZombie
       ? ZOMBIE_ENEMY_CONFIG.attackRangePx
+      : isPyro
+      ? PYRO_ENEMY_CONFIG.attackRangePx
       : isSniper
       ? SNIPER_ENEMY_CONFIG.attackRangePx
       : isShield
@@ -2622,6 +2650,8 @@ export class RaidScene extends Phaser.Scene {
         ? RAIDER_CHIEF_CONFIG.shootCooldownMs
         : isZombie
         ? ZOMBIE_ENEMY_CONFIG.attackCooldownMs
+        : isPyro
+        ? PYRO_ENEMY_CONFIG.throwCooldownMs
         : isSniper
         ? SNIPER_ENEMY_CONFIG.fireIntervalMs
         : isShield
@@ -2655,6 +2685,8 @@ export class RaidScene extends Phaser.Scene {
         ? SHIELD_ENEMY_CONFIG.armorDurability
         : isZombie
         ? 0
+        : isPyro
+        ? PYRO_ENEMY_CONFIG.armorDurability
         : rank === 'boss'
         ? eCfg.boss.armorDurability
         : rank === 'mercenary'
@@ -2700,6 +2732,8 @@ export class RaidScene extends Phaser.Scene {
         ? `💀 装甲掠夺者首领 Lv${armorLevel}`
         : isZombie
         ? `🧟 丧尸 Lv${armorLevel}`
+        : isPyro
+        ? `🔥 纵火狂 Lv${armorLevel}`
         : isSniper
         ? `🎯 狙击手 Lv${armorLevel}`
         : isShield
@@ -2958,6 +2992,11 @@ export class RaidScene extends Phaser.Scene {
     for (let i = 0; i < Phaser.Math.Between(zbRange[0], zbRange[1]); i++) {
       const [zx, zy] = this.findEnemySpawn(700);
       this.spawnEnemy(zx, zy, 'zombie');
+    }
+    const pyRange = PYRO_ENEMY_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(pyRange[0], pyRange[1]); i++) {
+      const [px, py] = this.findEnemySpawn(900);
+      this.spawnEnemy(px, py, 'pyro');
     }
 
     // 6. 刷新变异生物（荒原猎犬 / 酸液囊兽 / 腐肉爬行者）
@@ -5352,7 +5391,7 @@ export class RaidScene extends Phaser.Scene {
     if (r === 'dazhuang') {
       return { cx: sp.x, cy: sp.y - 44 * scY, rx: 30 * scX, ry: 48 * scY };
     }
-    if (r === 'sniper' || r === 'shield') {
+    if (r === 'sniper' || r === 'shield' || r === 'pyro') {
       return { cx: sp.x, cy: sp.y - 42 * scY, rx: 28 * scX, ry: 44 * scY };
     }
     if (r === 'wasteland_hound' || r === 'acid_sac_beast' || r === 'carrion_crawler') {
@@ -5583,7 +5622,8 @@ export class RaidScene extends Phaser.Scene {
       rank === 'sniper' ||
       rank === 'shield' ||
       rank === 'raider_chief' ||
-      rank === 'zombie'
+      rank === 'zombie' ||
+      rank === 'pyro'
     ) {
       const deathKey =
         rank === 'burrow_nest'
@@ -5592,7 +5632,9 @@ export class RaidScene extends Phaser.Scene {
             ? 'enemy_sniper_death'
             : rank === 'shield'
               ? 'enemy_shield_death'
-              : rank === 'zombie'
+              : rank === 'pyro'
+                ? 'enemy_pyro_death'
+                : rank === 'zombie'
                 ? enemy.zombieStage === 2
                   ? 'zombie_crawler_death'
                   : enemy.zombieStage === 1
@@ -7404,6 +7446,199 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
+  private launchMolotov(enemy: EnemyEntity, tx: number, ty: number): void {
+    const cfg = PYRO_ENEMY_CONFIG;
+    const facing = tx >= enemy.sprite.x ? 1 : -1;
+    const sx = enemy.sprite.x + facing * 18;
+    const sy = enemy.sprite.y - 52 * enemy.sprite.scaleY;
+
+    // 落点警示圈
+    const warn = this.add.circle(tx, ty, cfg.fireRadiusPx, 0xf97316, 0.14).setDepth(-4);
+    warn.setStrokeStyle(2, 0xfb923c, 0.72);
+    this.tweens.add({
+      targets: warn,
+      alpha: 0.45,
+      scaleX: 1.04,
+      scaleY: 1.04,
+      yoyo: true,
+      repeat: -1,
+      duration: 180,
+    });
+
+    // 抛物线飞行的燃烧瓶
+    const bottle = this.add.circle(sx, sy, 6, 0xf97316, 1).setDepth(Math.max(sy, ty) + 20);
+    bottle.setStrokeStyle(2, 0xfef08a, 0.95);
+    const arcHeight = Math.min(130, Math.max(55, Phaser.Math.Distance.Between(sx, sy, tx, ty) * 0.34));
+    const state = { t: 0 };
+
+    this.tweens.add({
+      targets: state,
+      t: 1,
+      duration: cfg.flightMs,
+      ease: 'Linear',
+      onUpdate: () => {
+        const u = state.t;
+        const bx = Phaser.Math.Linear(sx, tx, u);
+        const by = Phaser.Math.Linear(sy, ty, u) - 4 * arcHeight * u * (1 - u);
+        bottle.setPosition(bx, by);
+      },
+      onComplete: () => {
+        bottle.destroy();
+        warn.destroy();
+        if (this.raidEnded) return;
+        this.spawnMolotovFireZone(tx, ty, enemy);
+      },
+    });
+  }
+
+  private spawnMolotovFireZone(tx: number, ty: number, owner: EnemyEntity): void {
+    const cfg = PYRO_ENEMY_CONFIG;
+    soundEngine.playHit(true);
+
+    // 落地瞬爆闪光
+    const flash = this.add.circle(tx, ty, cfg.fireRadiusPx * 0.4, 0xfef08a, 0.85).setDepth(ty + 10);
+    this.tweens.add({
+      targets: flash,
+      scaleX: 2.6,
+      scaleY: 2.6,
+      alpha: 0,
+      duration: 280,
+      onComplete: () => flash.destroy(),
+    });
+
+    // 直击爆炸判定
+    const impactDist = Phaser.Math.Distance.Between(tx, ty, this.playerRig.x, this.playerRig.y);
+    if (impactDist <= cfg.fireRadiusPx) {
+      const hit = resolveArmorHit(owner.damage, owner.penLevel, this.bodyArmorState);
+      let hpDmg = hit.healthDamage;
+      if (this.time.now < this.emergencyCoatUntil) hpDmg = Math.max(0, Math.round(hpDmg * 0.5));
+      this.lastPlayerDamagedAt = this.time.now;
+      this.hp = Math.max(0, this.hp - hpDmg);
+      this.playerRig.flashHit();
+      eventBus.emit('combat:log', {
+        side: 'enemy',
+        actor: owner.baseLabel ?? '纵火狂',
+        weapon: '燃烧瓶',
+        bulletTier: owner.penLevel,
+        target: '玩家',
+        penetrated: hit.penetrated,
+        armorDamage: hit.armorDamage,
+        healthDamage: hit.healthDamage,
+        tags: ['燃烧爆炸'],
+      });
+      if (this.hp <= 0) this.finishRaid('kia');
+    }
+
+    // 持续燃烧火焰区域
+    const poolOuter = this.add.circle(tx, ty, cfg.fireRadiusPx, 0xea580c, 0.28).setDepth(-8);
+    poolOuter.setStrokeStyle(2, 0xfbbf24, 0.58);
+    const poolInner = this.add.circle(tx, ty, cfg.fireRadiusPx * 0.62, 0xf97316, 0.36).setDepth(-7);
+    const flicker = this.tweens.add({
+      targets: [poolOuter, poolInner],
+      alpha: 0.52,
+      scaleX: 1.05,
+      scaleY: 1.05,
+      yoyo: true,
+      repeat: -1,
+      duration: 220,
+    });
+
+    const startedAt = this.time.now;
+    const burnEvent = this.time.addEvent({
+      delay: cfg.burnTickMs,
+      loop: true,
+      callback: () => {
+        if (this.raidEnded || !poolOuter.active) {
+          burnEvent.remove();
+          return;
+        }
+        if (this.time.now - startedAt >= cfg.fireDurationMs) {
+          burnEvent.remove();
+          flicker.stop();
+          this.tweens.add({
+            targets: [poolOuter, poolInner],
+            alpha: 0,
+            duration: 360,
+            onComplete: () => {
+              poolOuter.destroy();
+              poolInner.destroy();
+            },
+          });
+          return;
+        }
+        const d = Phaser.Math.Distance.Between(tx, ty, this.playerRig.x, this.playerRig.y);
+        if (d <= cfg.fireRadiusPx) {
+          const reduced = Math.max(
+            1,
+            Math.round(cfg.burnDamagePerTick * (1 - (this.armorAffixAgg.dotDamageReduce ?? 0)))
+          );
+          this.lastPlayerDamagedAt = this.time.now;
+          this.hp = Math.max(0, this.hp - reduced);
+          this.playerRig.flashHit();
+          this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 34, reduced, false);
+          if (this.hp <= 0) this.finishRaid('kia');
+        }
+      },
+    });
+  }
+
+  private updatePyroAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = PYRO_ENEMY_CONFIG;
+    if (enemy.isAttackingUntil && time < enemy.isAttackingUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+
+    const inAggro = dist <= cfg.aggroRangePx || (enemy.alertUntil && time < enemy.alertUntil);
+    if (!inAggro) {
+      enemy.sprite.setVelocity(0, 0);
+      if (this.anims.exists('enemy_pyro_idle') && enemy.sprite.anims.currentAnim?.key !== 'enemy_pyro_idle') {
+        enemy.sprite.play('enemy_pyro_idle', true);
+      }
+      return;
+    }
+
+    const tx = this.playerRig.x;
+    const ty = this.playerRig.y;
+    enemy.sprite.setFlipX(tx < enemy.sprite.x);
+
+    // 距离过近略微后撤
+    if (dist < cfg.preferredMinRangePx) {
+      const ang = Phaser.Math.Angle.Between(tx, ty, enemy.sprite.x, enemy.sprite.y);
+      enemy.sprite.setVelocity(Math.cos(ang) * enemy.chaseSpeed * 0.85 * slowMult, Math.sin(ang) * enemy.chaseSpeed * 0.85 * slowMult);
+      if (enemy.sprite.anims.currentAnim?.key !== 'enemy_pyro_walk') {
+        enemy.sprite.play('enemy_pyro_walk', true);
+      }
+      return;
+    }
+
+    // 超出最大射程则拉近
+    if (dist > cfg.attackRangePx) {
+      this.physics.moveTo(enemy.sprite, tx, ty, enemy.chaseSpeed * slowMult);
+      if (enemy.sprite.anims.currentAnim?.key !== 'enemy_pyro_walk') {
+        enemy.sprite.play('enemy_pyro_walk', true);
+      }
+      return;
+    }
+
+    // 处于最佳投掷区间
+    enemy.sprite.setVelocity(0, 0);
+    if (time - enemy.lastShotAt >= enemy.fireIntervalMs) {
+      enemy.lastShotAt = time;
+      enemy.isAttackingUntil = time + 520;
+      enemy.sprite.play('enemy_pyro_throw', true);
+      // throwFrame = 1 @ 8fps ≈ 125ms 脱手抛投
+      const lockX = tx;
+      const lockY = ty;
+      this.time.delayedCall(125, () => {
+        if (this.raidEnded || !enemy.sprite?.active || enemy.hp <= 0) return;
+        this.launchMolotov(enemy, lockX, lockY);
+      });
+    } else if (enemy.sprite.anims.currentAnim?.key !== 'enemy_pyro_idle') {
+      enemy.sprite.play('enemy_pyro_idle', true);
+    }
+  }
+
   private updateEnemies(time: number): void {
     const mp = useMultiplayerStore();
     const isMpFollower = mp.isMultiplayerRaid && !mp.isHost;
@@ -7613,6 +7848,10 @@ export class RaidScene extends Phaser.Scene {
       }
       if (enemy.rank === 'zombie') {
         this.updateZombieAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'pyro') {
+        this.updatePyroAI(enemy, time, dist, slowMult);
         continue;
       }
       if (enemy.rank === 'wasteland_hound') {

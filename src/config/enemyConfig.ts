@@ -629,7 +629,49 @@ export const ZOMBIE_ENEMY_CONFIG = {
   defaultScale: 0.86,
 };
 
-/** 16. 敌人词条刷新概率配置 */
+/** 16. 纵火狂 / 燃烧弹投弹手（中距抛投燃烧瓶 + 落点预警圈 + 持续火焰区域） */
+export const PYRO_ENEMY_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [2, 3] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 175,
+  /** 基础护甲耐久（× armorDurabilityMult） */
+  armorDurability: 95,
+  /** 随机护甲等级区间 [最小, 最大] */
+  armorLevelRange: [2, 3] as [number, number],
+  /** 追击/保持距离移动速度（px/s） */
+  chaseSpeed: 76,
+  /** 巡逻移速（px/s） */
+  patrolSpeed: 42,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 500,
+  /** 最佳投掷最小距离（小于该值稍微后撤） */
+  preferredMinRangePx: 170,
+  /** 最大投掷射程（px） */
+  attackRangePx: 430,
+  /** 燃烧瓶爆炸直击伤害 */
+  impactDamage: 14,
+  /** 燃烧瓶落地持续火焰单次伤害 */
+  burnDamagePerTick: 6,
+  /** 燃烧区跳伤间隔（ms） */
+  burnTickMs: 500,
+  /** 燃烧区持续时长（ms） */
+  fireDurationMs: 4500,
+  /** 燃烧区半径（px） */
+  fireRadiusPx: 64,
+  /** 等效穿甲等级 */
+  penLevel: 2,
+  /** 投掷冷却（ms） */
+  throwCooldownMs: 3600,
+  /** 瓶子飞行时间（ms） */
+  flightMs: 650,
+  /** 附带 1 条词条的概率 */
+  affixChance: 0.35,
+  /** 默认体型缩放倍率 */
+  defaultScale: 0.88,
+};
+
+/** 17. 敌人词条刷新概率配置 */
 export const ENEMY_AFFIX_CONFIG = {
   /** 民兵聚堆中指定第 1 名为“民兵小队长”并附带 1 条词条的概率 */
   militiaLeaderChance: 0.7,

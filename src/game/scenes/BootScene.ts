@@ -84,6 +84,11 @@ export class BootScene extends Phaser.Scene {
       'raider_chief_cleave',
       'raider_chief_hurt',
       'raider_chief_death',
+      'enemy_pyro_idle',
+      'enemy_pyro_walk',
+      'enemy_pyro_throw',
+      'enemy_pyro_hurt',
+      'enemy_pyro_death',
     ];
     for (const key of newEnemySheets) {
       this.load.spritesheet(key, `/assets/sprites/${key}.png`, {
@@ -94,6 +99,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image('enemy_sniper', '/assets/sprites/enemy_sniper.png');
     this.load.image('enemy_shield', '/assets/sprites/enemy_shield.png');
     this.load.image('raider_chief', '/assets/sprites/raider_chief.png');
+    this.load.image('enemy_pyro', '/assets/sprites/enemy_pyro.png');
 
     // Mutants: 荒原猎犬 / 酸液囊兽 / 腐肉爬行者 (128x112, 4 frames)
     const mutantSheets = [
@@ -464,6 +470,11 @@ export class BootScene extends Phaser.Scene {
       { key: 'raider_chief_cleave', rate: 8, repeat: 0 },
       { key: 'raider_chief_hurt', rate: 8, repeat: 0 },
       { key: 'raider_chief_death', rate: 8, repeat: 0 },
+      { key: 'enemy_pyro_idle', rate: 5, repeat: -1 },
+      { key: 'enemy_pyro_walk', rate: 5, repeat: -1 },
+      { key: 'enemy_pyro_throw', rate: 8, repeat: 0 },
+      { key: 'enemy_pyro_hurt', rate: 8, repeat: 0 },
+      { key: 'enemy_pyro_death', rate: 8, repeat: 0 },
       // 丧尸三阶段动画
       { key: 'zombie_normal_idle', rate: 5, repeat: -1 },
       { key: 'zombie_normal_walk', rate: 6, repeat: -1 },
