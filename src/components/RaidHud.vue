@@ -8,10 +8,21 @@ import {
   type OperatorSkillsHudState,
   type TargetEnemyInfo,
 } from '@/core/eventBus';
+import {
+  isFullscreenActive,
+  isFullscreenSupported,
+  isStandaloneMode,
+  onFullscreenChange,
+  toggleGameFullscreen,
+} from '@/core/fullscreen';
 import { useGameStore } from '@/core/gameStore';
 
 const store = useGameStore();
 const muted = ref(soundEngine.muted);
+// 全屏按钮：不支持的浏览器（iOS Safari）或已从主屏幕独立启动时不显示
+const canToggleFullscreen = isFullscreenSupported() && !isStandaloneMode();
+const fullscreenActive = ref(isFullscreenActive());
+let unbindFullscreen: (() => void) | null = null;
 const crosshairCanvas = ref<HTMLCanvasElement | null>(null);
 
 const isTouchOnly =
@@ -303,6 +314,9 @@ onMounted(() => {
   unbindSkills = eventBus.on('operator:skills-update', (info) => {
     operatorSkills.value = info;
   });
+  unbindFullscreen = onFullscreenChange((active) => {
+    fullscreenActive.value = active;
+  });
 });
 
 onUnmounted(() => {
@@ -311,6 +325,7 @@ onUnmounted(() => {
   unbindCombatLog?.();
   unbindTarget?.();
   unbindSkills?.();
+  unbindFullscreen?.();
   if (rafId !== null) cancelAnimationFrame(rafId);
   document.body.style.cursor = '';
 });
@@ -323,6 +338,10 @@ function openBag(): void {
 function toggleMute(): void {
   soundEngine.muted = !soundEngine.muted;
   muted.value = soundEngine.muted;
+}
+
+async function onToggleFullscreen(): Promise<void> {
+  fullscreenActive.value = await toggleGameFullscreen();
 }
 </script>
 
@@ -423,11 +442,14 @@ function toggleMute(): void {
     <!-- 右上：背包 / 音效按钮 -->
     <div class="top-right">
       <div class="top-btns">
+        <button v-if="canToggleFullscreen" class="mute-btn" @click="onToggleFullscreen">
+          {{ fullscreenActive ? '⛶ 退出全屏' : '⛶ 全屏' }}
+        </button>
         <button class="mute-btn" @click="toggleMute">
           {{ muted ? '🔇 静音' : '🔊 音效' }}
         </button>
         <button class="bag-btn" @click="openBag">
-          [TAB] 随身物资 ({{ store.carriedItems.length }}件) · 🪙
+          <span class="bag-key">[TAB] </span>随身物资 ({{ store.carriedItems.length }}件) · 🪙
           {{ store.backpackValue.toLocaleString() }}
         </button>
       </div>
@@ -486,7 +508,7 @@ function toggleMute(): void {
       <div class="quickbar">
         <button
           type="button"
-          class="q-slot"
+          class="q-slot weapon-slot weapon-main"
           :class="{ active: !store.hud.usingKnife && store.loadout.weapon }"
           @click="emitTouchAction('weapon')"
         >
@@ -495,7 +517,7 @@ function toggleMute(): void {
         </button>
         <button
           type="button"
-          class="q-slot"
+          class="q-slot weapon-slot weapon-knife"
           :class="{ active: store.hud.usingKnife }"
           @click="emitTouchAction('knife')"
         >
@@ -504,7 +526,7 @@ function toggleMute(): void {
         </button>
         <button
           type="button"
-          class="q-slot"
+          class="q-slot med-slot"
           :class="{ empty: store.medIfakCount === 0 }"
           @click="emitTouchAction('med_ifak')"
         >
@@ -514,7 +536,7 @@ function toggleMute(): void {
         </button>
         <button
           type="button"
-          class="q-slot"
+          class="q-slot med-slot"
           :class="{ empty: store.medBandageCount === 0 }"
           @click="emitTouchAction('med_bandage')"
         >
@@ -565,6 +587,51 @@ function toggleMute(): void {
           </button>
         </template>
       </div>
+    </div>
+
+    <!-- 手机端：技能圆形按钮（悬于右侧瞄准摇杆正上方） -->
+    <div
+      v-if="touchControlsEnabled && !store.inventoryOpen && operatorSkills"
+      class="skill-cluster"
+    >
+      <button
+        v-if="operatorSkills.ultimateKey"
+        type="button"
+        class="skill-circle ult-circle"
+        :class="{
+          'skill-active': operatorSkills.ultimateActiveLeftMs > 0,
+          'skill-cd': operatorSkills.ultimateCdLeftMs > 0 && operatorSkills.ultimateActiveLeftMs <= 0,
+        }"
+        @click="emitTouchAction('skill_x')"
+      >
+        <span class="sc-name">{{ operatorSkills.ultimateName }}</span>
+        <span v-if="operatorSkills.ultimateActiveLeftMs > 0" class="q-count active-u">
+          {{ (operatorSkills.ultimateActiveLeftMs / 1000).toFixed(1) }}s
+        </span>
+        <span v-else-if="operatorSkills.ultimateCdLeftMs > 0" class="q-count cd-t">
+          {{ Math.ceil(operatorSkills.ultimateCdLeftMs / 1000) }}s
+        </span>
+        <span v-else class="q-count ready-u">就绪</span>
+      </button>
+      <button
+        v-if="operatorSkills.tacticalKey"
+        type="button"
+        class="skill-circle tactical-circle"
+        :class="{
+          'skill-active': operatorSkills.tacticalActiveLeftMs > 0,
+          'skill-cd': operatorSkills.tacticalCdLeftMs > 0 && operatorSkills.tacticalActiveLeftMs <= 0,
+        }"
+        @click="emitTouchAction('skill_q')"
+      >
+        <span class="sc-name">{{ operatorSkills.tacticalName }}</span>
+        <span v-if="operatorSkills.tacticalActiveLeftMs > 0" class="q-count active-t">
+          {{ (operatorSkills.tacticalActiveLeftMs / 1000).toFixed(1) }}s
+        </span>
+        <span v-else-if="operatorSkills.tacticalCdLeftMs > 0" class="q-count cd-t">
+          {{ Math.ceil(operatorSkills.tacticalCdLeftMs / 1000) }}s
+        </span>
+        <span v-else class="q-count ready-t">就绪</span>
+      </button>
     </div>
 
     <!-- 顶部居中：右键瞄准锁定敌人信息卡（参考图二布局） -->
@@ -1536,50 +1603,98 @@ function toggleMute(): void {
     padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
+  /* 左上：ISAC 威胁雷达（手机端再缩一档） */
   .radar-panel {
     top: max(6px, env(safe-area-inset-top));
     left: max(8px, env(safe-area-inset-left));
-    padding: 3px 5px 4px;
+    padding: 2px 4px 3px;
+    border-left-width: 2px;
   }
   .radar-head {
-    font-size: 9px;
-    margin-bottom: 3px;
+    gap: 4px;
+    font-size: 8px;
+    letter-spacing: 0.04em;
+    margin-bottom: 2px;
+  }
+  .isac-dot {
+    width: 4px;
+    height: 4px;
+  }
+  .threat-count {
+    padding: 0 3px;
+    font-size: 8px;
   }
   .mm-svg {
-    width: 112px;
-    height: 74px;
+    width: 90px;
+    height: 60px;
   }
+  /* 右上：全屏 / 音效 / 随身物资 */
   .top-right {
     top: max(6px, env(safe-area-inset-top));
     right: max(8px, env(safe-area-inset-right));
   }
+  .top-btns {
+    gap: 4px;
+  }
   .mute-btn,
   .bag-btn {
-    padding: 4px 7px;
-    font-size: 10px;
-  }
-  .bottom-center-hud {
-    bottom: max(5px, env(safe-area-inset-bottom));
-    gap: 3px;
-  }
-  .div-vitals {
-    width: 196px;
-    padding: 4px 7px;
-    gap: 2px;
-  }
-  .v-tag,
-  .v-num {
-    font-size: 9px;
-  }
-  .q-slot {
     padding: 3px 6px;
     font-size: 9px;
+    clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+  }
+  .bag-key {
+    display: none;
+  }
+  /* 中下：血甲耐力 + 武器/技能快捷栏 */
+  .bottom-center-hud {
+    bottom: max(4px, env(safe-area-inset-bottom));
+    gap: 2px;
+  }
+  .div-vitals {
+    width: 158px;
+    padding: 3px 5px;
+    gap: 2px;
+    border-left-width: 2px;
+  }
+  .vital-line {
+    gap: 4px;
+  }
+  .v-tag {
+    width: 22px;
+    font-size: 8px;
+  }
+  .v-num {
+    width: 24px;
+    font-size: 8px;
+  }
+  .seg-row {
+    gap: 2px;
+  }
+  .seg-cell {
+    height: 5px;
+  }
+  .seg-cell.hp-cell {
+    height: 7px;
+  }
+  .stm-track {
+    height: 3px;
+  }
+  .quickbar {
+    gap: 4px;
+  }
+  .q-slot {
+    gap: 3px;
+    padding: 2px 5px;
+    font-size: 8px;
   }
   .q-count {
-    font-size: 9px;
+    font-size: 8px;
   }
   .q-key {
     display: none;
+  }
+  .skill-slot {
+    min-width: 52px;
   }
   .ammo-box {
     right: max(10px, env(safe-area-inset-right));
@@ -1615,16 +1730,30 @@ function toggleMute(): void {
     padding: 6px 9px;
     font-size: 10px;
   }
+  /* 左侧：战斗日志（紧贴缩小后的雷达下方） */
   .combat-log-panel {
     left: max(8px, env(safe-area-inset-left));
     bottom: auto;
-    top: max(116px, calc(env(safe-area-inset-top) + 108px));
-    width: 156px;
+    top: max(96px, calc(env(safe-area-inset-top) + 90px));
+    width: 126px;
+    gap: 2px;
+    padding: 3px 5px;
+    border-left-width: 2px;
+  }
+  .cl-head {
+    padding-bottom: 2px;
   }
   .cl-title,
   .cl-mini,
+  .cl-empty,
   .cl-line {
-    font-size: 9px;
+    font-size: 8px;
+  }
+  .cl-mini {
+    padding: 0 4px;
+  }
+  .cl-body {
+    max-height: 110px;
   }
   .interact-prompt {
     bottom: auto;
@@ -1646,6 +1775,121 @@ function toggleMute(): void {
   }
   .tc-bar-txt {
     font-size: 9px;
+  }
+}
+
+/* ── 触屏手机 HUD 重排：武器竖排贴状态框右侧 / 子弹居中人物脚下 / 技能圆钮悬于右摇杆上方 ── */
+@media (pointer: coarse) {
+  /* 快捷栏及武器/技能按钮需接收触摸事件（hud-overlay 默认 pointer-events: none） */
+  .q-slot {
+    pointer-events: auto;
+  }
+  /* 快捷栏只保留医疗品，技能移到摇杆上方圆钮 */
+  .quickbar .skill-slot {
+    display: none;
+  }
+  /* 药品按钮去掉：改为打开背包后点击使用/装备 */
+  .quickbar .med-slot {
+    display: none;
+  }
+  /* 主武器（上）/ 近战（下）竖排在状态框右侧 */
+  .weapon-slot {
+    position: absolute;
+    left: calc(100% + 5px);
+    white-space: nowrap;
+  }
+  .weapon-main {
+    top: 0;
+  }
+  .weapon-knife {
+    top: 24px;
+  }
+  /* 子弹：人物脚下居中，纯文字无卡片 */
+  .ammo-box {
+    position: fixed;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    top: calc(50% + 40px);
+    transform: translateX(-50%);
+    background: none;
+    border: none;
+    clip-path: none;
+    padding: 0;
+    text-align: center;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.7);
+  }
+  .ammo-box .w-name,
+  .ammo-box .ammo-lv {
+    display: none;
+  }
+  .ammo-count {
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .ammo-count .res {
+    font-size: 11px;
+  }
+  .melee,
+  .reloading {
+    font-size: 12px;
+  }
+  /* 技能圆钮：右侧瞄准摇杆正上方 */
+  .skill-cluster {
+    position: fixed;
+    right: calc(max(20px, env(safe-area-inset-right)) + 26px);
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 106px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: auto;
+    z-index: 36;
+  }
+  .skill-circle {
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(11, 15, 20, 0.82);
+    border: 1.5px solid rgba(56, 189, 248, 0.55);
+    color: #dce4ee;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    font-family: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  .skill-circle .sc-name {
+    font-size: 7px;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .skill-circle .q-count {
+    font-size: 7px;
+    line-height: 1.15;
+  }
+  .ult-circle {
+    border-color: rgba(255, 140, 26, 0.6);
+  }
+  .skill-circle.skill-active {
+    border-color: #2ecc71;
+    background: rgba(46, 204, 113, 0.2);
+    box-shadow: 0 0 12px rgba(46, 204, 113, 0.45);
+  }
+  .skill-circle.ult-active {
+    border-color: #ff4d4f;
+    background: rgba(255, 77, 79, 0.24);
+    box-shadow: 0 0 14px rgba(255, 77, 79, 0.55);
+  }
+  .skill-circle.skill-cd {
+    opacity: 0.6;
   }
 }
 </style>

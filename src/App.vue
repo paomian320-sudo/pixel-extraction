@@ -12,6 +12,11 @@ import TitleScreen from '@/components/TitleScreen.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { useAuthStore } from '@/core/authStore';
 import { eventBus } from '@/core/eventBus';
+import {
+  exitGameFullscreen,
+  onFullscreenChange,
+  requestGameFullscreen,
+} from '@/core/fullscreen';
 import { resolveCatastropheRaidMap, useGameStore } from '@/core/gameStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
 import { createDefaultCatastropheMap } from '@/data/catastrophe';
@@ -33,8 +38,11 @@ const phaserContainer = ref<HTMLElement | null>(null);
 const raidLoading = ref(false);
 const raidReady = ref(false);
 let gameInstance: Phaser.Game | null = null;
+let unbindFullscreen: (() => void) | null = null;
 
 function handlePlaytestMap(doc: MapDocument, opts?: PlaytestOptions): void {
+  // 必须在点击手势的同步调用链里请求全屏，否则浏览器会拒绝
+  void requestGameFullscreen();
   customMapDoc.value = doc;
   playtestOpts.value = opts ?? null;
   showEditor.value = false;
@@ -106,18 +114,27 @@ watch(
         gameInstance.destroy(true);
         gameInstance = null;
       }
+      // 离开战局时退出全屏，把浏览器地址栏/工具栏还给仓库等界面
+      void exitGameFullscreen();
     }
   }
 );
 
 onMounted(() => {
   void auth.initAuth();
+  // 全屏切换会改变视口尺寸，等一帧后让 Phaser 重新对齐画布
+  unbindFullscreen = onFullscreenChange(() => {
+    requestAnimationFrame(() => {
+      if (gameInstance) gameInstance.scale.refresh();
+    });
+  });
 });
 
 onUnmounted(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload);
   unbindTab();
   unbindReady();
+  unbindFullscreen?.();
   if (gameInstance) {
     gameInstance.destroy(true);
     gameInstance = null;

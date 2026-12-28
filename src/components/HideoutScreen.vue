@@ -14,6 +14,7 @@ const ConfigSettingsModal = SHOW_DEV_TOOLS
 const AdminPanelModal = defineAsyncComponent(() => import('@/components/AdminPanelModal.vue'));
 import SquadPanel from '@/components/SquadPanel.vue';
 import { useAuthStore } from '@/core/authStore';
+import { requestGameFullscreen } from '@/core/fullscreen';
 import { useMultiplayerStore } from '@/core/multiplayerStore';
 import {
   getEffSize,
@@ -83,10 +84,13 @@ function onSelectMode(modeId: RaidMode, mapId?: string): void {
       squadNotice.value = '你是队员，请等待队长选择模式并点击出发！';
       return;
     }
+    void requestGameFullscreen();
     mp.startRoom();
     return;
   }
   mp.isMultiplayerRaid = false;
+  // 必须在点击手势的同步调用链里请求全屏，否则浏览器会拒绝
+  void requestGameFullscreen();
   try {
     store.startRaid(false, modeId, mapId);
   } catch (error) {
