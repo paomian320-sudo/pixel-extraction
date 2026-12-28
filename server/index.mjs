@@ -31,6 +31,23 @@ db.exec(`
     updated_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
+  CREATE TABLE IF NOT EXISTS maps (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'map',
+    name TEXT NOT NULL,
+    data TEXT NOT NULL,
+    owner_id INTEGER,
+    is_public INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE SET NULL
+  );
+  CREATE TABLE IF NOT EXISTS game_configs (
+    key TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    updated_by INTEGER,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+  );
 `);
 
 function hashPassword(password) {
@@ -241,11 +258,199 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // ── Maps & Blueprints (custom maps / prefabs / trigger maps) ──
+    if (req.method === 'GET' && pathname === '/api/maps') {
+      const user = getAuthUser(req);
+      const rows = user
+        ? db
+            .prepare(
+              `SELECT id, kind, name, data, owner_id, is_public, updated_at
+               FROM maps
+               WHERE is_public = 1 OR owner_id = ?
+               ORDER BY updated_at DESC`
+            )
+            .all(user.id)
+        : db
+            .prepare(
+              `SELECT id, kind, name, data, owner_id, is_public, updated_at
+               FROM maps
+               WHERE is_public = 1
+               ORDER BY updated_at DESC`
+            )
+            .all();
+      const maps = rows
+        .map((r) => {
+          try {
+            return JSON.parse(r.data);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+      return sendJson(res, 200, { maps });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/maps/sync') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录' });
+      const body = await readJsonBody(req);
+      const list = Array.isArray(body.maps) ? body.maps : [];
+      const now = new Date().toISOString();
+      const upsert = db.prepare(
+        `INSERT INTO maps (id, kind, name, data, owner_id, is_public, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           kind = excluded.kind,
+           name = excluded.name,
+           data = excluded.data,
+           updated_at = excluded.updated_at
+         WHERE maps.owner_id IS NULL OR maps.owner_id = ? OR ? = 'admin'`
+      );
+      let synced = 0;
+      for (const m of list) {
+        if (!m || typeof m !== 'object' || typeof m.id !== 'string' || !m.id.trim()) continue;
+        const kind = m.catastrophe ? 'catastrophe' : m.mode === 'prefab' || m.isPrefab ? 'prefab' : 'map';
+        const name = String(m.name || m.id);
+        const resInfo = upsert.run(m.id, kind, name, JSON.stringify(m), user.id, now, user.id, user.role);
+        if (resInfo.changes > 0) synced++;
+      }
+      return sendJson(res, 200, { ok: true, synced });
+    }
+
+    const mapMatch = pathname.match(/^\/api\/maps\/([^/]+)$/);
+    if (mapMatch) {
+      const mapId = decodeURIComponent(mapMatch[1]);
+      if (req.method === 'GET') {
+        const row = db
+          .prepare('SELECT data, is_public, owner_id FROM maps WHERE id = ?')
+          .get(mapId);
+        if (!row) return sendJson(res, 404, { error: '地图不存在' });
+        if (!row.is_public) {
+          const user = getAuthUser(req);
+          if (!user || (user.role !== 'admin' && user.id !== row.owner_id)) {
+            return sendJson(res, 403, { error: '无权访问该地图' });
+          }
+        }
+        return sendJson(res, 200, { map: JSON.parse(row.data) });
+      }
+      if (req.method === 'PUT' || req.method === 'POST') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: '未登录' });
+        const body = await readJsonBody(req);
+        const doc = body.map || body;
+        if (!doc || typeof doc !== 'object') {
+          return sendJson(res, 400, { error: '地图数据无效' });
+        }
+        const existing = db.prepare('SELECT owner_id FROM maps WHERE id = ?').get(mapId);
+        if (existing && existing.owner_id !== null && existing.owner_id !== user.id && user.role !== 'admin') {
+          return sendJson(res, 403, { error: '只能修改自己创建的地图' });
+        }
+        const kind = doc.catastrophe ? 'catastrophe' : doc.mode === 'prefab' || doc.isPrefab ? 'prefab' : 'map';
+        const name = String(doc.name || mapId);
+        const now = new Date().toISOString();
+        db.prepare(
+          `INSERT INTO maps (id, kind, name, data, owner_id, is_public, updated_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             kind = excluded.kind,
+             name = excluded.name,
+             data = excluded.data,
+             updated_at = excluded.updated_at`
+        ).run(mapId, kind, name, JSON.stringify({ ...doc, id: mapId }), existing?.owner_id ?? user.id, now);
+        return sendJson(res, 200, { ok: true, id: mapId, updatedAt: now });
+      }
+      if (req.method === 'DELETE') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: '未登录' });
+        const existing = db.prepare('SELECT owner_id FROM maps WHERE id = ?').get(mapId);
+        if (!existing) return sendJson(res, 200, { ok: true });
+        if (existing.owner_id !== null && existing.owner_id !== user.id && user.role !== 'admin') {
+          return sendJson(res, 403, { error: '只能删除自己创建的地图' });
+        }
+        db.prepare('DELETE FROM maps WHERE id = ?').run(mapId);
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/maps') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录' });
+      const body = await readJsonBody(req);
+      const doc = body.map || body;
+      if (!doc || typeof doc !== 'object' || typeof doc.id !== 'string' || !doc.id.trim()) {
+        return sendJson(res, 400, { error: '地图数据无效' });
+      }
+      const existing = db.prepare('SELECT owner_id FROM maps WHERE id = ?').get(doc.id);
+      if (existing && existing.owner_id !== null && existing.owner_id !== user.id && user.role !== 'admin') {
+        return sendJson(res, 403, { error: '只能修改自己创建的地图' });
+      }
+      const kind = doc.catastrophe ? 'catastrophe' : doc.isPrefab ? 'prefab' : 'map';
+      const name = String(doc.name || doc.id);
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO maps (id, kind, name, data, owner_id, is_public, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           kind = excluded.kind,
+           name = excluded.name,
+           data = excluded.data,
+           updated_at = excluded.updated_at`
+      ).run(doc.id, kind, name, JSON.stringify(doc), existing?.owner_id ?? user.id, now);
+      return sendJson(res, 200, { ok: true, id: doc.id, updatedAt: now });
+    }
+
+    // ── Game Configs (public read, admin write) ──
+    if (req.method === 'GET' && pathname === '/api/configs') {
+      const rows = db.prepare('SELECT key, data, updated_at FROM game_configs').all();
+      const configs = {};
+      for (const r of rows) {
+        try {
+          configs[r.key] = JSON.parse(r.data);
+        } catch {
+          // skip corrupted row
+        }
+      }
+      return sendJson(res, 200, { configs });
+    }
+
+    const cfgMatch = pathname.match(/^\/api\/configs\/([^/]+)$/);
+    if (cfgMatch && req.method === 'GET') {
+      const key = decodeURIComponent(cfgMatch[1]);
+      const row = db.prepare('SELECT data, updated_at FROM game_configs WHERE key = ?').get(key);
+      if (!row) return sendJson(res, 404, { error: '配置不存在' });
+      return sendJson(res, 200, { key, data: JSON.parse(row.data), updatedAt: row.updated_at });
+    }
+
     // ── Admin-only routes ──
     if (pathname.startsWith('/api/admin/')) {
       const user = getAuthUser(req);
       if (!user) return sendJson(res, 401, { error: '未登录' });
       if (user.role !== 'admin') return sendJson(res, 403, { error: '需要管理员权限' });
+
+      const adminCfgMatch = pathname.match(/^\/api\/admin\/configs\/([^/]+)$/);
+      if (adminCfgMatch) {
+        const key = decodeURIComponent(adminCfgMatch[1]);
+        if (req.method === 'PUT' || req.method === 'POST') {
+          const body = await readJsonBody(req);
+          if (!('data' in body) || body.data === undefined) {
+            return sendJson(res, 400, { error: '缺少配置 data 字段' });
+          }
+          const now = new Date().toISOString();
+          db.prepare(
+            `INSERT INTO game_configs (key, data, updated_by, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET
+               data = excluded.data,
+               updated_by = excluded.updated_by,
+               updated_at = excluded.updated_at`
+          ).run(key, JSON.stringify(body.data), user.id, now);
+          return sendJson(res, 200, { ok: true, key, updatedAt: now });
+        }
+        if (req.method === 'DELETE') {
+          db.prepare('DELETE FROM game_configs WHERE key = ?').run(key);
+          return sendJson(res, 200, { ok: true, key });
+        }
+      }
 
       if (req.method === 'GET' && pathname === '/api/admin/users') {
         const rows = db

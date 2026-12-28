@@ -59,8 +59,25 @@ export interface OperatorSkillsHudState {
   ultimateActiveLeftMs: number;
 }
 
+export interface CatastropheHudState {
+  stageName: string;
+  objective: string;
+  points: number;
+  remaining: number;
+  secondsLeft: number | null;
+  shopOpen: boolean;
+  upgradeLevel: number;
+  upgradeCost: number;
+  ammoCost: number;
+  canUpgrade: boolean;
+  canBuyAmmo: boolean;
+  debug?: string;
+}
+
 export interface GameEvents {
   'hud:update': HudSnapshot;
+  'catastrophe:update': CatastropheHudState | null;
+  'catastrophe:purchase': 'ammo' | 'upgrade' | 'close';
   'crosshair:update': CrosshairUpdatePayload;
   'loot:open': LootContainerData;
   'loot:close': undefined;

@@ -1,3 +1,4 @@
+import { deleteConfigFromCloud, pushConfigToCloud } from '@/core/cloudDataSync';
 import {
   ACID_SAC_BEAST_CONFIG,
   BURROW_BLACK_BUG_CONFIG,
@@ -217,7 +218,8 @@ export function applyRuntimeConfigBundle(bundle: Partial<RuntimeConfigBundle>): 
 
 export function loadAndApplyRuntimeConfig(): void {
   try {
-    const parsed = customConfigJson as Partial<RuntimeConfigBundle>;
+    // JSON 导入会把固定长度元组推断为数组，在配置读取边界转换为运行时配置类型。
+    const parsed = customConfigJson as unknown as Partial<RuntimeConfigBundle>;
     if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
       applyRuntimeConfigBundle(parsed);
     }
@@ -230,18 +232,20 @@ export async function saveAndApplyRuntimeConfig(
   bundle: RuntimeConfigBundle
 ): Promise<{ ok: boolean; error?: string }> {
   applyRuntimeConfigBundle(bundle);
+  const cloudRes = await pushConfigToCloud('runtime_config', bundle);
   try {
     const res = await fetch('/__dev/save-config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bundle),
     });
-    if (!res.ok) {
-      return { ok: false, error: (await res.text()) || `HTTP ${res.status}` };
+    if (res.ok || cloudRes.ok) {
+      return { ok: true };
     }
-    return { ok: true };
+    return { ok: false, error: cloudRes.error || (await res.text()) || `HTTP ${res.status}` };
   } catch (err) {
-    return { ok: false, error: String(err) };
+    if (cloudRes.ok) return { ok: true };
+    return { ok: false, error: cloudRes.error || String(err) };
   }
 }
 
@@ -252,13 +256,15 @@ export async function resetRuntimeConfigToDefaults(): Promise<{
 }> {
   const fresh = deepClone(FACTORY_DEFAULT_SNAPSHOT);
   applyRuntimeConfigBundle(fresh);
+  const cloudRes = await deleteConfigFromCloud('runtime_config');
   try {
     const res = await fetch('/__dev/reset-config', { method: 'POST' });
-    if (!res.ok) {
-      return { ok: false, bundle: fresh, error: (await res.text()) || `HTTP ${res.status}` };
+    if (res.ok || cloudRes.ok) {
+      return { ok: true, bundle: fresh };
     }
-    return { ok: true, bundle: fresh };
+    return { ok: false, bundle: fresh, error: cloudRes.error || (await res.text()) || `HTTP ${res.status}` };
   } catch (err) {
-    return { ok: false, bundle: fresh, error: String(err) };
+    if (cloudRes.ok) return { ok: true, bundle: fresh };
+    return { ok: false, bundle: fresh, error: cloudRes.error || String(err) };
   }
 }

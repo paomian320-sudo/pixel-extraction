@@ -1,12 +1,40 @@
 <script setup lang="ts">
-defineProps<{
+import { ref, watch } from 'vue';
+import { resolveCatastropheRaidMap, type RaidMode } from '@/core/gameStore';
+import type { MapDocument } from '@/data/mapCatalog';
+import { loadSavedMaps } from '@/game/map/tiledAdapter';
+
+const props = defineProps<{
   open: boolean;
+  inSquad?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
-  select: [modeId: 'wasteland_hunt'];
+  select: [modeId: RaidMode, mapId?: string];
 }>();
+
+const catastropheMaps = ref<MapDocument[]>([]);
+const selectedMapId = ref('');
+const mapError = ref('');
+
+watch(() => props.open, (open) => {
+  if (!open) return;
+  catastropheMaps.value = loadSavedMaps().filter((map) => map?.catastrophe && map.mode === 'map');
+  if (selectedMapId.value && !catastropheMaps.value.some((map) => map.id === selectedMapId.value)) selectedMapId.value = '';
+  mapError.value = '';
+}, { immediate: true });
+
+function selectCatastrophe(): void {
+  if (props.inSquad) return;
+  mapError.value = '';
+  try {
+    resolveCatastropheRaidMap(selectedMapId.value || undefined);
+    emit('select', 'catastrophe', selectedMapId.value || undefined);
+  } catch (error) {
+    mapError.value = error instanceof Error ? error.message : '关卡加载失败，请检查灾变地图配置。';
+  }
+}
 </script>
 
 <template>
@@ -22,7 +50,7 @@ const emit = defineEmits<{
 
       <div class="mode-list">
         <button class="mode-card" @click="emit('select', 'wasteland_hunt')">
-          <div class="mode-badge">唯一开放 // RANDOMIZED RAID</div>
+          <div class="mode-badge">RANDOMIZED RAID</div>
           <div class="mode-title-row">
             <h3>荒野狩猎</h3>
             <span class="mode-tag">全随机生成</span>
@@ -37,6 +65,31 @@ const emit = defineEmits<{
           </div>
           <div class="mode-cta">点击进入荒野狩猎 →</div>
         </button>
+        <section class="mode-card catastrophe-card" :class="{ 'squad-disabled': inSquad }">
+          <div class="mode-badge">CATASTROPHE // 单人行动</div>
+          <div class="mode-title-row">
+            <h3>灾变</h3>
+            <span class="mode-tag">闯关生存</span>
+          </div>
+          <p class="mode-desc">
+            携带仓库装备进入感染区域，完成阶段目标，击杀感染者并拾取积分。前往售卖机补充弹药、提升本局枪械伤害，突破最终防线。
+          </p>
+          <div class="mode-meta">
+            <span>阶段任务推进</span>
+            <span>积分补给与强化</span>
+            <span>通关成功提取</span>
+          </div>
+          <label class="map-picker">
+            <span>行动关卡</span>
+            <select v-model="selectedMapId" :disabled="inSquad" @change="mapError = ''">
+              <option value="">内置关卡 · 废弃工厂</option>
+              <option v-for="map in catastropheMaps" :key="map.id" :value="map.id">{{ map.name }}</option>
+            </select>
+          </label>
+          <p class="mode-rules">阵亡按撤离模式丢失装备与携带物资，安全箱保留。本局积分、购买弹药及强化在结算后清零。</p>
+          <p v-if="mapError" class="map-error" role="alert">{{ mapError }}</p>
+          <button class="catastrophe-deploy" :disabled="inSquad" @click="selectCatastrophe">{{ inSquad ? '请先退出小队房间后进入单人灾变' : '进入灾变 →' }}</button>
+        </section>
       </div>
     </div>
   </div>
@@ -130,6 +183,16 @@ const emit = defineEmits<{
   transform: translateY(-2px);
   box-shadow: 0 10px 28px rgba(255, 122, 0, 0.2);
 }
+
+.catastrophe-card { border-left-color: #dd4b51; cursor: default; }
+.catastrophe-card.squad-disabled { opacity: 0.55; }
+.map-picker { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; font-size: 12px; color: #b8c7d8; }
+.map-picker select { width: 100%; padding: 9px; background: #111923; border: 1px solid #415064; color: #edf2f7; font: inherit; }
+.map-error { margin: 0 0 12px; color: #ffb0a5; font-size: 12px; line-height: 1.6; }
+.catastrophe-deploy { width: 100%; padding: 11px; border: 1px solid #a85d4e; background: #58332b; color: #ffd0b9; font-size: 13px; font-weight: 800; cursor: pointer; }
+.catastrophe-deploy:disabled { cursor: default; }
+.mode-card:disabled { cursor: default; opacity: 0.55; transform: none; box-shadow: none; }
+.mode-rules { margin: 0 0 12px; color: #b5a7ab; font-size: 11px; line-height: 1.6; }
 
 .mode-badge {
   display: inline-block;

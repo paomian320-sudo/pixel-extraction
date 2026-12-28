@@ -18,6 +18,7 @@ import { useMultiplayerStore } from '@/core/multiplayerStore';
 import {
   getEffSize,
   type GridContainerKind,
+  type RaidMode,
   useGameStore,
 } from '@/core/gameStore';
 import { getItemDef } from '@/data/items';
@@ -70,10 +71,14 @@ const adminOpen = ref(false);
 const safeBoxModalOpen = ref(false);
 const upgradeTarget = ref<{ location: GridContainerKind | 'equipped'; uid: string } | null>(null);
 
-function onSelectMode(_modeId: 'wasteland_hunt'): void {
+function onSelectMode(modeId: RaidMode, mapId?: string): void {
   modeSelectOpen.value = false;
   squadNotice.value = '';
   if (mp.currentRoom) {
+    if (modeId === 'catastrophe') {
+      squadNotice.value = '灾变模式当前支持单人行动，请退出小队房间后部署。';
+      return;
+    }
     if (!mp.isHost) {
       squadNotice.value = '你是队员，请等待队长选择模式并点击出发！';
       return;
@@ -82,7 +87,11 @@ function onSelectMode(_modeId: 'wasteland_hunt'): void {
     return;
   }
   mp.isMultiplayerRaid = false;
-  store.startRaid();
+  try {
+    store.startRaid(false, modeId, mapId);
+  } catch (error) {
+    squadNotice.value = error instanceof Error ? error.message : '关卡加载失败，请检查灾变地图配置。';
+  }
 }
 
 function isWeaponUpgradable(defId: string): boolean {
@@ -935,6 +944,7 @@ onUnmounted(() => {
     <QuestShowcaseModal v-if="questOpen" @close="questOpen = false" />
     <ModeSelectModal
       :open="modeSelectOpen"
+      :in-squad="Boolean(mp.currentRoom)"
       @close="modeSelectOpen = false"
       @select="onSelectMode"
     />

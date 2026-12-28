@@ -1,3 +1,4 @@
+import { deleteMapFromCloud, pushMapToCloud } from '@/core/cloudDataSync';
 import {
   MAP_TILE_PALETTE,
   type EnemyFaction,
@@ -16,6 +17,7 @@ import {
 import type { ContainerKind } from '@/data/types';
 import type { DoorSide } from '@/game/map/mapGenerator';
 import { mergeWallRects, rasterizeLegacyWallsToGrid } from '@/game/map/autoTile';
+import { validateCatastropheDefinition, type CatastropheDefinition } from '@/data/catastrophe';
 
 const STORAGE_KEY = 'zero_sector_custom_maps_v1';
 
@@ -83,6 +85,7 @@ function getProp(obj: TiledObject, name: string): string | number | boolean | un
 
 /** Export a MapDocument to standard Tiled 1.10+ JSON (.tmj / .json). */
 export function exportToTiledJson(doc: MapDocument): TiledMapJson {
+  if (doc.catastrophe !== undefined) validateCatastropheDefinition(doc.catastrophe, doc.spawns);
   const tileKeyToGid = new Map<string, number>();
   const tiles = MAP_TILE_PALETTE.map((t, i) => {
     tileKeyToGid.set(t.key, i + 1);
@@ -177,7 +180,11 @@ export function exportToTiledJson(doc: MapDocument): TiledMapJson {
   }));
 
   const spawns: TiledObject[] = doc.spawns.map((s) => {
-    const props: TiledProperty[] = [{ name: 'kind', type: 'string', value: s.kind }];
+    const props: TiledProperty[] = [
+      { name: 'kind', type: 'string', value: s.kind },
+      { name: 'docId', type: 'string', value: s.id },
+      { name: 'spawnData', type: 'string', value: JSON.stringify(s) },
+    ];
     if (s.patrolPoints && s.patrolPoints.length > 0) {
       props.push({ name: 'patrolPoints', type: 'string', value: JSON.stringify(s.patrolPoints) });
     }
@@ -271,6 +278,7 @@ export function exportToTiledJson(doc: MapDocument): TiledMapJson {
       { name: 'mode', type: 'string', value: doc.mode },
       { name: 'wallGrid', type: 'string', value: wallGrid.join('') },
       ...(doc.factions ? [{ name: 'factions', type: 'string' as const, value: JSON.stringify(doc.factions) }] : []),
+      ...(doc.catastrophe ? [{ name: 'catastrophe', type: 'string' as const, value: JSON.stringify(doc.catastrophe) }] : []),
     ],
   };
 }
@@ -285,6 +293,7 @@ export function importMapJson(raw: unknown): MapDocument {
   // Native MapDocument
   if (obj.version === 1 && Array.isArray(obj.ground) && typeof obj.cols === 'number') {
     const doc = obj as unknown as MapDocument;
+    if (doc.catastrophe !== undefined) validateCatastropheDefinition(doc.catastrophe, doc.spawns);
     if (!doc.wallGrid || doc.wallGrid.length !== doc.cols * doc.rows) {
       doc.wallGrid = rasterizeLegacyWallsToGrid(doc.walls ?? [], doc.cols, doc.rows, doc.tileSize || 64);
     }
@@ -341,7 +350,7 @@ export function importMapJson(raw: unknown): MapDocument {
       if (layer.type !== 'objectgroup' || !layer.objects) continue;
       for (const o of layer.objects) {
         const kind = (o.type || layer.name).toLowerCase();
-        const uid = `imp_${o.id}_${Math.random().toString(36).slice(2, 5)}`;
+        const uid = String(getProp(o, 'docId') ?? `imp_${o.id}_${Math.random().toString(36).slice(2, 5)}`);
         if (layer.name === 'walls' || kind === 'wall') {
           const wk = String(getProp(o, 'key') ?? o.name) as PlacedWall['key'];
           if (wk === 'wall_brick_h' || wk === 'wall_brick_v' || wk === 'wall_pillar') {
@@ -384,6 +393,16 @@ export function importMapJson(raw: unknown): MapDocument {
             y: o.y,
           });
         } else if (layer.name === 'spawns' || kind === 'spawn') {
+          let spawnData: Partial<PlacedSpawn> = {};
+          const serializedSpawn = getProp(o, 'spawnData');
+          if (typeof serializedSpawn === 'string') {
+            try {
+              const parsed: unknown = JSON.parse(serializedSpawn);
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) spawnData = parsed as Partial<PlacedSpawn>;
+            } catch {
+              throw new Error(`刷怪点 ${uid} 的参数 JSON 无效`);
+            }
+          }
           let patrolPoints: { x: number; y: number }[] | undefined;
           const rawPts = getProp(o, 'patrolPoints');
           if (typeof rawPts === 'string' && rawPts.trim()) {
@@ -405,6 +424,7 @@ export function importMapJson(raw: unknown): MapDocument {
           const faction: EnemyFaction | undefined =
             typeof rawFaction === 'string' && rawFaction.trim() ? rawFaction.trim() : undefined;
           spawns.push({
+            ...spawnData,
             id: uid,
             kind: String(getProp(o, 'kind') ?? o.name ?? 'scavenger') as SpawnKind,
             x: o.x,
@@ -446,6 +466,19 @@ export function importMapJson(raw: unknown): MapDocument {
         // ignore invalid factions JSON
       }
     }
+    const rawCatastrophe = mapProps.get('catastrophe');
+    let catastrophe: CatastropheDefinition | undefined;
+    if (rawCatastrophe !== undefined) {
+      if (typeof rawCatastrophe !== 'string') throw new Error('灾变配置必须为 JSON 字符串');
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawCatastrophe);
+      } catch {
+        throw new Error('灾变配置 JSON 无效');
+      }
+      validateCatastropheDefinition(parsed, spawns);
+      catastrophe = parsed;
+    }
 
     return {
       version: 1,
@@ -456,6 +489,7 @@ export function importMapJson(raw: unknown): MapDocument {
       rows,
       tileSize,
       factions,
+      catastrophe,
       ground,
       wallGrid,
       walls,
@@ -492,11 +526,13 @@ export function saveMapToStorage(doc: MapDocument): MapDocument[] {
     list.unshift(copy);
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  pushMapToCloud(copy);
   return list;
 }
 
 export function deleteSavedMap(id: string): MapDocument[] {
   const list = loadSavedMaps().filter((m) => m.id !== id);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  deleteMapFromCloud(id);
   return list;
 }

@@ -7,12 +7,14 @@ import LoginModal from '@/components/LoginModal.vue';
 import RaidHud from '@/components/RaidHud.vue';
 import RaidLoadingOverlay from '@/components/RaidLoadingOverlay.vue';
 import RaidResultModal from '@/components/RaidResultModal.vue';
+import CatastropheHud from '@/components/CatastropheHud.vue';
 import TitleScreen from '@/components/TitleScreen.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { useAuthStore } from '@/core/authStore';
 import { eventBus } from '@/core/eventBus';
-import { useGameStore } from '@/core/gameStore';
+import { resolveCatastropheRaidMap, useGameStore } from '@/core/gameStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
+import { createDefaultCatastropheMap } from '@/data/catastrophe';
 import { createPhaserGame } from '@/game/createGame';
 
 const MapEditor = SHOW_DEV_TOOLS
@@ -25,6 +27,7 @@ const showTitle = ref(true);
 const showEditor = ref(false);
 const dismissPortraitHint = ref(false);
 const customMapDoc = ref<MapDocument | null>(null);
+const raidMapDoc = ref<MapDocument | null>(null);
 const playtestOpts = ref<PlaytestOptions | null>(null);
 const phaserContainer = ref<HTMLElement | null>(null);
 const raidLoading = ref(false);
@@ -36,7 +39,7 @@ function handlePlaytestMap(doc: MapDocument, opts?: PlaytestOptions): void {
   playtestOpts.value = opts ?? null;
   showEditor.value = false;
   showTitle.value = false;
-  store.startRaid(true);
+  store.startRaid(true, doc.catastrophe ? 'catastrophe' : 'wasteland_hunt');
 }
 
 function handleBeforeUnload(e: BeforeUnloadEvent): void {
@@ -65,6 +68,19 @@ watch(
     if (inRaid) {
       raidLoading.value = true;
       raidReady.value = false;
+      raidMapDoc.value = customMapDoc.value;
+      if (store.raidMode === 'catastrophe') {
+        try {
+          raidMapDoc.value = resolveCatastropheRaidMap(store.selectedRaidMapId ?? undefined, customMapDoc.value ?? undefined);
+        } catch (error) {
+          raidMapDoc.value = createDefaultCatastropheMap();
+          store.selectedRaidMapId = null;
+          eventBus.emit('raid:log', {
+            text: `${error instanceof Error ? error.message : '所选灾变关卡无法加载。'}已载入内置关卡。`,
+            tone: 'warn',
+          });
+        }
+      }
       await nextTick();
       if (phaserContainer.value && !gameInstance) {
         const pt = playtestOpts.value;
@@ -73,8 +89,8 @@ watch(
           pt ? pt.loadout : store.loadout,
           pt ? pt.ammoLevel : (store.activeAmmoDef.ammoLevel ?? 1),
           pt ? pt.ammoName : store.activeAmmoDef.shortName,
-          customMapDoc.value,
-          pt ? pt.reserveAmmo : store.realReserveAmmo,
+          raidMapDoc.value,
+          pt ? pt.reserveAmmo : store.raidReserveAmmo,
           Boolean(pt?.godMode),
           store.selectedOperatorId,
           store.getOperatorSkillLevels(store.selectedOperatorId)
@@ -82,6 +98,7 @@ watch(
       }
     } else {
       customMapDoc.value = null;
+      raidMapDoc.value = null;
       playtestOpts.value = null;
       raidLoading.value = false;
       raidReady.value = false;
@@ -129,9 +146,16 @@ onUnmounted(() => {
   <div v-else class="raid-viewport">
     <div ref="phaserContainer" class="phaser-host"></div>
     <RaidHud />
+    <CatastropheHud v-if="store.raidMode === 'catastrophe' && !store.raidSummary" />
     <InventoryModal v-if="store.inventoryOpen" />
     <RaidResultModal />
-    <RaidLoadingOverlay v-if="raidLoading" :ready="raidReady" @done="raidLoading = false" />
+    <RaidLoadingOverlay
+      v-if="raidLoading"
+      :ready="raidReady"
+      :mode="store.raidMode"
+      :map-name="raidMapDoc?.name"
+      @done="raidLoading = false"
+    />
   </div>
 
   <!-- 账号登录 / 注册弹窗 -->

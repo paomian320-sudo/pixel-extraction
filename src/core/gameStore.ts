@@ -8,6 +8,9 @@ import {
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
 import { getItemDef } from '@/data/items';
 import { getOperatorDef } from '@/data/operators';
+import { createDefaultCatastropheMap } from '@/data/catastrophe';
+import type { MapDocument } from '@/data/mapCatalog';
+import { importMapJson, loadSavedMaps } from '@/game/map/tiledAdapter';
 import {
   createDefaultOperatorSkillLevels,
   GENZI_OPERATOR_CONFIG,
@@ -43,7 +46,7 @@ import {
   normalizeWeaponUpgrade,
   performWeaponUpgrade,
 } from '@/systems/WeaponUpgradeSystem';
-import { eventBus } from './eventBus';
+import { eventBus, type CatastropheHudState } from './eventBus';
 
 const SAVE_KEY = 'zero_sector_save_v6';
 export const STASH_COLS = ECONOMY_AND_STORAGE_CONFIG.stashCols;
@@ -54,6 +57,23 @@ export const SAFE_COLS = ECONOMY_AND_STORAGE_CONFIG.safeCols;
 export const SAFE_ROWS = ECONOMY_AND_STORAGE_CONFIG.safeRows;
 
 export type GridContainerKind = 'stash' | 'pocket' | 'safe' | 'bag' | 'container';
+export type RaidMode = 'wasteland_hunt' | 'catastrophe';
+
+export function resolveCatastropheRaidMap(mapId?: string, playtestMap?: MapDocument): MapDocument {
+  const saved = playtestMap ?? (mapId ? loadSavedMaps().find((map) => map?.id === mapId) : createDefaultCatastropheMap());
+  if (!saved) throw new Error('所选关卡已删除，请重新选择灾变关卡。');
+  const candidate = JSON.parse(JSON.stringify(saved)) as MapDocument;
+  if (!candidate.catastrophe || candidate.mode !== 'map') throw new Error('所选地图缺少灾变配置，请在编辑器中检查关卡。');
+  if (![candidate.cols, candidate.rows, candidate.tileSize].every((value) => Number.isInteger(value) && value > 0)) {
+    throw new Error('关卡地图尺寸无效，请在编辑器中修复。');
+  }
+  for (const key of ['ground', 'walls', 'doors', 'props', 'containers', 'spawns', 'extracts'] as const) {
+    if (!Array.isArray(candidate[key])) throw new Error('关卡地图数据不完整，请在编辑器中重新保存。');
+  }
+  if (candidate.ground.length !== candidate.cols * candidate.rows) throw new Error('关卡地表数据与地图尺寸不一致。');
+  if (!candidate.spawns.some((spawn) => spawn?.kind === 'player_spawn')) throw new Error('关卡缺少玩家出生点，请在编辑器中添加。');
+  return importMapJson(candidate);
+}
 
 export interface SavedProfile {
   roubles: number;
@@ -294,6 +314,13 @@ export const useGameStore = defineStore('game', () => {
   );
 
   const inRaid = ref(false);
+  const raidMode = ref<RaidMode>('wasteland_hunt');
+  const selectedRaidMapId = ref<string | null>(null);
+  const isPlaytest = ref(false);
+  const catastropheHud = ref<CatastropheHudState | null>(null);
+  const catastropheAmmo = ref<Record<string, number>>({});
+  let playtestProfile: SavedProfile | null = null;
+  let playtestSelectedAmmoId = '';
   const activeRaid = ref(false);
   const miaNotice = ref<string | null>(null);
   const inventoryOpen = ref(false);
@@ -347,6 +374,10 @@ export const useGameStore = defineStore('game', () => {
 
   const activeAmmoDef = computed(() => {
     const cal = activeWeaponCaliber.value;
+    if ((catastropheAmmo.value[selectedAmmoId.value] ?? 0) > 0) {
+      const temporaryAmmo = getItemDef(selectedAmmoId.value);
+      if (!cal || temporaryAmmo.ammoCaliber === cal) return temporaryAmmo;
+    }
     const carriedAmmo = carriedItems.value.filter((i) => {
       const def = getItemDef(i.defId);
       return def.category === 'ammo' && (!cal || def.ammoCaliber === cal);
@@ -370,6 +401,22 @@ export const useGameStore = defineStore('game', () => {
       .filter((i) => getItemDef(i.defId).id === targetId)
       .reduce((sum, i) => sum + i.quantity, 0);
   });
+
+  const raidReserveAmmo = computed(() =>
+    realReserveAmmo.value + (catastropheAmmo.value[activeAmmoDef.value.id] ?? 0)
+  );
+
+  function addCatastropheAmmo(amount: number): void {
+    if (raidMode.value !== 'catastrophe' || !inRaid.value || !Number.isFinite(amount)) return;
+    const ammoId = activeAmmoDef.value.id;
+    selectedAmmoId.value = ammoId;
+    catastropheAmmo.value[ammoId] = (catastropheAmmo.value[ammoId] ?? 0) + Math.max(0, Math.floor(amount));
+    eventBus.emit('player:ammo-change', {
+      ammoLevel: activeAmmoDef.value.ammoLevel ?? 1,
+      ammoName: activeAmmoDef.value.shortName,
+      reserveAmmo: raidReserveAmmo.value,
+    });
+  }
 
   const activeWeaponId = computed(() => loadout.value.weapon);
 
@@ -448,6 +495,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   async function syncCloudSaveNow(): Promise<void> {
+    if (isPlaytest.value) return;
     const token = localStorage.getItem('pixel_ext_auth_token');
     if (!token) return;
     try {
@@ -522,6 +570,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function saveProfile(): void {
+    if (isPlaytest.value) return;
     const snap = buildProfileSnapshot();
     localStorage.setItem(SAVE_KEY, JSON.stringify(snap));
     if (localStorage.getItem('pixel_ext_auth_token')) {
@@ -1527,7 +1576,8 @@ function addItemToGrid(
 
   function consumeReserveAmmo(needed: number): number {
     const targetId = activeAmmoDef.value.id;
-    let loaded = 0;
+    let loaded = Math.min(needed, catastropheAmmo.value[targetId] ?? 0);
+    if (loaded > 0) catastropheAmmo.value[targetId] -= loaded;
     const lists = [pockets.value, raidBackpack.value, safeBox.value];
     for (const list of lists) {
       for (let i = list.length - 1; i >= 0 && loaded < needed; i--) {
@@ -1563,14 +1613,23 @@ function addItemToGrid(
     return false;
   }
 
-  function startRaid(isPlaytest = false): void {
+  function startRaid(playtest = false, mode: RaidMode = 'wasteland_hunt', mapId?: string): void {
+    if (inRaid.value) return;
+    if (!playtest && mode === 'catastrophe') resolveCatastropheRaidMap(mapId);
+    playtestProfile = playtest ? JSON.parse(JSON.stringify(buildProfileSnapshot())) as SavedProfile : null;
+    playtestSelectedAmmoId = selectedAmmoId.value;
+    isPlaytest.value = playtest;
+    raidMode.value = mode;
+    selectedRaidMapId.value = mode === 'catastrophe' ? mapId ?? null : null;
+    catastropheHud.value = null;
+    catastropheAmmo.value = {};
     raidSummary.value = null;
     activeContainer.value = null;
     inventoryOpen.value = false;
     raidLogs.value = [];
     // 非编辑器试玩：立即写入战局锁定标记，防止中途刷新 F5 回滚存档
-    activeRaid.value = !isPlaytest;
-    if (!isPlaytest) {
+    activeRaid.value = !playtest;
+    if (!playtest) {
       saveProfile();
     }
     const weaponDef = activeWeaponId.value ? getItemDef(activeWeaponId.value) : null;
@@ -1593,7 +1652,7 @@ function addItemToGrid(
       usingKnife: !weaponDef,
       ammoInMag: effectiveMagSize,
       magSize: effectiveMagSize,
-      reserveAmmo: realReserveAmmo.value,
+      reserveAmmo: raidReserveAmmo.value,
       isReloading: false,
       interactPrompt: null,
       extractProgress: 0,
@@ -1608,7 +1667,9 @@ function addItemToGrid(
     };
     inRaid.value = true;
     pushLog(
-      weaponDef
+      mode === 'catastrophe'
+        ? '灾变行动开始，跟随任务提示推进，击杀敌人并拾取积分后可前往售卖机补给。'
+        : weaponDef
         ? '已空降工业前哨战区，按 [1/2] 切枪刀，[4/5] 快捷打药，前往绿色撤离点！'
         : '轻装入场（战术匕首），搜刮物资后前往绿色撤离点！',
       'info'
@@ -1855,9 +1916,9 @@ function addItemToGrid(
         eventBus.emit('player:ammo-change', {
           ammoLevel: def.ammoLevel ?? 1,
           ammoName: def.shortName,
-          reserveAmmo: realReserveAmmo.value,
+          reserveAmmo: raidReserveAmmo.value,
         });
-        pushLog(`切换装填弹药: ${def.name} (备弹 ${realReserveAmmo.value})`, 'info');
+        pushLog(`切换装填弹药: ${def.name} (备弹 ${raidReserveAmmo.value})`, 'info');
       } else if (def.category === 'repair') {
         repairEquippedWithKit(c.kind, item.uid);
       } else if (def.equipSlot) {
@@ -1890,8 +1951,17 @@ function addItemToGrid(
   }
 
   function completeRaid(summary: RaidSummary): void {
+    if (raidSummary.value) return;
     inventoryOpen.value = false;
     activeContainer.value = null;
+    catastropheHud.value = null;
+    catastropheAmmo.value = {};
+    if (isPlaytest.value) {
+      restorePlaytestProfile();
+      activeRaid.value = false;
+      raidSummary.value = { ...summary, lootCount: 0, totalValue: 0, rareLootCount: 0 };
+      return;
+    }
 
     // Safe Box items NEVER lost on KIA!
     const keptItems =
@@ -1968,14 +2038,40 @@ function addItemToGrid(
     };
   }
 
+  function restorePlaytestProfile(): void {
+    if (!playtestProfile) return;
+    const profile = playtestProfile;
+    roubles.value = profile.roubles;
+    loadout.value = profile.loadout;
+    stash.value = profile.stash;
+    pockets.value = profile.pocketItems;
+    safeBox.value = profile.safeItems;
+    safeBoxLevel.value = normalizeSafeBoxLevel(profile.safeBoxLevel, 1);
+    raidBackpack.value = profile.backpackItems;
+    quests.value = profile.quests;
+    showcase.value = profile.showcase;
+    selectedAmmoId.value = playtestSelectedAmmoId;
+    playtestProfile = null;
+  }
+
   function exitToHideout(): void {
+    restorePlaytestProfile();
     inRaid.value = false;
+    isPlaytest.value = false;
+    raidMode.value = 'wasteland_hunt';
+    selectedRaidMapId.value = null;
+    catastropheHud.value = null;
+    catastropheAmmo.value = {};
     raidSummary.value = null;
     eventBus.emit('mp:exit-raid', undefined);
   }
 
   eventBus.on('hud:update', (snapshot) => {
-    hud.value = { ...snapshot, reserveAmmo: realReserveAmmo.value };
+    hud.value = { ...snapshot, reserveAmmo: isPlaytest.value ? snapshot.reserveAmmo : raidReserveAmmo.value };
+  });
+
+  eventBus.on('catastrophe:update', (snapshot) => {
+    if (!raidSummary.value) catastropheHud.value = snapshot;
   });
 
   eventBus.on('loot:open', (container) => {
@@ -1994,7 +2090,7 @@ function addItemToGrid(
 
   eventBus.on('player:consume-ammo', ({ amount, callback }) => {
     if (amount <= 0) {
-      callback(realReserveAmmo.value);
+      callback(raidReserveAmmo.value);
       return;
     }
     const loaded = consumeReserveAmmo(amount);
@@ -2002,7 +2098,7 @@ function addItemToGrid(
     eventBus.emit('player:ammo-change', {
       ammoLevel: activeAmmoDef.value.ammoLevel ?? 1,
       ammoName: activeAmmoDef.value.shortName,
-      reserveAmmo: realReserveAmmo.value,
+      reserveAmmo: raidReserveAmmo.value,
     });
   });
 
@@ -2028,6 +2124,8 @@ function addItemToGrid(
     maxArmorLevel,
     activeAmmoDef,
     realReserveAmmo,
+    raidReserveAmmo,
+    addCatastropheAmmo,
     stash,
     stashCols,
     stashRows,
@@ -2056,6 +2154,10 @@ function addItemToGrid(
     recruitOperator,
     selectOperator,
     inRaid,
+    raidMode,
+    selectedRaidMapId,
+    isPlaytest,
+    catastropheHud,
     activeRaid,
     miaNotice,
     dismissMiaNotice,

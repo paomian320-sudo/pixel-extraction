@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import type { RaidMode } from '@/core/gameStore';
 
 const props = defineProps<{
   ready: boolean;
+  mode?: RaidMode;
+  mapName?: string;
 }>();
 
 const emit = defineEmits<{
@@ -14,6 +17,12 @@ const fading = ref(false);
 const minElapsed = ref(false);
 
 const statusText = computed(() => {
+  if (props.mode === 'catastrophe') {
+    if (progress.value < 32) return '正在加载灾变关卡地形与区域...';
+    if (progress.value < 62) return '正在配置阶段目标、触发事件与闸门...';
+    if (progress.value < 90) return '正在部署感染者刷怪组、交互终端与售卖机...';
+    return '灾变行动准备就绪，正在进入关卡...';
+  }
   if (progress.value < 32) return '正在生成随机荒野地形与道路...';
   if (progress.value < 62) return '正在随机投放物资箱与战利品...';
   if (progress.value < 90) return '正在部署敌对武装与撤离点...';
@@ -64,15 +73,15 @@ onUnmounted(() => {
         <div class="radar-dot"></div>
       </div>
 
-      <div class="loading-kicker">DEPLOYING // 荒野狩猎</div>
-      <h2 class="loading-title">正在空降随机荒野战区</h2>
+      <div class="loading-kicker">DEPLOYING // {{ mode === 'catastrophe' ? '灾变' : '荒野狩猎' }}</div>
+      <h2 class="loading-title">{{ mapName ? `正在部署至${mapName}` : '正在空降随机荒野战区' }}</h2>
       <p class="loading-status">{{ statusText }}</p>
 
       <div class="progress-track">
         <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
       </div>
       <div class="progress-meta">
-        <span>SECTOR: WASTELAND_RANDOM</span>
+        <span>{{ mode === 'catastrophe' ? '灾变关卡部署' : '荒野战区部署' }}</span>
         <span>{{ progress }}%</span>
       </div>
     </div>

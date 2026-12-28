@@ -212,6 +212,10 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     sendWs('online:list');
   }
 
+  function refreshRooms(): void {
+    sendWs('room:list');
+  }
+
   function invitePlayer(targetUserId: number): void {
     errorMsg.value = '';
     sendWs('squad:invite', {
@@ -339,6 +343,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     disconnect,
     sendWs,
     onRaidMessage,
+    refreshRooms,
     refreshOnlinePlayers,
     invitePlayer,
     acceptInvite,

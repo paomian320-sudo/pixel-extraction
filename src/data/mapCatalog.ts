@@ -1,7 +1,9 @@
+import { pushConfigToCloud } from '@/core/cloudDataSync';
 import type { ContainerKind, EquipmentLoadout } from './types';
 import type { DoorSide } from '@/game/map/mapGenerator';
 import type { EnemyAffixId } from './enemyAffixes';
 import type { GearTier } from './armor';
+import type { CatastropheDefinition } from './catastrophe';
 
 export interface PlaytestOptions {
   godMode: boolean;
@@ -81,6 +83,7 @@ export function saveGlobalFactions(list: FactionDef[]): void {
   } catch {
     // ignore storage errors
   }
+  void pushConfigToCloud('factions', list);
 }
 
 export function resolveFactionDef(id: string | undefined, list?: FactionDef[]): FactionDef {
@@ -250,6 +253,8 @@ export interface MapDocument {
   cols: number;
   rows: number;
   tileSize: number;
+  /** 灾变关卡的阶段、区域和事件配置。 */
+  catastrophe?: CatastropheDefinition;
   /** 蓝图随机拼接元数据（mode === 'prefab' 时使用） */
   prefabMeta?: PrefabMeta;
   /** 可选：导出的阵营分组定义快照（运行时优先使用全局阵营） */
@@ -334,6 +339,9 @@ export const MAP_TILE_PALETTE: PaletteTileDef[] = [
   { key: 'tile_wasteland_dirt', label: '废土泥地', src: '/assets/map/tiles/tile_wasteland_dirt.png' },
   { key: 'tile_wasteland_dirt_dry', label: '干裂泥地', src: '/assets/map/tiles/tile_wasteland_dirt_dry.png' },
   { key: 'tile_wasteland_grass', label: '荒草地', src: '/assets/map/tiles/tile_wasteland_grass.png' },
+  { key: 'tile_desert_cracked', label: '干裂荒漠土', src: '/assets/map/tiles/tile_desert_cracked.png' },
+  { key: 'tile_scorched_earth', label: '焦黑烧灼地', src: '/assets/map/tiles/tile_scorched_earth.png' },
+  { key: 'tile_broken_tile', label: '破损白灰瓷砖', src: '/assets/map/tiles/tile_broken_tile.png' },
   { key: 'tile_dirt_grass', label: '草泥过渡', src: '/assets/map/tiles/tile_dirt_grass.png' },
   { key: 'tile_dirt_gravel', label: '碎石土路', src: '/assets/map/tiles/tile_dirt_gravel.png' },
   { key: 'tile_concrete_cracked', label: '开裂水泥', src: '/assets/map/tiles/tile_concrete_cracked.png' },
@@ -347,8 +355,6 @@ export const MAP_TILE_PALETTE: PaletteTileDef[] = [
   { key: 'tile_asphalt_line_h', label: '横标线', src: '/assets/map/tiles/tile_asphalt_line_h.png' },
   { key: 'tile_asphalt_line_v', label: '竖标线', src: '/assets/map/tiles/tile_asphalt_line_v.png' },
   { key: 'tile_asphalt_crosswalk', label: '斑马线', src: '/assets/map/tiles/tile_asphalt_crosswalk.png' },
-  { key: 'tile_sidewalk_curb', label: '人行道缘', src: '/assets/map/tiles/tile_sidewalk_curb.png' },
-  { key: 'tile_puddle_dirt', label: '积水洼地', src: '/assets/map/tiles/tile_puddle_dirt.png' },
 ];
 
 export type WallMaterial = 1 | 2 | 3; // 1 = stone, 2 = wood (destructible), 3 = iron
@@ -439,6 +445,29 @@ export const MAP_PROP_PALETTE: PalettePropDef[] = [
   { key: 'prop_planks', label: '木板', src: '/assets/map/props/prop_planks.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
   { key: 'prop_machinery_rubble', label: '机械废墟', src: '/assets/map/props/prop_machinery_rubble.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
   { key: 'prop_concrete_rubble', label: '混凝土废墟', src: '/assets/map/props/prop_concrete_rubble.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
+  // 荒野植物
+  { key: 'prop_cactus_saguaro', label: '柱状仙人掌', src: '/assets/map/props/prop_cactus_saguaro.png', hitboxW: 26, hitboxH: 22, group: 'cover', badge: '植物', badgeTone: 'cover' },
+  { key: 'prop_cactus_barrel', label: '球形仙人掌', src: '/assets/map/props/prop_cactus_barrel.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
+  { key: 'prop_cactus_dry', label: '枯黄仙人掌', src: '/assets/map/props/prop_cactus_dry.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
+  { key: 'prop_dead_tree', label: '废土枯树', src: '/assets/map/props/prop_dead_tree.png', hitboxW: 32, hitboxH: 26, group: 'cover', badge: '植物', badgeTone: 'cover' },
+  { key: 'prop_tree_stump', label: '断裂树桩', src: '/assets/map/props/prop_tree_stump.png', hitboxW: 28, hitboxH: 22, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
+  { key: 'prop_grass_yellow_a', label: '稀疏黄草', src: '/assets/map/props/prop_grass_yellow_a.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
+  { key: 'prop_grass_yellow_b', label: '野草丛(黄)', src: '/assets/map/props/prop_grass_yellow_b.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
+  { key: 'prop_tumbleweed', label: '荒漠风滚草', src: '/assets/map/props/prop_tumbleweed.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
+  // 集装箱（横/竖分组）
+  { key: 'prop_container_red_h', label: '红集装箱(横)', baseLabel: '红集装箱', variantGroup: 'container_red', variantLabel: '横', src: '/assets/map/props/prop_container_red_h.png', hitboxW: 204, hitboxH: 82, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_container_red_v', label: '红集装箱(竖)', baseLabel: '红集装箱', variantGroup: 'container_red', variantLabel: '竖', src: '/assets/map/props/prop_container_red_v.png', hitboxW: 72, hitboxH: 186, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_container_green_h', label: '军绿集装箱(横)', baseLabel: '军绿集装箱', variantGroup: 'container_green', variantLabel: '横', src: '/assets/map/props/prop_container_green_h.png', hitboxW: 204, hitboxH: 82, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
+  { key: 'prop_container_green_v', label: '军绿集装箱(竖)', baseLabel: '军绿集装箱', variantGroup: 'container_green', variantLabel: '竖', src: '/assets/map/props/prop_container_green_v.png', hitboxW: 72, hitboxH: 186, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
+  // 木栅栏 / 路牌
+  { key: 'prop_wood_fence_h', label: '破损木栅栏(横)', baseLabel: '破损木栅栏', variantGroup: 'wood_fence', variantLabel: '横', src: '/assets/map/props/prop_wood_fence_h.png', hitboxW: 108, hitboxH: 20, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
+  { key: 'prop_wood_fence_v', label: '破损木栅栏(竖)', baseLabel: '破损木栅栏', variantGroup: 'wood_fence', variantLabel: '竖', src: '/assets/map/props/prop_wood_fence_v.png', hitboxW: 16, hitboxH: 112, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
+  { key: 'prop_sign_radiation', label: '核辐射警告牌', src: '/assets/map/props/prop_sign_radiation.png', hitboxW: 18, hitboxH: 16, group: 'cover', badge: '路标', badgeTone: 'cover' },
+  // 地面贴花（无碰撞）
+  { key: 'prop_tire_tracks', label: '轮胎辙印', src: '/assets/map/props/prop_tire_tracks.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
+  { key: 'prop_blast_crater', label: '弹坑焦痕', src: '/assets/map/props/prop_blast_crater.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
+  { key: 'prop_animal_bones', label: '荒漠白骨', src: '/assets/map/props/prop_animal_bones.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
+  { key: 'prop_spent_shells', label: '散落弹壳', src: '/assets/map/props/prop_spent_shells.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
 ];
 
 export const MAP_CONTAINER_PALETTE: PaletteContainerDef[] = [
@@ -490,7 +519,7 @@ export function createEmptyMapDocument(mode: MapDocMode, name?: string): MapDocu
     cols,
     rows,
     tileSize,
-    ground: new Array<string>(cols * rows).fill(mode === 'prefab' ? 'tile_concrete_cracked' : 'tile_wasteland_dirt'),
+    ground: new Array<string>(cols * rows).fill('tile_wasteland_dirt'),
     wallGrid: new Array<number>(cols * rows).fill(0),
     walls: [],
     doors: [],

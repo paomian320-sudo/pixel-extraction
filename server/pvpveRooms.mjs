@@ -659,6 +659,23 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         return;
       }
 
+      if (msg.type === 'raid:catastrophe_sync') {
+        if (room.hostId !== user.id) return;
+        broadcastRoom(room, 'raid:catastrophe_state', { state: msg.state || null }, user.id);
+        return;
+      }
+
+      if (msg.type === 'raid:catastrophe_interact') {
+        const hostClient = clients.get(room.hostId);
+        if (hostClient) {
+          send(hostClient.ws, 'raid:catastrophe_interact_relay', {
+            fromUserId: user.id,
+            consoleId: String(msg.consoleId || ''),
+          });
+        }
+        return;
+      }
+
       if (msg.type === 'raid:extract') {
         selfMember.extracted = true;
         selfMember.alive = false;

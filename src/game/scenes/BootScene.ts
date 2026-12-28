@@ -177,7 +177,9 @@ export class BootScene extends Phaser.Scene {
       'tile_asphalt_line_v',
       'tile_asphalt_line_h',
       'tile_asphalt_crosswalk',
-      'tile_sidewalk_curb',
+      'tile_desert_cracked',
+      'tile_scorched_earth',
+      'tile_broken_tile',
       'tile_dirt_gravel',
       'tile_dirt_concrete_edge',
       'tile_wasteland_grass',
@@ -194,7 +196,6 @@ export class BootScene extends Phaser.Scene {
       'tile_concrete_dark',
       'tile_concrete_weathered',
       'tile_dirt_grass',
-      'tile_puddle_dirt',
       'tile_curb_dirt',
     ];
     for (const key of mapTiles) {
@@ -265,6 +266,25 @@ export class BootScene extends Phaser.Scene {
       'prop_sandbag_stack',
       'prop_barrier_striped',
       'prop_tire_stack',
+      'prop_cactus_saguaro',
+      'prop_cactus_barrel',
+      'prop_cactus_dry',
+      'prop_dead_tree',
+      'prop_tree_stump',
+      'prop_grass_yellow_a',
+      'prop_grass_yellow_b',
+      'prop_tumbleweed',
+      'prop_container_red_h',
+      'prop_container_red_v',
+      'prop_container_green_h',
+      'prop_container_green_v',
+      'prop_wood_fence_h',
+      'prop_wood_fence_v',
+      'prop_sign_radiation',
+      'prop_tire_tracks',
+      'prop_blast_crater',
+      'prop_animal_bones',
+      'prop_spent_shells',
     ];
     for (const key of mapProps) {
       this.load.image(key, `/assets/map/props/${key}.png`);
@@ -625,99 +645,228 @@ export class BootScene extends Phaser.Scene {
     ) => {
       const w = orient === 'h' ? 64 : 28;
       const h = orient === 'h' ? 28 : 64;
-      const base = kind === 'wood' ? 0x7c502d : 0x52606e;
-      const mid = kind === 'wood' ? 0x8f5e36 : 0x617080;
-      const dark = kind === 'wood' ? 0x3f2614 : 0x262f38;
-      const light = kind === 'wood' ? 0xb47e4f : 0x8e9fae;
-      const trim = kind === 'wood' ? 0x5a371e : 0x36414d;
-      const metal = kind === 'wood' ? 0xd8a83e : 0xcbd5e1;
+      const outline = 0x17130f;
 
-      // Outer beveled frame
-      g.fillStyle(dark, 1);
+      // Ground contact drop shadow baked slightly on outer rim
+      g.fillStyle(outline, 1);
       g.fillRect(0, 0, w, h);
-      g.fillStyle(base, 1);
-      g.fillRect(2, 2, w - 4, h - 4);
-      g.fillStyle(mid, 1);
-      g.fillRect(3, 3, w - 6, h - 8);
-
-      // Top / left bevel highlight
-      g.fillStyle(light, 0.85);
-      if (orient === 'h') {
-        g.fillRect(2, 2, w - 4, 3);
-      } else {
-        g.fillRect(2, 2, 3, h - 4);
-      }
 
       if (kind === 'wood') {
-        // Wood planks + cross reinforcement + iron hinges
-        g.fillStyle(dark, 0.72);
+        const frameDark = 0x2c1b0e;
+        const plankColors = [0x6e4727, 0x7e532e, 0x623e21, 0x764c29];
+        const grainColor = 0x4b2f17;
+        const batten = 0x462c16;
+        const battenHi = 0x8f6239;
+        const iron = 0x2b3036;
+        const ironHi = 0x5c646d;
+        const brass = 0xdba93f;
+        const brassDark = 0x8c631c;
+
+        // Heavy timber outer frame
+        g.fillStyle(frameDark, 1);
+        g.fillRect(1, 1, w - 2, h - 2);
+
         if (orient === 'h') {
-          g.fillRect(16, 3, 2, h - 6);
-          g.fillRect(32, 3, 2, h - 6);
-          g.fillRect(48, 3, 2, h - 6);
-          g.fillStyle(trim, 0.9);
-          g.fillRect(3, 12, w - 6, 4);
-          // Hinges on opposite edge from handle
-          const hx = handleAtEnd ? 4 : w - 10;
-          g.fillStyle(0x2e343c, 1);
-          g.fillRect(hx, 6, 6, 4);
-          g.fillRect(hx, h - 10, 6, 4);
-          // Brass doorknob
-          const kx = handleAtEnd ? w - 10 : 5;
-          g.fillStyle(metal, 1);
-          g.fillRect(kx, h / 2 - 3, 5, 6);
+          // 4 distinct weathered planks
+          const pw = 14;
+          for (let i = 0; i < 4; i++) {
+            const px = 2 + i * (pw + 1);
+            const col = plankColors[i % plankColors.length];
+            g.fillStyle(col, 1);
+            g.fillRect(px, 2, pw, h - 4);
+            // Plank top bevel
+            g.fillStyle(0xa8764a, 0.55);
+            g.fillRect(px, 2, pw, 2);
+            // Plank bottom grime
+            g.fillStyle(0x2a180b, 0.45);
+            g.fillRect(px, h - 5, pw, 3);
+            // Subtle wood grain streaks
+            g.fillStyle(grainColor, 0.45);
+            g.fillRect(px + 2, 6 + (i % 2) * 3, 9, 1);
+            g.fillRect(px + 4, 15 - (i % 2) * 2, 7, 1);
+            // Dark seam between planks
+            if (i < 3) {
+              g.fillStyle(frameDark, 0.9);
+              g.fillRect(px + pw, 2, 1, h - 4);
+            }
+          }
+          // Horizontal reinforcement cross-batten
+          g.fillStyle(batten, 0.95);
+          g.fillRect(2, 11, w - 4, 5);
+          g.fillStyle(battenHi, 0.45);
+          g.fillRect(2, 11, w - 4, 1);
+          // Iron strap hinges on opposite edge from handle
+          const hx = handleAtEnd ? 2 : w - 16;
+          g.fillStyle(iron, 1);
+          g.fillRect(hx, 4, 14, 4);
+          g.fillRect(hx, h - 8, 14, 4);
+          g.fillStyle(ironHi, 0.75);
+          g.fillRect(hx + 2, 5, 2, 2);
+          g.fillRect(hx + 10, 5, 2, 2);
+          g.fillRect(hx + 2, h - 7, 2, 2);
+          g.fillRect(hx + 10, h - 7, 2, 2);
+          // Brass escutcheon plate + lever handle
+          const kx = handleAtEnd ? w - 12 : 5;
+          g.fillStyle(brassDark, 1);
+          g.fillRect(kx, 9, 7, 10);
+          g.fillStyle(brass, 1);
+          g.fillRect(kx + 1, 10, 5, 8);
+          g.fillStyle(outline, 0.8);
+          g.fillRect(kx + 3, 15, 1, 2);
+          g.fillStyle(0xf5d77f, 0.95);
+          g.fillRect(handleAtEnd ? kx - 2 : kx + 3, 11, 5, 2);
         } else {
-          g.fillRect(3, 16, w - 6, 2);
-          g.fillRect(3, 32, w - 6, 2);
-          g.fillRect(3, 48, w - 6, 2);
-          g.fillStyle(trim, 0.9);
-          g.fillRect(12, 3, 4, h - 6);
-          const hy = handleAtEnd ? 4 : h - 10;
-          g.fillStyle(0x2e343c, 1);
-          g.fillRect(6, hy, 4, 6);
-          g.fillRect(w - 10, hy, 4, 6);
-          const ky = handleAtEnd ? h - 10 : 5;
-          g.fillStyle(metal, 1);
-          g.fillRect(w / 2 - 3, ky, 6, 5);
+          // Vertical wood door: 4 horizontal planks stacked
+          const ph = 14;
+          for (let i = 0; i < 4; i++) {
+            const py = 2 + i * (ph + 1);
+            const col = plankColors[i % plankColors.length];
+            g.fillStyle(col, 1);
+            g.fillRect(2, py, w - 4, ph);
+            g.fillStyle(0xa8764a, 0.55);
+            g.fillRect(2, py, 2, ph);
+            g.fillStyle(0x2a180b, 0.45);
+            g.fillRect(w - 5, py, 3, ph);
+            g.fillStyle(grainColor, 0.45);
+            g.fillRect(6 + (i % 2) * 3, py + 2, 1, 9);
+            g.fillRect(15 - (i % 2) * 2, py + 4, 1, 7);
+            if (i < 3) {
+              g.fillStyle(frameDark, 0.9);
+              g.fillRect(2, py + ph, w - 4, 1);
+            }
+          }
+          g.fillStyle(batten, 0.95);
+          g.fillRect(11, 2, 5, h - 4);
+          g.fillStyle(battenHi, 0.45);
+          g.fillRect(11, 2, 1, h - 4);
+          const hy = handleAtEnd ? 2 : h - 16;
+          g.fillStyle(iron, 1);
+          g.fillRect(4, hy, 4, 14);
+          g.fillRect(w - 8, hy, 4, 14);
+          g.fillStyle(ironHi, 0.75);
+          g.fillRect(5, hy + 2, 2, 2);
+          g.fillRect(5, hy + 10, 2, 2);
+          g.fillRect(w - 7, hy + 2, 2, 2);
+          g.fillRect(w - 7, hy + 10, 2, 2);
+          const ky = handleAtEnd ? h - 12 : 5;
+          g.fillStyle(brassDark, 1);
+          g.fillRect(9, ky, 10, 7);
+          g.fillStyle(brass, 1);
+          g.fillRect(10, ky + 1, 8, 5);
+          g.fillStyle(outline, 0.8);
+          g.fillRect(15, ky + 3, 2, 1);
+          g.fillStyle(0xf5d77f, 0.95);
+          g.fillRect(11, handleAtEnd ? ky - 2 : ky + 3, 2, 5);
         }
       } else {
-        // Iron bulkhead door: recessed steel plate + rivets + hazard stripe + latch
-        g.fillStyle(trim, 1);
+        // Iron bulkhead door: riveted steel plate + armored grated window + rust + hazard stripe + LED
+        const frame = 0x222a33;
+        const plate = 0x4b5967;
+        const plateDark = 0x35404b;
+        const plateHi = 0x7c8e9e;
+        const rust = 0x6e3a20;
+        const hazard = 0xd99b26;
+        const steel = 0xcbd5e1;
+
+        g.fillStyle(frame, 1);
+        g.fillRect(1, 1, w - 2, h - 2);
+        g.fillStyle(plate, 1);
+        g.fillRect(2, 2, w - 4, h - 4);
+
         if (orient === 'h') {
-          g.fillRect(6, 7, w - 12, h - 14);
+          // Top bevel rim
+          g.fillStyle(plateHi, 0.7);
+          g.fillRect(2, 2, w - 4, 2);
+          // Recessed inner steel panel
+          g.fillStyle(plateDark, 1);
+          g.fillRect(5, 6, w - 10, h - 13);
+          g.fillStyle(0x556473, 0.9);
+          g.fillRect(6, 7, w - 12, h - 15);
+          // Subtle vertical steel ribs
+          g.fillStyle(plateDark, 0.55);
+          for (let rx = 14; rx < w - 14; rx += 10) {
+            g.fillRect(rx, 7, 2, h - 15);
+          }
+          // Subtle rust patches near bottom seam
+          g.fillStyle(rust, 0.55);
+          g.fillRect(8, h - 8, 9, 2);
+          g.fillRect(w - 26, h - 7, 7, 2);
+          // Armored grated observation window
+          const winX = handleAtEnd ? 18 : 28;
+          g.fillStyle(outline, 1);
+          g.fillRect(winX, 8, 16, 8);
+          g.fillStyle(0x1f3640, 1);
+          g.fillRect(winX + 1, 9, 14, 6);
+          g.fillStyle(0x64b5c9, 0.35);
+          g.fillRect(winX + 2, 10, 4, 2);
+          g.fillStyle(0x3a4652, 1);
+          g.fillRect(winX + 5, 9, 2, 6);
+          g.fillRect(winX + 10, 9, 2, 6);
           // Hazard caution stripe along bottom edge
-          g.fillStyle(0xd99b26, 0.9);
-          for (let sx = 6; sx < w - 10; sx += 10) {
-            g.fillRect(sx, h - 6, 5, 3);
+          g.fillStyle(0x1c1917, 0.95);
+          g.fillRect(4, h - 6, w - 8, 4);
+          g.fillStyle(hazard, 0.95);
+          for (let sx = 5; sx < w - 9; sx += 9) {
+            g.fillRect(sx, h - 5, 5, 2);
           }
-          // Corner rivets
-          g.fillStyle(light, 0.95);
-          g.fillRect(5, 5, 2, 2);
-          g.fillRect(w - 7, 5, 2, 2);
-          g.fillRect(5, h - 7, 2, 2);
-          g.fillRect(w - 7, h - 7, 2, 2);
-          // Steel latch handle
-          const kx = handleAtEnd ? w - 11 : 5;
-          g.fillStyle(metal, 1);
-          g.fillRect(kx, h / 2 - 3, 6, 6);
-          g.fillStyle(0xef4444, 0.9);
-          g.fillRect(handleAtEnd ? w - 15 : 13, 4, 3, 3);
+          // Corner & seam rivets
+          g.fillStyle(plateHi, 0.95);
+          g.fillRect(3, 4, 2, 2);
+          g.fillRect(w - 5, 4, 2, 2);
+          g.fillRect(3, h - 8, 2, 2);
+          g.fillRect(w - 5, h - 8, 2, 2);
+          g.fillRect(w / 2 - 1, 4, 2, 2);
+          // Heavy latch bar + lock LED
+          const kx = handleAtEnd ? w - 12 : 5;
+          g.fillStyle(frame, 1);
+          g.fillRect(kx - 1, 9, 8, 9);
+          g.fillStyle(steel, 1);
+          g.fillRect(kx, 10, 6, 7);
+          g.fillStyle(0xef4444, 0.95);
+          g.fillRect(handleAtEnd ? w - 16 : 13, 3, 3, 3);
         } else {
-          g.fillRect(7, 6, w - 14, h - 12);
-          g.fillStyle(0xd99b26, 0.9);
-          for (let sy = 6; sy < h - 10; sy += 10) {
-            g.fillRect(w - 6, sy, 3, 5);
+          g.fillStyle(plateHi, 0.7);
+          g.fillRect(2, 2, 2, h - 4);
+          g.fillStyle(plateDark, 1);
+          g.fillRect(6, 5, w - 13, h - 10);
+          g.fillStyle(0x556473, 0.9);
+          g.fillRect(7, 6, w - 15, h - 12);
+          g.fillStyle(plateDark, 0.55);
+          for (let ry = 14; ry < h - 14; ry += 10) {
+            g.fillRect(7, ry, w - 15, 2);
           }
-          g.fillStyle(light, 0.95);
-          g.fillRect(5, 5, 2, 2);
-          g.fillRect(w - 7, 5, 2, 2);
-          g.fillRect(5, h - 7, 2, 2);
-          g.fillRect(w - 7, h - 7, 2, 2);
-          const ky = handleAtEnd ? h - 11 : 5;
-          g.fillStyle(metal, 1);
-          g.fillRect(w / 2 - 3, ky, 6, 6);
-          g.fillStyle(0xef4444, 0.9);
-          g.fillRect(4, handleAtEnd ? h - 15 : 13, 3, 3);
+          g.fillStyle(rust, 0.55);
+          g.fillRect(w - 8, 8, 2, 9);
+          g.fillRect(w - 7, h - 26, 2, 7);
+          const winY = handleAtEnd ? 18 : 28;
+          g.fillStyle(outline, 1);
+          g.fillRect(8, winY, 8, 16);
+          g.fillStyle(0x1f3640, 1);
+          g.fillRect(9, winY + 1, 6, 14);
+          g.fillStyle(0x64b5c9, 0.35);
+          g.fillRect(10, winY + 2, 2, 4);
+          g.fillStyle(0x3a4652, 1);
+          g.fillRect(9, winY + 5, 6, 2);
+          g.fillRect(9, winY + 10, 6, 2);
+          g.fillStyle(0x1c1917, 0.95);
+          g.fillRect(w - 6, 4, 4, h - 8);
+          g.fillStyle(hazard, 0.95);
+          for (let sy = 5; sy < h - 9; sy += 9) {
+            g.fillRect(w - 5, sy, 2, 5);
+          }
+          g.fillStyle(plateHi, 0.95);
+          g.fillRect(4, 3, 2, 2);
+          g.fillRect(4, h - 5, 2, 2);
+          g.fillRect(w - 8, 3, 2, 2);
+          g.fillRect(w - 8, h - 5, 2, 2);
+          g.fillRect(4, h / 2 - 1, 2, 2);
+          const ky = handleAtEnd ? h - 12 : 5;
+          g.fillStyle(frame, 1);
+          g.fillRect(9, ky - 1, 9, 8);
+          g.fillStyle(steel, 1);
+          g.fillRect(10, ky, 7, 6);
+          g.fillStyle(0xef4444, 0.95);
+          g.fillRect(3, handleAtEnd ? h - 16 : 13, 3, 3);
         }
       }
 
@@ -727,19 +876,35 @@ export class BootScene extends Phaser.Scene {
 
     const drawThreshold = (key: string, orient: 'h' | 'v', tiles: 1 | 2) => {
       const len = tiles * 64;
-      const w = orient === 'h' ? len : 34;
-      const h = orient === 'h' ? 34 : len;
-      g.fillStyle(0x1f242b, 0.72);
+      const w = orient === 'h' ? len : 38;
+      const h = orient === 'h' ? 38 : len;
+      // Soft ground contact shadow
+      g.fillStyle(0x0b0d10, 0.38);
       g.fillRect(0, 0, w, h);
-      g.fillStyle(0x3a424d, 0.85);
+      // Recessed weathered steel/concrete sill
+      g.fillStyle(0x2d333b, 0.92);
       if (orient === 'h') {
-        g.fillRect(0, 4, w, h - 8);
-        g.fillStyle(0x272d35, 0.9);
+        g.fillRect(0, 3, w, h - 8);
+        g.fillStyle(0x464f5a, 0.9);
+        g.fillRect(0, 4, w, 2);
+        // Dark sliding track groove
+        g.fillStyle(0x161a1f, 0.95);
         g.fillRect(2, h / 2 - 2, w - 4, 4);
+        // Subtle seam ticks
+        g.fillStyle(0x1c2128, 0.6);
+        for (let sx = 32; sx < w - 16; sx += 32) {
+          g.fillRect(sx, 4, 2, h - 10);
+        }
       } else {
-        g.fillRect(4, 0, w - 8, h);
-        g.fillStyle(0x272d35, 0.9);
+        g.fillRect(3, 0, w - 8, h);
+        g.fillStyle(0x464f5a, 0.9);
+        g.fillRect(4, 0, 2, h);
+        g.fillStyle(0x161a1f, 0.95);
         g.fillRect(w / 2 - 2, 2, 4, h - 4);
+        g.fillStyle(0x1c2128, 0.6);
+        for (let sy = 32; sy < h - 16; sy += 32) {
+          g.fillRect(4, sy, w - 10, 2);
+        }
       }
       g.generateTexture(key, w, h);
       g.clear();

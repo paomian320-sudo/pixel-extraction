@@ -1,22 +1,33 @@
 <script setup lang="ts">
 import { useGameStore } from '@/core/gameStore';
+import { computed } from 'vue';
 
 const store = useGameStore();
+const statusText = computed(() => {
+  if (store.isPlaytest) return '地图试玩结束';
+  if (store.raidMode === 'catastrophe') {
+    return store.raidSummary?.status === 'extracted' ? '灾变行动通关' : '灾变行动失败';
+  }
+  return store.raidSummary?.status === 'extracted' ? 'SURVIVED // 成功撤离' : 'KIA // 阵亡';
+});
 </script>
 
 <template>
   <div v-if="store.raidSummary" class="result-backdrop">
     <div class="result-card" :class="store.raidSummary.status">
       <div class="badge-status">
-        {{ store.raidSummary.status === 'extracted' ? 'SURVIVED // 成功撤离' : 'KIA // 阵亡' }}
+        {{ statusText }}
       </div>
       <h2>
         {{
-          store.raidSummary.status === 'extracted'
+          store.isPlaytest
+            ? '试玩已结束，入场前的装备和物资已恢复。'
+            : store.raidSummary.status === 'extracted'
             ? '战利品已安全带回仓库！'
-            : '你在战区中倒下了，口袋与背包物资已丢失（2×2 安全箱内物资已保留）'
+            : '你在战区中倒下了，穿戴装备、口袋与背包物资已丢失，安全箱内物资已保留。'
         }}
       </h2>
+      <p v-if="store.raidMode === 'catastrophe'" class="mode-settlement">本局积分、购买弹药和枪械强化已清零。</p>
 
       <div class="stats-grid">
         <div class="stat">
@@ -95,6 +106,7 @@ const store = useGameStore();
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+.mode-settlement { margin: 0; color: #aeb8c4; font-size: 12px; line-height: 1.5; }
 .stat {
   background: rgba(16, 20, 27, 0.9);
   border: 1px solid rgba(175, 192, 212, 0.18);

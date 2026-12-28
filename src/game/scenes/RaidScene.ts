@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { soundEngine } from '@/audio/soundEngine';
+import { drawMacroVariation, drawRotatedImage, drawTileBlendEdges, parseTileKey } from '@/game/map/terrainBlend';
 import {
   ACID_SAC_BEAST_CONFIG,
   BURROW_BLACK_BUG_CONFIG,
@@ -51,6 +52,7 @@ import type {
 import { rollWeaponAffixes } from '@/data/weaponAffixes';
 import { rollArmorAffixes } from '@/data/armorAffixes';
 import { CharacterRig } from '@/game/entities/CharacterRig';
+import { CatastropheWorld, type CatastropheSyncState } from '@/game/systems/CatastropheWorld';
 import {
   applyDamageToArmorState,
   MELEE_ARMOR_PEN_TIER,
@@ -156,6 +158,7 @@ function getObstacleMaterial(key: string): ObstacleMaterial {
 }
 
 interface EnemyEntity {
+  catastropheToken?: string;
   netId?: number;
   mpTargetX?: number;
   mpTargetY?: number;
@@ -254,6 +257,7 @@ interface WorldContainer {
 }
 
 interface WorldDoor {
+  id: string;
   collider: Phaser.GameObjects.Zone;
   threshold: Phaser.GameObjects.Image;
   leafA: Phaser.GameObjects.Image;
@@ -422,6 +426,9 @@ function rollContainerLoot(kind: ContainerKind): InventoryItem[] {
 }
 
 export class RaidScene extends Phaser.Scene {
+  private catastrophe: CatastropheWorld | null = null;
+  private catastropheEnemySerial = 0;
+  private mpCatastropheSyncAt = 0;
   private playerRig!: CharacterRig;
   private obstacles!: Phaser.Physics.Arcade.StaticGroup;
   private lowObstacles!: Phaser.Physics.Arcade.StaticGroup;
@@ -539,6 +546,7 @@ export class RaidScene extends Phaser.Scene {
   private navGrid!: NavGrid;
   private headAmmoText!: Phaser.GameObjects.Text;
   private headReloadRing!: Phaser.GameObjects.Graphics;
+  private aimRangeGfx: Phaser.GameObjects.Graphics | null = null;
   private lastHeadAmmoStr = '';
   private lastHeadAmmoColor = '';
   private lockedEnemy: EnemyEntity | null = null;
@@ -778,6 +786,35 @@ export class RaidScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
 
     this.bindEvents();
+    if (customMap?.catastrophe) {
+      this.catastrophe = new CatastropheWorld(this, customMap, this.playerRig, this.obstacles, {
+        spawn: (spawn) => {
+          if (spawn.kind === 'player_spawn' || this.enemies.length >= 80) return undefined;
+          this.spawnEnemy(spawn.x, spawn.y, spawn.kind, spawn.affixes ?? [], spawn);
+          const enemy = this.enemies[this.enemies.length - 1];
+          const token = `catastrophe_${++this.catastropheEnemySerial}`;
+          enemy.catastropheToken = token;
+          enemy.alertUntil = Number.POSITIVE_INFINITY;
+          return token;
+        },
+        rebuildPaths: () => this.pathfinder.buildFromObstacles(this.obstacles),
+        victory: () => this.finishRaid('extracted'),
+        hasWeapon: () => Boolean(this.loadout.weapon),
+        addAmmo: (amount) => {
+          if (useGameStore().isPlaytest) this.reserveAmmo += amount;
+          else useGameStore().addCatastropheAmmo(amount);
+          this.syncHud();
+        },
+        isMpFollower: () => {
+          const mp = useMultiplayerStore();
+          return mp.isMultiplayerRaid && !mp.isHost;
+        },
+        sendInteract: (consoleId) => {
+          useMultiplayerStore().sendWs('raid:catastrophe_interact', { consoleId });
+        },
+      });
+      this.catastrophe.start();
+    }
     this.setupMultiplayer();
     this.syncHud();
     this.updateHeadAmmoUi();
@@ -819,12 +856,44 @@ export class RaidScene extends Phaser.Scene {
       }
     }
 
-    // 1. Ground tiles
-    for (let r = 0; r < doc.rows; r++) {
-      for (let c = 0; c < doc.cols; c++) {
-        const key = doc.ground[r * doc.cols + c] || 'tile_wasteland_dirt';
-        const imgKey = this.textures.exists(key) ? key : 'tile_wasteland_dirt';
-        this.add.image(c * ts + ts / 2, r * ts + ts / 2, imgKey).setDisplaySize(ts, ts).setDepth(-100);
+    // 1. Ground tiles (AoE2 式层级边缘自动混合，按 16x16 区块烘焙到 CanvasTexture，兼容移动端并大幅减少 Draw Call)
+    const getGroundKey = (nx: number, ny: number): string | undefined => {
+      if (nx < 0 || ny < 0 || nx >= doc.cols || ny >= doc.rows) return undefined;
+      return doc.ground[ny * doc.cols + nx] || 'tile_wasteland_dirt';
+    };
+    const getTileSource = (tKey: string): CanvasImageSource | null => {
+      const k = this.textures.exists(tKey) ? tKey : 'tile_wasteland_dirt';
+      return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
+    };
+    const chunkTiles = 16;
+    for (let cr = 0; cr < doc.rows; cr += chunkTiles) {
+      for (let cc = 0; cc < doc.cols; cc += chunkTiles) {
+        const cw = Math.min(chunkTiles, doc.cols - cc);
+        const ch = Math.min(chunkTiles, doc.rows - cr);
+        const texKey = `__ground_chunk_${cr}_${cc}`;
+        if (this.textures.exists(texKey)) this.textures.remove(texKey);
+        const canvasTex = this.textures.createCanvas(texKey, cw * ts, ch * ts);
+        if (!canvasTex) continue;
+        const cctx = canvasTex.getContext();
+        cctx.imageSmoothingEnabled = false;
+        cctx.save();
+        cctx.translate(-cc * ts, -cr * ts);
+        for (let r = cr; r < cr + ch; r++) {
+          for (let c = cc; c < cc + cw; c++) {
+            const rawKey = getGroundKey(c, r) ?? 'tile_wasteland_dirt';
+            const { baseKey, rotDeg } = parseTileKey(rawKey);
+            const img = getTileSource(baseKey);
+            if (img) {
+              drawRotatedImage(cctx, img, c * ts, r * ts, ts, rotDeg);
+              drawTileBlendEdges(cctx, c, r, ts, rawKey, getGroundKey, getTileSource);
+            }
+          }
+        }
+        // 叠加世界级 256×256 无缝明暗/扬尘斑块（因为已 translate(-cc*ts, -cr*ts)，跨区块无缝对齐）
+        drawMacroVariation(cctx, cc * ts, cr * ts, cw * ts, ch * ts);
+        cctx.restore();
+        canvasTex.refresh();
+        this.add.image(cc * ts + (cw * ts) / 2, cr * ts + (ch * ts) / 2, texKey).setDepth(-100);
       }
     }
 
@@ -926,8 +995,9 @@ export class RaidScene extends Phaser.Scene {
     });
 
     // 7. Enemy spawns
+    const eventSpawnIds = new Set<string>();
     for (const s of doc.spawns) {
-      if (s.kind !== 'player_spawn') {
+      if (s.kind !== 'player_spawn' && !eventSpawnIds.has(s.id)) {
         this.pendingCompoundGuards.push({ x: s.x, y: s.y, rank: s.kind, custom: s });
       }
     }
@@ -1045,6 +1115,71 @@ export class RaidScene extends Phaser.Scene {
     });
   }
 
+  private updateAimRangeLine(aimAngle: number): void {
+    if (!this.playerRig) return;
+    if (!this.aimRangeGfx) {
+      this.aimRangeGfx = this.add.graphics().setDepth(-5);
+    }
+    const g = this.aimRangeGfx;
+    g.clear();
+
+    if (this.raidEnded || !this.loadout.weapon || this.usingKnife) return;
+    const ballistics = this.getActiveWeaponBallistics();
+    if (!ballistics) return;
+
+    const pointer = this.input.activePointer;
+    const isAiming = pointer.rightButtonDown() || this.touchAdsActive;
+    const pxPerM = RAID_COMBAT_CONFIG.pxPerMeter;
+    const falloffPx = Math.max(0, ballistics.falloffStartM * pxPerM);
+    const maxRangePx = Math.max(0, ballistics.maxRangeM * pxPerM);
+    if (maxRangePx <= 30) return;
+
+    const ox = this.playerRig.x;
+    const oy = this.playerRig.y;
+    const cos = Math.cos(aimAngle);
+    const sin = Math.sin(aimAngle);
+
+    const startDist = 26;
+    const dashLen = 10;
+    const gapLen = 12;
+    const step = dashLen + gapLen;
+
+    const effectiveAlpha = isAiming ? 0.28 : 0.16;
+    const tailAlpha = isAiming ? 0.14 : 0.08;
+
+    for (let d = startDist; d < maxRangePx; d += step) {
+      const segEnd = Math.min(d + dashLen, maxRangePx);
+      const inEffective = d < falloffPx;
+      g.lineStyle(1.5, inEffective ? 0xe2e8f0 : 0x94a3b8, inEffective ? effectiveAlpha : tailAlpha);
+      g.beginPath();
+      g.moveTo(ox + cos * d, oy + sin * d);
+      g.lineTo(ox + cos * segEnd, oy + sin * segEnd);
+      g.strokePath();
+    }
+
+    // Subtle perpendicular tick at max effective range boundary
+    const px = -sin;
+    const py = cos;
+    if (falloffPx > startDist && falloffPx < maxRangePx) {
+      const fx = ox + cos * falloffPx;
+      const fy = oy + sin * falloffPx;
+      g.lineStyle(1.2, 0xe2e8f0, effectiveAlpha * 0.9);
+      g.beginPath();
+      g.moveTo(fx - px * 4, fy - py * 4);
+      g.lineTo(fx + px * 4, fy + py * 4);
+      g.strokePath();
+    }
+
+    // Subtle end tick at max range cutoff
+    const ex = ox + cos * maxRangePx;
+    const ey = oy + sin * maxRangePx;
+    g.lineStyle(1.2, 0x94a3b8, tailAlpha * 1.4);
+    g.beginPath();
+    g.moveTo(ex - px * 5, ey - py * 5);
+    g.lineTo(ex + px * 5, ey + py * 5);
+    g.strokePath();
+  }
+
   private updateHeadAmmoUi(): void {
     if (!this.headAmmoText || !this.headReloadRing || !this.playerRig) return;
 
@@ -1140,12 +1275,18 @@ export class RaidScene extends Phaser.Scene {
     if (!weaponId) return null;
     const bKey = getItemDef(weaponId).weaponStats?.ballisticsKey ?? 'pistol';
     const base = WEAPON_BALLISTICS[bKey] ?? WEAPON_BALLISTICS.pistol;
-    return applyUpgradesToBallistics(
+    const effective = applyUpgradesToBallistics(
       bKey,
       base,
       this.loadout.weaponUpgrade,
       this.loadout.weaponAffixes
     );
+    const multiplier = this.catastrophe?.damageMultiplier ?? 1;
+    return {
+      ...effective,
+      damage: effective.damage * multiplier,
+      ...(effective.pelletDamage !== undefined ? { pelletDamage: effective.pelletDamage * multiplier } : {}),
+    };
   }
 
   private getPlayerArmorCurrent(): number {
@@ -1362,6 +1503,7 @@ export class RaidScene extends Phaser.Scene {
 
     const maxHp = kind === 'wood' ? 75 : 999999;
     const door: WorldDoor = {
+      id: `door_${this.doors.length}`,
       collider,
       threshold,
       leafA,
@@ -1502,54 +1644,157 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private buildWastelandTerrain(): void {
-    // Base layer: weathered wasteland dirt across 6400x4400
-    this.add.tileSprite(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 'tile_wasteland_dirt').setDepth(-100);
+    const ts = 64;
+    const cols = Math.ceil(WORLD_W / ts);
+    const rows = Math.ceil(WORLD_H / ts);
+    const ground = new Array<string>(cols * rows).fill('tile_wasteland_dirt');
 
-    // Organic grass, gravel & dry-dirt patches across the valley
-    const patchKeys = ['tile_dirt_grass', 'tile_wasteland_grass', 'tile_dirt_gravel', 'tile_wasteland_dirt_dry'];
-    for (let i = 0; i < 36; i++) {
-      const pw = Phaser.Math.Between(5, 12) * 64;
-      const ph = Phaser.Math.Between(4, 9) * 64;
-      const px = Phaser.Math.Between(192, WORLD_W - 192);
-      const py = Phaser.Math.Between(192, WORLD_H - 192);
-      const key = patchKeys[Phaser.Math.Between(0, patchKeys.length - 1)];
-      this.add.tileSprite(px, py, pw, ph, key).setDepth(-99);
+    // Deterministic PRNG so terrain stays consistent across teammates in multiplayer
+    let seed = 0x51a7c3d9;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const randInt = (min: number, max: number): number =>
+      min + Math.floor(rand() * (max - min + 1));
+
+    // Organic elliptical wasteland patches (dry dirt, cracked desert, grass, gravel, scorched earth)
+    const patchDefs: { key: string; count: number; rxMin: number; rxMax: number; ryMin: number; ryMax: number }[] = [
+      { key: 'tile_wasteland_dirt_dry', count: 26, rxMin: 4, rxMax: 9, ryMin: 3, ryMax: 7 },
+      { key: 'tile_desert_cracked', count: 16, rxMin: 3, rxMax: 8, ryMin: 3, ryMax: 6 },
+      { key: 'tile_dirt_grass', count: 22, rxMin: 3, rxMax: 8, ryMin: 2, ryMax: 6 },
+      { key: 'tile_wasteland_grass', count: 16, rxMin: 2, rxMax: 6, ryMin: 2, ryMax: 5 },
+      { key: 'tile_dirt_gravel', count: 18, rxMin: 3, rxMax: 7, ryMin: 2, ryMax: 5 },
+      { key: 'tile_scorched_earth', count: 8, rxMin: 2, rxMax: 4, ryMin: 2, ryMax: 3 },
+    ];
+    for (const def of patchDefs) {
+      for (let i = 0; i < def.count; i++) {
+        const cx = randInt(3, cols - 4);
+        const cy = randInt(3, rows - 4);
+        const rx = randInt(def.rxMin, def.rxMax);
+        const ry = randInt(def.ryMin, def.ryMax);
+        const rMinX = Math.max(0, cx - rx - 1);
+        const rMaxX = Math.min(cols - 1, cx + rx + 1);
+        const rMinY = Math.max(0, cy - ry - 1);
+        const rMaxY = Math.min(rows - 1, cy + ry + 1);
+        for (let gy = rMinY; gy <= rMaxY; gy++) {
+          for (let gx = rMinX; gx <= rMaxX; gx++) {
+            const dx = (gx - cx) / rx;
+            const dy = (gy - cy) / ry;
+            // Subtle organic edge wobble
+            const wobble = Math.sin(gx * 0.9 + i * 1.7) * 0.14 + Math.cos(gy * 1.1 - i * 1.3) * 0.14;
+            if (dx * dx + dy * dy <= 1.0 + wobble) {
+              ground[gy * cols + gx] = def.key;
+            }
+          }
+        }
+      }
     }
 
-    // 2x2 Logical Highway Grid (2 East-West highways + 2 North-South spur roads)
+    // Concrete pads under extraction zones (participates in AoE2 blend + auto-curb)
+    for (const zone of this.extractZones) {
+      const x0 = Math.max(0, Math.floor((zone.x - 170) / ts));
+      const x1 = Math.min(cols - 1, Math.floor((zone.x + 170) / ts));
+      const y0 = Math.max(0, Math.floor((zone.y - 150) / ts));
+      const y1 = Math.min(rows - 1, Math.floor((zone.y + 150) / ts));
+      for (let gy = y0; gy <= y1; gy++) {
+        for (let gx = x0; gx <= x1; gx++) {
+          ground[gy * cols + gx] = 'tile_concrete_cracked';
+        }
+      }
+    }
+
+    // 2x2 Logical Highway Grid baked into ground grid (asphalt blends cleanly with dirt & concrete auto-curbs)
     for (const ry of [this.roadY1, this.roadY2]) {
-      this.add.tileSprite(WORLD_W / 2, ry, WORLD_W, 128, 'tile_asphalt').setDepth(-96);
-      this.add.tileSprite(WORLD_W / 2, ry - 80, WORLD_W, 32, 'tile_curb_dirt').setDepth(-96);
-      this.add.tileSprite(WORLD_W / 2, ry + 80, WORLD_W, 32, 'tile_sidewalk_curb').setDepth(-96);
-      this.add.tileSprite(WORLD_W / 2, ry, WORLD_W, 64, 'tile_asphalt_line_h').setDepth(-95);
+      const rowTop = Math.max(0, Math.round((ry - 64) / ts));
+      const rowBot = Math.min(rows - 1, rowTop + 1);
+      for (let gx = 0; gx < cols; gx++) {
+        ground[rowTop * cols + gx] = 'tile_asphalt';
+        ground[rowBot * cols + gx] = 'tile_asphalt';
+      }
       this.reserveRect(WORLD_W / 2, ry, WORLD_W, 200);
+    }
+    for (const rx of [this.roadX1, this.roadX2]) {
+      const colLeft = Math.max(0, Math.round((rx - 64) / ts));
+      const colRight = Math.min(cols - 1, colLeft + 1);
+      for (let gy = 0; gy < rows; gy++) {
+        ground[gy * cols + colLeft] = 'tile_asphalt';
+        ground[gy * cols + colRight] = 'tile_asphalt';
+      }
+      this.reserveRect(rx, WORLD_H / 2, 200, WORLD_H);
+    }
+
+    // Bake entire terrain into 16x16 CanvasTexture chunks using AoE2 blend edges + macro variation
+    const getGroundKey = (nx: number, ny: number): string | undefined => {
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) return undefined;
+      return ground[ny * cols + nx] || 'tile_wasteland_dirt';
+    };
+    const getTileSource = (tKey: string): CanvasImageSource | null => {
+      const k = this.textures.exists(tKey) ? tKey : 'tile_wasteland_dirt';
+      return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
+    };
+    const chunkTiles = 16;
+    for (let cr = 0; cr < rows; cr += chunkTiles) {
+      for (let cc = 0; cc < cols; cc += chunkTiles) {
+        const cw = Math.min(chunkTiles, cols - cc);
+        const ch = Math.min(chunkTiles, rows - cr);
+        const texKey = `__wild_chunk_${cr}_${cc}`;
+        if (this.textures.exists(texKey)) this.textures.remove(texKey);
+        const canvasTex = this.textures.createCanvas(texKey, cw * ts, ch * ts);
+        if (!canvasTex) continue;
+        const cctx = canvasTex.getContext();
+        cctx.imageSmoothingEnabled = false;
+        cctx.save();
+        cctx.translate(-cc * ts, -cr * ts);
+        for (let r = cr; r < cr + ch; r++) {
+          for (let c = cc; c < cc + cw; c++) {
+            const rawKey = getGroundKey(c, r) ?? 'tile_wasteland_dirt';
+            const { baseKey, rotDeg } = parseTileKey(rawKey);
+            const img = getTileSource(baseKey);
+            if (img) {
+              drawRotatedImage(cctx, img, c * ts, r * ts, ts, rotDeg);
+              drawTileBlendEdges(cctx, c, r, ts, rawKey, getGroundKey, getTileSource);
+            }
+          }
+        }
+        drawMacroVariation(cctx, cc * ts, cr * ts, cw * ts, ch * ts);
+        cctx.restore();
+        canvasTex.refresh();
+        this.add.image(cc * ts + (cw * ts) / 2, cr * ts + (ch * ts) / 2, texKey).setDepth(-100);
+      }
+    }
+
+    // Road lane markings & crosswalks overlay
+    for (const ry of [this.roadY1, this.roadY2]) {
+      this.add.tileSprite(WORLD_W / 2, ry, WORLD_W, 64, 'tile_asphalt_line_h').setDepth(-95);
       for (const cx of [960, this.roadX1 - 224, 3200, this.roadX2 + 224, 5440]) {
         this.add.image(cx, ry - 32, 'tile_asphalt_crosswalk').setDepth(-94);
         this.add.image(cx, ry + 32, 'tile_asphalt_crosswalk').setDepth(-94);
       }
     }
-
     for (const rx of [this.roadX1, this.roadX2]) {
-      this.add.tileSprite(rx, WORLD_H / 2, 128, WORLD_H, 'tile_asphalt').setDepth(-96);
       this.add.tileSprite(rx, WORLD_H / 2, 64, WORLD_H, 'tile_asphalt_line_v').setDepth(-95);
-      this.reserveRect(rx, WORLD_H / 2, 200, WORLD_H);
       for (const ry of [this.roadY1, this.roadY2]) {
-        this.add.tileSprite(rx, ry, 128, 128, 'tile_asphalt').setDepth(-95);
+        this.add.tileSprite(rx, ry, 128, 128, 'tile_asphalt').setDepth(-94);
       }
     }
 
-    // Concrete pads under extraction zones
-    for (const zone of this.extractZones) {
-      this.add.tileSprite(zone.x, zone.y, 340, 300, 'tile_concrete_cracked').setDepth(-97);
-    }
-
-    // Ground decals on roads & concrete
-    const decalKeys = ['tile_decal_oil', 'tile_decal_puddle', 'tile_decal_manhole', 'tile_decal_rubble'];
-    for (let i = 0; i < 36; i++) {
-      const dx = Phaser.Math.Between(160, WORLD_W - 160);
-      const dy = Phaser.Math.Between(160, WORLD_H - 160);
-      const key = decalKeys[Phaser.Math.Between(0, decalKeys.length - 1)];
-      this.add.image(dx, dy, key).setDepth(-90).setAlpha(0.8);
+    // Ground decals (classic + new Tier 1/2 wasteland decals)
+    const decalKeys = [
+      'tile_decal_oil',
+      'tile_decal_puddle',
+      'tile_decal_manhole',
+      'tile_decal_rubble',
+      'prop_blast_crater',
+      'prop_tire_tracks',
+      'prop_animal_bones',
+      'prop_spent_shells',
+    ].filter((k) => this.textures.exists(k));
+    for (let i = 0; i < 48; i++) {
+      const dx = 160 + Math.floor(rand() * (WORLD_W - 320));
+      const dy = 160 + Math.floor(rand() * (WORLD_H - 320));
+      const key = decalKeys[Math.floor(rand() * decalKeys.length)];
+      this.add.image(dx, dy, key).setDepth(-90).setAlpha(0.84);
     }
   }
 
@@ -1828,16 +2073,37 @@ export class RaidScene extends Phaser.Scene {
       40,
       (x, y) => this.isAreaFree(x, y, 170, 150, 20) && this.navGrid.isDoorClear(x, y, 140, 140, 16)
     );
+    const wastelandPlants = [
+      'prop_cactus_saguaro',
+      'prop_cactus_barrel',
+      'prop_cactus_dry',
+      'prop_dead_tree',
+      'prop_tree_stump',
+    ].filter((k) => this.textures.exists(k));
+    const yellowGrasses = ['prop_grass_yellow_a', 'prop_grass_yellow_b', 'prop_tumbleweed'].filter((k) =>
+      this.textures.exists(k)
+    );
     grovePoints.forEach((pt, i) => {
       const gx = pt.x;
       const gy = pt.y;
       if (i % 3 === 0) {
-        this.add.image(gx, gy, 'tile_puddle_dirt').setDepth(-90).setAlpha(0.85);
         this.addGroundProp(gx + Phaser.Math.Between(-45, 45), gy - 26, 'prop_reeds');
       }
-      const bush = this.add.image(gx + 36, gy + 18, 'prop_bush_dead').setDepth(gy + 18);
-      this.bushes.push(bush);
-      this.addGroundProp(gx - 38, gy + 24, i % 2 === 0 ? 'prop_grass_dry_a' : 'prop_grass_dry_b');
+      if (wastelandPlants.length > 0 && i % 2 === 0) {
+        const plantKey = wastelandPlants[i % wastelandPlants.length];
+        const plant = this.add.image(gx + 34, gy + 14, plantKey).setDepth(gy + 14);
+        this.bushes.push(plant);
+      } else {
+        const bush = this.add.image(gx + 36, gy + 18, 'prop_bush_dead').setDepth(gy + 18);
+        this.bushes.push(bush);
+      }
+      const grassKey =
+        yellowGrasses.length > 0 && i % 2 === 0
+          ? yellowGrasses[i % yellowGrasses.length]
+          : i % 2 === 0
+            ? 'prop_grass_dry_a'
+            : 'prop_grass_dry_b';
+      this.addGroundProp(gx - 38, gy + 24, grassKey);
       if (i % 2 === 0) {
         this.addGroundProp(gx + 10, gy - 32, 'prop_branches');
       }
@@ -2686,6 +2952,12 @@ export class RaidScene extends Phaser.Scene {
 
   private bindEvents(): void {
     this.unbindFns.push(
+      eventBus.on('catastrophe:purchase', (action) => {
+        if (this.raidEnded) return;
+        this.catastrophe?.purchase(action);
+        this.time.paused = Boolean(this.catastrophe?.shopOpen);
+        this.syncHud();
+      }),
       eventBus.on('inventory:toggle', (open) => {
         if (this.raidEnded || !this.sys?.isActive()) return;
         this.isPausedByUi = open;
@@ -2733,11 +3005,8 @@ export class RaidScene extends Phaser.Scene {
           this.ammoInMag = this.loadout.weapon
             ? (this.getActiveWeaponBallistics()?.magSize ?? 15)
             : 0;
-          eventBus.emit('player:consume-ammo', {
-            amount: 0,
-            callback: (val) => {
-              this.reserveAmmo = val;
-            },
+          this.consumePlayerAmmo(0, (val) => {
+            this.reserveAmmo = val;
           });
         }
         this.syncHud();
@@ -2764,7 +3033,7 @@ export class RaidScene extends Phaser.Scene {
         this.useTouchAim = true;
       }),
       eventBus.on('touch:action', ({ type }) => {
-        if (this.raidEnded || !this.sys?.isActive() || this.isPausedByUi) return;
+        if (this.raidEnded || !this.sys?.isActive() || this.isPausedByUi || this.catastrophe?.shopOpen) return;
         this.useTouchAim = true;
         if (type === 'reload') {
           this.startReload();
@@ -3111,6 +3380,19 @@ export class RaidScene extends Phaser.Scene {
         return;
       }
 
+      if (t === 'raid:catastrophe_state') {
+        if (mp.isHost || !this.catastrophe || !msg.state) return;
+        this.catastrophe.applySyncState(msg.state as CatastropheSyncState);
+        return;
+      }
+
+      if (t === 'raid:catastrophe_interact_relay') {
+        if (!mp.isHost || !this.catastrophe) return;
+        this.catastrophe.interactById(String(msg.consoleId || ''));
+        mp.sendWs('raid:catastrophe_sync', { state: this.catastrophe.getSyncState() });
+        return;
+      }
+
       if (t === 'raid:host_changed') {
         const hostName = String(msg.hostName || '队友');
         const isNowMe = Number(msg.hostId) === selfId;
@@ -3206,6 +3488,12 @@ export class RaidScene extends Phaser.Scene {
       }
       mp.sendWs('raid:enemies_sync', { enemies: enemiesPayload });
     }
+
+    // 房主每 150ms 同步一次大灾变阶段/目标/倒计时/闸门/商店状态
+    if (mp.isHost && this.catastrophe && time - this.mpCatastropheSyncAt >= 150) {
+      this.mpCatastropheSyncAt = time;
+      mp.sendWs('raid:catastrophe_sync', { state: this.catastrophe.getSyncState() });
+    }
   }
 
   private hideCrosshair(): void {
@@ -3236,14 +3524,15 @@ export class RaidScene extends Phaser.Scene {
 
     const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
 
-    if (Phaser.Input.Keyboard.JustDown(this.keys.TAB)) {
+    if (Phaser.Input.Keyboard.JustDown(this.keys.TAB) && !this.catastrophe?.shopOpen) {
       this.isPausedByUi = !this.isPausedByUi;
       eventBus.emit('inventory:toggle', this.isPausedByUi);
     }
 
     this.updateMultiplayer(time);
 
-    if (this.isPausedByUi) {
+    if (this.isPausedByUi || this.catastrophe?.shopOpen) {
+      if (this.catastrophe?.shopOpen) this.time.paused = true;
       const mp = useMultiplayerStore();
       if (!mp.isMultiplayerRaid && !this.physics.world.isPaused) {
         this.physics.world.pause();
@@ -3256,6 +3545,8 @@ export class RaidScene extends Phaser.Scene {
     if (this.physics.world.isPaused) {
       this.physics.world.resume();
     }
+    this.catastrophe?.update(delta);
+    if (this.raidEnded) return;
 
     this.handleQuickKeys();
     if (this.playerBleedUntil > time && time >= this.playerBleedTickAt) {
@@ -3301,6 +3592,7 @@ export class RaidScene extends Phaser.Scene {
     this.updateOperatorSkills(time, moving);
     const aimAngle = this.handleAimAndShoot(time);
     this.playerRig.updateRig(time, moving, aimAngle);
+    this.updateAimRangeLine(aimAngle);
     this.updateHeadAmmoUi();
     this.updateBushes();
 
@@ -4837,11 +5129,8 @@ export class RaidScene extends Phaser.Scene {
 
     const needed = Math.max(1, effectiveMagSize - this.ammoInMag);
     let available = 0;
-    eventBus.emit('player:consume-ammo', {
-      amount: 0,
-      callback: (val) => {
-        available = val;
-      },
+    this.consumePlayerAmmo(0, (val) => {
+      available = val;
     });
     this.reserveAmmo = available;
     // Check reserve via store event
@@ -4886,15 +5175,23 @@ export class RaidScene extends Phaser.Scene {
         this.syncHud();
         return;
       }
-      eventBus.emit('player:consume-ammo', {
-        amount: curNeeded,
-        callback: (loaded) => {
-          this.ammoInMag += loaded;
-          this.isReloading = false;
-          this.syncHud();
-        },
+      this.consumePlayerAmmo(curNeeded, (loaded) => {
+        this.ammoInMag += loaded;
+        this.isReloading = false;
+        this.syncHud();
       });
     });
+  }
+
+  private consumePlayerAmmo(amount: number, callback: (loaded: number) => void): void {
+    // 编辑器的自定义装备与备弹独立于玩家仓库。
+    if (useGameStore().isPlaytest) {
+      const loaded = amount > 0 ? Math.min(amount, this.reserveAmmo) : this.reserveAmmo;
+      if (amount > 0) this.reserveAmmo -= loaded;
+      callback(loaded);
+      return;
+    }
+    eventBus.emit('player:consume-ammo', { amount, callback });
   }
 
   private triggerDryFire(time: number): void {
@@ -4950,6 +5247,7 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private performInteract(): void {
+    if (this.catastrophe?.interact()) return;
     const nearestCrate = this.getNearestContainer();
     const nearestDoor = this.getNearestDoor(92);
 
@@ -5267,6 +5565,10 @@ export class RaidScene extends Phaser.Scene {
     enemy.aimLine?.destroy();
     this.enemies.splice(index, 1);
     this.kills += 1;
+    if (this.catastrophe) {
+      const points = rank === 'raider_chief' || rank === 'boss' ? 500 : rank === 'dazhuang' || rank === 'heavy_gunner' ? 100 : 30;
+      this.catastrophe.enemyRemoved(enemy.catastropheToken, ex, ey, points);
+    }
     if (
       this.armorAffixAgg.hasBloodFear &&
       (rank === 'boss' || rank === 'raider_chief' || rank === 'heavy_gunner' || rank === 'dazhuang' || rank === 'mercenary')
@@ -5314,6 +5616,8 @@ export class RaidScene extends Phaser.Scene {
       });
     }
 
+    // 灾变敌人掉落积分，避免密集战斗留下大量可搜刮尸袋。
+    if (this.catastrophe) return;
     const bag = this.physics.add.staticImage(ex, ey, 'loot_bag').setDepth(ey);
     const bodyLoot: InventoryItem[] = [];
     placeIn6x6(bodyLoot, 'loot_dogtag', 1, false);
@@ -6417,6 +6721,7 @@ export class RaidScene extends Phaser.Scene {
     }
 
     // Splash nearby enemies: 10% damage + 3m (96px) knockback
+    if (this.raidEnded) return;
     const splashDmg = Math.max(1, Math.round(blastDmg * cfg.enemySplashDamageRatio));
     for (const other of [...this.enemies]) {
       if (!other || !other.sprite?.active || other.hp <= 0) continue;
@@ -6434,6 +6739,8 @@ export class RaidScene extends Phaser.Scene {
         }
       }
     }
+    // 自爆伤害结算完毕后再通知清场，保证致死自爆优先判定阵亡。
+    if (!this.raidEnded) this.catastrophe?.enemyRemoved(enemy.catastropheToken, bx, by);
   }
 
   private isFactionHostileToPlayer(factionId: EnemyFaction): boolean {
@@ -7041,6 +7348,25 @@ export class RaidScene extends Phaser.Scene {
         if (!this.stepEnemyPatrol(enemy, time, enemy.patrolSpeed, slowMult)) {
           enemy.sprite.setVelocity(0, 0);
         }
+        continue;
+      }
+      // 阶段增援持续向玩家靠近，让远处刷新点也能参与本阶段战斗。
+      const reinforcementChaseRange = enemy.rank === 'dazhuang'
+        ? RAID_COMBAT_CONFIG.dazhuang.chargeMaxRangePx
+        : Math.max(280, enemy.attackRangePx);
+      const committedAttack = (enemy.chargeState && enemy.chargeState !== 'idle')
+        || (enemy.isAttackingUntil ?? 0) > time
+        || enemy.mutantState === 'windup' || enemy.mutantState === 'pounce'
+        || enemy.mutantState === 'warning' || enemy.mutantState === 'detonate';
+      if (enemy.catastropheToken && dist > reinforcementChaseRange && !committedAttack) {
+        this.moveEnemyToward(enemy, this.playerRig.x, this.playerRig.y, enemy.chaseSpeed * slowMult, time);
+        enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+        const walkKey = enemy.rank === 'militia_pipe' || enemy.rank === 'militia_bat'
+          ? `${enemy.rank}_walk`
+          : enemy.rank === 'scavenger' || enemy.rank === 'mercenary' || enemy.rank === 'boss'
+            ? 'enemy_walk'
+            : `${enemy.rank}_walk`;
+        if (this.anims.exists(walkKey)) enemy.sprite.play(walkKey, true);
         continue;
       }
 
@@ -7786,6 +8112,7 @@ export class RaidScene extends Phaser.Scene {
       reserveAmmo: this.reserveAmmo,
       isReloading: this.isReloading,
       interactPrompt: (() => {
+        if (this.catastrophe?.prompt) return this.catastrophe.prompt;
         const nearDoor = this.getNearestDoor(92);
         if (nearest && nearDoor) {
           const dCrate = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, nearest.sprite.x, nearest.sprite.y);
@@ -7805,8 +8132,8 @@ export class RaidScene extends Phaser.Scene {
       extractSecondsLeft: Math.max(0, Math.ceil((EXTRACT_DURATION_MS - this.extractTimerMs) / 1000)),
       playerX: this.playerRig.x,
       playerY: this.playerRig.y,
-      worldW: WORLD_W,
-      worldH: WORLD_H,
+      worldW: this.physics.world.bounds.width,
+      worldH: this.physics.world.bounds.height,
       extractZones: this.extractZones.map((z) => ({ x: z.x, y: z.y, label: z.label })),
       shotPings: this.shotPings.map((p) => ({ x: p.x, y: p.y })),
       buildings: this.buildingRooms.map((r) => ({ x: r.x1, y: r.y1, w: r.x2 - r.x1, h: r.y2 - r.y1 })),

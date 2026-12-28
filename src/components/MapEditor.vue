@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import CatastropheEditor, { type CatastrophePickRequest } from './CatastropheEditor.vue';
+import { createDefaultCatastropheMap, validateCatastropheDefinition } from '@/data/catastrophe';
+import { drawMacroVariation, drawRotatedImage, drawTileBlendEdges, parseTileKey } from '@/game/map/terrainBlend';
 import {
   createEmptyMapDocument,
   DEFAULT_FACTIONS,
@@ -108,6 +111,12 @@ const prefabDb = ref<PrefabDatabaseEntry[]>(getMergedPrefabDatabase());
 const dbTab = ref<'prefabs' | 'maps'>('prefabs');
 const showLoadModal = ref(false);
 const showPlaytestModal = ref(false);
+const showCatastropheEditor = ref(false);
+const showCatastropheOverlay = ref(true);
+const catPickRequest = ref<CatastrophePickRequest>(null);
+const catSelectedTriggerId = ref<string | null>(null);
+let catPickDragStart: { x: number; y: number } | null = null;
+let catPickDragEnd: { x: number; y: number } | null = null;
 const ptGodMode = ref(false);
 const ptHead = ref<string>('');
 const ptBody = ref<string>('armor_kevlar');
@@ -210,13 +219,22 @@ function redo(): void {
 }
 
 // Tool state
-const activeTool = ref<EditorToolLayer>('walls');
+const activeTool = ref<EditorToolLayer>('ground');
 const groundSubMode = ref<GroundSubMode>('brush');
 const brushSize = ref<1 | 3 | 5>(1);
 const wallSubMode = ref<WallSubMode>('room');
 const roomAutoDoor = ref(true);
 
-const selectedTile = ref('tile_warehouse_floor');
+const selectedTile = ref('tile_wasteland_dirt');
+const groundRotDeg = ref<0 | 90 | 180 | 270>(0);
+const selectedTileEncoded = computed(() =>
+  groundRotDeg.value ? `${selectedTile.value}@${groundRotDeg.value}` : selectedTile.value
+);
+function rotateGroundTile(): void {
+  groundRotDeg.value = ((groundRotDeg.value + 90) % 360) as 0 | 90 | 180 | 270;
+  notify(`地砖旋转：${groundRotDeg.value}°`);
+  draw();
+}
 const selectedWallType = ref<WallMaterial>(1);
 const selectedDoorKind = ref<'wood' | 'iron'>('wood');
 const selectedDoorWidth = ref<DoorWidth>(2);
@@ -782,6 +800,140 @@ function switchMode(mode: MapDocMode): void {
   draw();
 }
 
+function loadDefaultCatastrophe(): void {
+  const current = doc.value;
+  const defaultGround = current.mode === 'prefab' ? 'tile_concrete_cracked' : 'tile_wasteland_dirt';
+  const hasContent = current.spawns.length > 0 || current.props.length > 0 || current.containers.length > 0
+    || current.doors.length > 0 || current.walls.length > 0 || (current.colliders?.length ?? 0) > 0
+    || current.wallGrid?.some((cell) => cell !== 0) || !!current.catastrophe
+    || current.extracts.length > 0 || current.ground.some((tile) => tile !== defaultGround)
+    || current.cols !== (current.mode === 'prefab' ? 22 : 50) || current.rows !== (current.mode === 'prefab' ? 16 : 36);
+  if (hasContent && !window.confirm('载入默认灾变测试图将替换当前地图，请先保存需要保留的修改。是否继续？')) return;
+  loadDoc(createDefaultCatastropheMap());
+  showCatastropheEditor.value = true;
+  showCatastropheOverlay.value = true;
+  selectedSpawnId.value = null;
+  void nextTick(() => {
+    const wrap = canvasWrapRef.value;
+    if (wrap) {
+      zoom.value = Math.min((wrap.clientWidth - 56) / worldW.value, (wrap.clientHeight - 56) / worldH.value, 1);
+      panX.value = (wrap.clientWidth - worldW.value * zoom.value) / 2;
+      panY.value = (wrap.clientHeight - worldH.value * zoom.value) / 2;
+    }
+    draw();
+  });
+}
+
+function locateCatastrophe(position: { x: number; y: number }): void {
+  const wrap = canvasWrapRef.value;
+  if (!wrap) return;
+  zoom.value = Math.max(0.5, zoom.value);
+  panX.value = wrap.clientWidth / 2 - position.x * zoom.value;
+  panY.value = wrap.clientHeight / 2 - position.y * zoom.value;
+  draw();
+}
+
+function drawCatastropheOverlay(ctx: CanvasRenderingContext2D): void {
+  const definition = doc.value.catastrophe;
+  if (!definition || !showCatastropheOverlay.value) return;
+  ctx.save();
+  const fontSize = Math.max(9, 11 / zoom.value);
+  ctx.font = `bold ${fontSize}px sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const label = (text: string, x: number, y: number, color: string) => {
+    const padding = 4 / zoom.value;
+    ctx.fillStyle = 'rgba(5, 10, 16, 0.88)';
+    ctx.fillRect(x, y, ctx.measureText(text).width + padding * 2, fontSize + padding * 2);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x + padding, y + padding);
+  };
+
+  // 闸门
+  for (const gate of definition.gates) {
+    const color = gate.initiallyOpen ? '#86efac' : '#fb923c';
+    ctx.fillStyle = gate.initiallyOpen ? 'rgba(74, 222, 128, 0.14)' : 'rgba(251, 146, 60, 0.36)';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3 / zoom.value;
+    ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
+    ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+    label(`闸门 ${gate.name} · ${gate.initiallyOpen ? '开' : '关'}`, gate.x, gate.y + gate.h + 3 / zoom.value, color);
+  }
+
+  // 交互终端 / 补给站
+  for (const con of definition.consoles) {
+    const color = con.shop ? '#fcd34d' : '#d8b4fe';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2 / zoom.value;
+    ctx.setLineDash([4 / zoom.value, 4 / zoom.value]);
+    ctx.beginPath();
+    ctx.arc(con.x, con.y, Math.max(0, Number(con.radius) || 0), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const size = 12 / zoom.value;
+    ctx.fillStyle = con.shop ? '#9a720b' : '#6b31a0';
+    ctx.fillRect(con.x - size, con.y - size, size * 2, size * 2);
+    ctx.strokeRect(con.x - size, con.y - size, size * 2, size * 2);
+    label(`${con.shop ? '🛒' : '💻'} ${con.name}`, con.x + size, con.y - size, color);
+  }
+
+  // 触发器条件区域（高亮当前选中触发器）
+  for (const tr of definition.triggers) {
+    const isSel = tr.id === catSelectedTriggerId.value;
+    for (const cond of tr.conditions) {
+      if (cond.type !== 'region_enter') continue;
+      const r = cond.rect;
+      ctx.fillStyle = isSel ? 'rgba(56, 189, 248, 0.22)' : 'rgba(56, 189, 248, 0.08)';
+      ctx.strokeStyle = isSel ? '#38bdf8' : 'rgba(56, 189, 248, 0.5)';
+      ctx.lineWidth = (isSel ? 3 : 1.5) / zoom.value;
+      ctx.setLineDash([8 / zoom.value, 5 / zoom.value]);
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      ctx.setLineDash([]);
+      label(`区域 ${cond.regionName} (${tr.name})`, r.x, r.y, isSel ? '#e0f2fe' : '#7dd3fc');
+    }
+
+    // 触发器刷怪点编号圆圈
+    for (const ef of tr.effects) {
+      if (ef.type !== 'spawn_wave') continue;
+      if (!isSel && catSelectedTriggerId.value) continue;
+      ef.points.forEach((pt, idx) => {
+        const rad = 14 / zoom.value;
+        ctx.fillStyle = isSel ? 'rgba(255, 107, 107, 0.85)' : 'rgba(255, 140, 26, 0.45)';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5 / zoom.value;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(idx + 1), pt.x, pt.y);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+      });
+    }
+  }
+
+  // 正在画布拉框拾取区域/闸门时的实时虚线框
+  if (catPickDragStart && catPickDragEnd) {
+    const x = Math.min(catPickDragStart.x, catPickDragEnd.x);
+    const y = Math.min(catPickDragStart.y, catPickDragEnd.y);
+    const w = Math.abs(catPickDragEnd.x - catPickDragStart.x);
+    const h = Math.abs(catPickDragEnd.y - catPickDragStart.y);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.5 / zoom.value;
+    ctx.setLineDash([6 / zoom.value, 4 / zoom.value]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+    label(`${Math.round(w)} × ${Math.round(h)}`, x, y, '#fff');
+  }
+  ctx.restore();
+}
+
 function applyResize(): void {
   pushHistory();
   const newCols = Math.max(8, Math.min(120, Math.round(editCols.value)));
@@ -889,7 +1041,7 @@ function paintBrushStroke(from: GridPoint, to: GridPoint): void {
   for (const pt of line) {
     const cells = getBrushCells(pt.gx, pt.gy, brushSize.value, doc.value.cols, doc.value.rows);
     for (const c of cells) {
-      doc.value.ground[c.gy * doc.value.cols + c.gx] = selectedTile.value;
+      doc.value.ground[c.gy * doc.value.cols + c.gx] = selectedTileEncoded.value;
     }
   }
 }
@@ -941,11 +1093,14 @@ function eraseAt(wx: number, wy: number): void {
   const c = worldToCell(wx, wy);
   const wg = ensureWallGrid(doc.value);
   const idx = c.gy * doc.value.cols + c.gx;
-  if (wg[idx] > 0) {
+  const canEraseWall = activeTool.value === 'walls' || activeTool.value === 'erase';
+  const canEraseGround = activeTool.value === 'ground' || activeTool.value === 'erase';
+  if (canEraseWall && wg[idx] > 0) {
     wg[idx] = 0;
+  } else if (canEraseGround) {
+    doc.value.ground[idx] = 'tile_wasteland_dirt';
   } else {
-    doc.value.ground[idx] =
-      doc.value.mode === 'prefab' ? 'tile_concrete_cracked' : 'tile_wasteland_dirt';
+    return;
   }
   bfsReport.value.ran = false;
   draw();
@@ -1103,7 +1258,7 @@ function placeSingleAt(wx: number, wy: number): void {
     });
   } else if (activeTool.value === 'ground' && groundSubMode.value === 'fill') {
     const cell = worldToCell(wx, wy);
-    if (doc.value.ground[cell.gy * doc.value.cols + cell.gx] !== selectedTile.value) {
+    if (doc.value.ground[cell.gy * doc.value.cols + cell.gx] !== selectedTileEncoded.value) {
       pushHistory();
       const changed = floodFillGround(
         doc.value.ground,
@@ -1111,7 +1266,7 @@ function placeSingleAt(wx: number, wy: number): void {
         doc.value.rows,
         cell.gx,
         cell.gy,
-        selectedTile.value
+        selectedTileEncoded.value
       );
       notify(`已填充 ${changed} 格地表`);
     }
@@ -1143,7 +1298,7 @@ function commitDragShape(): void {
       false
     );
     for (const c of cells) {
-      doc.value.ground[c.gy * cols + c.gx] = selectedTile.value;
+      doc.value.ground[c.gy * cols + c.gx] = selectedTileEncoded.value;
     }
   } else if (activeTool.value === 'walls') {
     pushHistory();
@@ -1207,6 +1362,14 @@ function onPointerDown(e: MouseEvent): void {
   }
   const wp = screenToWorld(e.clientX, e.clientY);
   if (e.button === 2) {
+    if (catPickRequest.value) {
+      catPickRequest.value = null;
+      catPickDragStart = null;
+      catPickDragEnd = null;
+      notify('已结束画布拾取');
+      draw();
+      return;
+    }
     pushHistory();
     isRightErasing.value = true;
     eraseAt(wp.x, wp.y);
@@ -1214,6 +1377,42 @@ function onPointerDown(e: MouseEvent): void {
   }
   if (e.button !== 0) return;
   if (wp.x < 0 || wp.y < 0 || wp.x >= worldW.value || wp.y >= worldH.value) return;
+
+  // AoE2 触发器画布直接拾取（区域/闸门拉框、终端点选、出生点连点）
+  const pick = catPickRequest.value;
+  if (pick && doc.value.catastrophe) {
+    const px = snapGrid.value ? Math.round(wp.x / 32) * 32 : Math.round(wp.x);
+    const py = snapGrid.value ? Math.round(wp.y / 32) * 32 : Math.round(wp.y);
+    if (pick.kind === 'region' || pick.kind === 'gate_rect') {
+      catPickDragStart = { x: px, y: py };
+      catPickDragEnd = { x: px, y: py };
+      draw();
+      return;
+    }
+    if (pick.kind === 'console_pos') {
+      const con = doc.value.catastrophe.consoles.find((c) => c.id === pick.consoleId);
+      if (con) {
+        pushHistory();
+        con.x = px;
+        con.y = py;
+        notify(`已定位「${con.name}」(${px}, ${py})`);
+      }
+      catPickRequest.value = null;
+      draw();
+      return;
+    }
+    if (pick.kind === 'spawn_points') {
+      const tr = doc.value.catastrophe.triggers.find((t) => t.id === pick.triggerId);
+      const ef = tr?.effects.find((item) => item.id === pick.effectId);
+      if (ef && ef.type === 'spawn_wave') {
+        pushHistory();
+        ef.points.push({ x: px, y: py });
+        notify(`已添加出生点 #${ef.points.length} (${px}, ${py}) · 右键结束`);
+      }
+      draw();
+      return;
+    }
+  }
 
   const cell = worldToCell(wp.x, wp.y);
 
@@ -1286,6 +1485,14 @@ function onPointerMove(e: MouseEvent): void {
     eraseAt(wp.x, wp.y);
     return;
   }
+  if (catPickDragStart) {
+    catPickDragEnd = {
+      x: snapGrid.value ? Math.round(wp.x / 32) * 32 : Math.round(wp.x),
+      y: snapGrid.value ? Math.round(wp.y / 32) * 32 : Math.round(wp.y),
+    };
+    draw();
+    return;
+  }
   if (isDrawing.value) {
     if (activeTool.value === 'colliders' && colliderSubMode.value === 'draw' && colliderDragStart) {
       colliderDragEnd = snapGrid.value
@@ -1304,6 +1511,37 @@ function onPointerMove(e: MouseEvent): void {
 }
 
 function onPointerUp(): void {
+  if (catPickDragStart && catPickDragEnd && catPickRequest.value && doc.value.catastrophe) {
+    const x = Math.min(catPickDragStart.x, catPickDragEnd.x);
+    const y = Math.min(catPickDragStart.y, catPickDragEnd.y);
+    const w = Math.max(32, Math.abs(catPickDragEnd.x - catPickDragStart.x));
+    const h = Math.max(32, Math.abs(catPickDragEnd.y - catPickDragStart.y));
+    const pick = catPickRequest.value;
+    if (pick.kind === 'region') {
+      const tr = doc.value.catastrophe.triggers.find((t) => t.id === pick.triggerId);
+      const cond = tr?.conditions.find((c) => c.id === pick.conditionId);
+      if (cond && cond.type === 'region_enter') {
+        pushHistory();
+        cond.rect = { x, y, w, h };
+        notify(`已设定触发区域 (${x}, ${y}) ${w}×${h}`);
+      }
+    } else if (pick.kind === 'gate_rect') {
+      const gate = doc.value.catastrophe.gates.find((g) => g.id === pick.gateId);
+      if (gate) {
+        pushHistory();
+        gate.x = x;
+        gate.y = y;
+        gate.w = w;
+        gate.h = h;
+        notify(`已设定闸门「${gate.name}」${w}×${h}`);
+      }
+    }
+    catPickDragStart = null;
+    catPickDragEnd = null;
+    catPickRequest.value = null;
+    draw();
+    return;
+  }
   if (
     isDrawing.value &&
     activeTool.value === 'colliders' &&
@@ -1349,6 +1587,14 @@ function onWindowBlur(): void {
   shiftHeld.value = false;
   isPanning.value = false;
   isRightErasing.value = false;
+  if (catPickDragStart) {
+    catPickDragEnd = {
+      x: snapGrid.value ? Math.round(wp.x / 32) * 32 : Math.round(wp.x),
+      y: snapGrid.value ? Math.round(wp.y / 32) * 32 : Math.round(wp.y),
+    };
+    draw();
+    return;
+  }
   if (isDrawing.value) {
     isDrawing.value = false;
     lastBrushCell = null;
@@ -1482,9 +1728,13 @@ function downloadJson(filename: string, data: unknown): void {
 }
 
 function exportTiled(): void {
-  const tiled = exportToTiledJson(doc.value);
-  downloadJson(`${doc.value.id}.tmj.json`, tiled);
-  notify('已导出 Tiled JSON (.tmj.json)');
+  try {
+    const tiled = exportToTiledJson(doc.value);
+    downloadJson(`${doc.value.id}.tmj.json`, tiled);
+    notify('已导出 Tiled JSON (.tmj.json)');
+  } catch (error) {
+    notify(error instanceof Error ? error.message : '导出失败，请检查地图配置');
+  }
 }
 
 function exportNative(): void {
@@ -1514,6 +1764,15 @@ function handleFileImport(e: Event): void {
 }
 
 function handlePlaytest(): void {
+  if (doc.value.catastrophe) {
+    try {
+      validateCatastropheDefinition(doc.value.catastrophe);
+    } catch (error) {
+      showCatastropheEditor.value = true;
+      notify(error instanceof Error ? error.message : '请修复灾变配置后再试玩');
+      return;
+    }
+  }
   showPlaytestModal.value = true;
 }
 
@@ -1585,20 +1844,31 @@ function draw(): void {
   const ts = doc.value.tileSize;
   const wg = ensureWallGrid(doc.value);
 
-  // 1. Ground tiles
+  // 1. Ground tiles (AoE2 式层级边缘自动混合)
+  const getGroundKey = (nx: number, ny: number): string | undefined => {
+    if (nx < 0 || ny < 0 || nx >= doc.value.cols || ny >= doc.value.rows) return undefined;
+    return doc.value.ground[ny * doc.value.cols + nx];
+  };
+  const getGroundImg = (tKey: string): CanvasImageSource | null => {
+    const src = tileSrcMap.get(tKey);
+    return src ? getImage(src) : null;
+  };
   for (let r = 0; r < doc.value.rows; r++) {
     for (let c = 0; c < doc.value.cols; c++) {
-      const key = doc.value.ground[r * doc.value.cols + c];
-      const src = tileSrcMap.get(key);
-      const img = src ? getImage(src) : null;
+      const rawKey = doc.value.ground[r * doc.value.cols + c];
+      const { baseKey, rotDeg } = parseTileKey(rawKey);
+      const img = getGroundImg(baseKey);
       if (img) {
-        ctx.drawImage(img, c * ts, r * ts, ts, ts);
+        drawRotatedImage(ctx, img, c * ts, r * ts, ts, rotDeg);
+        drawTileBlendEdges(ctx, c, r, ts, rawKey, getGroundKey, getGroundImg);
       } else {
         ctx.fillStyle = '#23272c';
         ctx.fillRect(c * ts, r * ts, ts, ts);
       }
     }
   }
+  // 世界级大尺度脏污/明暗斑块（消除重复格感）
+  drawMacroVariation(ctx, 0, 0, doc.value.cols * ts, doc.value.rows * ts);
 
   // 2. Grid lines
   if (showGrid.value) {
@@ -1773,7 +2043,7 @@ function draw(): void {
     }
   }
 
-  // 8. Doors (Wood & Iron, 1-tile single & 2-tile double visual preview)
+  // 8. Doors (Wood & Iron, 1-tile single & 2-tile double — matches BootScene weathered pixel art)
   for (const d of doc.value.doors) {
     const isIron = d.doorKind === 'iron';
     const isV = d.side === 'left' || d.side === 'right';
@@ -1784,30 +2054,126 @@ function draw(): void {
     const x = d.x - dw / 2;
     const y = d.y - dh / 2;
 
-    // Frame + door body
-    ctx.fillStyle = isIron ? '#262f38' : '#3f2614';
+    // Grounded threshold shadow + sill
+    ctx.fillStyle = 'rgba(11,13,16,0.38)';
+    ctx.fillRect(x - (isV ? 5 : 0), y - (isV ? 0 : 5), dw + (isV ? 10 : 0), dh + (isV ? 0 : 10));
+    ctx.fillStyle = '#2d333b';
+    ctx.fillRect(x - (isV ? 3 : 0), y - (isV ? 0 : 3), dw + (isV ? 6 : 0), dh + (isV ? 0 : 6));
+
+    // Crisp outer outline
+    ctx.fillStyle = '#17130f';
     ctx.fillRect(x, y, dw, dh);
-    ctx.fillStyle = isIron ? '#52606e' : '#7c502d';
-    ctx.fillRect(x + 2, y + 2, dw - 4, dh - 4);
-    // Double-leaf center seam
-    if (tiles === 2) {
-      ctx.fillStyle = '#181c20';
-      if (isV) ctx.fillRect(x + 2, d.y - 1, dw - 4, 2);
-      else ctx.fillRect(d.x - 1, y + 2, 2, dh - 4);
-    }
-    // Hazard stripe on iron doors
-    if (isIron) {
-      ctx.fillStyle = '#d99b26';
-      if (isV) {
-        for (let sy = y + 6; sy < y + dh - 8; sy += 12) ctx.fillRect(x + dw - 5, sy, 3, 5);
+
+    const leaves = tiles === 2 ? [0, 64] : [0];
+    for (let li = 0; li < leaves.length; li++) {
+      const lx = isV ? x : x + leaves[li];
+      const ly = isV ? y + leaves[li] : y;
+      const lw = isV ? dw : 64;
+      const lh = isV ? 64 : dh;
+      const handleAtEnd = li === 0;
+
+      if (!isIron) {
+        const plankColors = ['#6e4727', '#7e532e', '#623e21', '#764c29'];
+        ctx.fillStyle = '#2c1b0e';
+        ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
+        if (!isV) {
+          for (let i = 0; i < 4; i++) {
+            const px = lx + 2 + i * 15;
+            ctx.fillStyle = plankColors[i];
+            ctx.fillRect(px, ly + 2, 14, lh - 4);
+            ctx.fillStyle = 'rgba(168,118,74,0.55)';
+            ctx.fillRect(px, ly + 2, 14, 2);
+            ctx.fillStyle = 'rgba(42,24,11,0.45)';
+            ctx.fillRect(px, ly + lh - 5, 14, 3);
+          }
+          ctx.fillStyle = '#462c16';
+          ctx.fillRect(lx + 2, ly + 11, lw - 4, 5);
+          const hx = handleAtEnd ? lx + 2 : lx + lw - 16;
+          ctx.fillStyle = '#2b3036';
+          ctx.fillRect(hx, ly + 4, 14, 4);
+          ctx.fillRect(hx, ly + lh - 8, 14, 4);
+          const kx = handleAtEnd ? lx + lw - 12 : lx + 5;
+          ctx.fillStyle = '#dba93f';
+          ctx.fillRect(kx, ly + 10, 7, 8);
+        } else {
+          for (let i = 0; i < 4; i++) {
+            const py = ly + 2 + i * 15;
+            ctx.fillStyle = plankColors[i];
+            ctx.fillRect(lx + 2, py, lw - 4, 14);
+            ctx.fillStyle = 'rgba(168,118,74,0.55)';
+            ctx.fillRect(lx + 2, py, 2, 14);
+            ctx.fillStyle = 'rgba(42,24,11,0.45)';
+            ctx.fillRect(lx + lw - 5, py, 3, 14);
+          }
+          ctx.fillStyle = '#462c16';
+          ctx.fillRect(lx + 11, ly + 2, 5, lh - 4);
+          const hy = handleAtEnd ? ly + 2 : ly + lh - 16;
+          ctx.fillStyle = '#2b3036';
+          ctx.fillRect(lx + 4, hy, 4, 14);
+          ctx.fillRect(lx + lw - 8, hy, 4, 14);
+          const ky = handleAtEnd ? ly + lh - 12 : ly + 5;
+          ctx.fillStyle = '#dba93f';
+          ctx.fillRect(lx + 10, ky, 8, 7);
+        }
       } else {
-        for (let sx = x + 6; sx < x + dw - 8; sx += 12) ctx.fillRect(sx, y + dh - 5, 5, 3);
+        ctx.fillStyle = '#222a33';
+        ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
+        ctx.fillStyle = '#4b5967';
+        ctx.fillRect(lx + 2, ly + 2, lw - 4, lh - 4);
+        if (!isV) {
+          ctx.fillStyle = 'rgba(124,142,158,0.7)';
+          ctx.fillRect(lx + 2, ly + 2, lw - 4, 2);
+          ctx.fillStyle = '#35404b';
+          ctx.fillRect(lx + 5, ly + 6, lw - 10, lh - 13);
+          ctx.fillStyle = '#556473';
+          ctx.fillRect(lx + 6, ly + 7, lw - 12, lh - 15);
+          ctx.fillStyle = '#1f3640';
+          ctx.fillRect(lx + (handleAtEnd ? 18 : 28), ly + 9, 14, 6);
+          ctx.fillStyle = '#1c1917';
+          ctx.fillRect(lx + 4, ly + lh - 6, lw - 8, 4);
+          ctx.fillStyle = '#d99b26';
+          for (let sx = lx + 5; sx < lx + lw - 9; sx += 9) ctx.fillRect(sx, ly + lh - 5, 5, 2);
+          const kx = handleAtEnd ? lx + lw - 12 : lx + 5;
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(kx, ly + 10, 6, 7);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(lx + (handleAtEnd ? lw - 16 : 13), ly + 3, 3, 3);
+        } else {
+          ctx.fillStyle = 'rgba(124,142,158,0.7)';
+          ctx.fillRect(lx + 2, ly + 2, 2, lh - 4);
+          ctx.fillStyle = '#35404b';
+          ctx.fillRect(lx + 6, ly + 5, lw - 13, lh - 10);
+          ctx.fillStyle = '#556473';
+          ctx.fillRect(lx + 7, ly + 6, lw - 15, lh - 12);
+          ctx.fillStyle = '#1f3640';
+          ctx.fillRect(lx + 9, ly + (handleAtEnd ? 18 : 28), 6, 14);
+          ctx.fillStyle = '#1c1917';
+          ctx.fillRect(lx + lw - 6, ly + 4, 4, lh - 8);
+          ctx.fillStyle = '#d99b26';
+          for (let sy = ly + 5; sy < ly + lh - 9; sy += 9) ctx.fillRect(lx + lw - 5, sy, 2, 5);
+          const ky = handleAtEnd ? ly + lh - 12 : ly + 5;
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(lx + 10, ky, 7, 6);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(lx + 3, ly + (handleAtEnd ? lh - 16 : 13), 3, 3);
+        }
       }
     }
+
+    // Center seam on double-leaf doors
+    if (tiles === 2) {
+      ctx.fillStyle = '#17130f';
+      if (isV) ctx.fillRect(x + 1, d.y - 1, dw - 2, 2);
+      else ctx.fillRect(d.x - 1, y + 1, 2, dh - 2);
+    }
+
+    // Subtle editor label pill
+    ctx.fillStyle = 'rgba(15,23,42,0.72)';
+    ctx.fillRect(d.x - 18, d.y - 7, 36, 13);
     ctx.fillStyle = isIron ? '#e2e8f0' : '#f3c64f';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`${tiles}格${isIron ? '铁' : '木'}`, d.x, d.y + 4);
+    ctx.fillText(`${tiles}格${isIron ? '铁' : '木'}`, d.x, d.y + 3);
   }
 
   // 9. Loot containers
@@ -2161,6 +2527,8 @@ function draw(): void {
     }
   }
 
+  drawCatastropheOverlay(ctx);
+
   // Border
   ctx.strokeStyle = '#3b4858';
   ctx.lineWidth = 3;
@@ -2171,7 +2539,7 @@ function draw(): void {
 function isTypingInInput(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -2195,6 +2563,8 @@ function onKeyDown(e: KeyboardEvent): void {
     brushSize.value = brushSize.value === 5 ? 3 : 1;
   } else if (e.key === ']') {
     brushSize.value = brushSize.value === 1 ? 3 : 5;
+  } else if (e.key.toLowerCase() === 'r' && activeTool.value === 'ground') {
+    rotateGroundTile();
   }
 }
 function onKeyUp(e: KeyboardEvent): void {
@@ -2209,6 +2579,8 @@ function onResize(): void {
 }
 
 watch([showGrid, showHitboxes, showDoorClear, showBfsOverlay, brushSize], draw);
+watch([showCatastropheEditor, showCatastropheOverlay], () => { void nextTick(draw); });
+watch(() => doc.value.catastrophe, draw, { deep: true });
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
@@ -2253,6 +2625,7 @@ onUnmounted(() => {
       </div>
 
       <div class="tb-right">
+        <button class="tb-btn catastrophe-toggle" :class="{ selected: showCatastropheEditor }" @click="showCatastropheEditor = !showCatastropheEditor">⚡ 触发器</button>
         <button class="tb-btn" @click="showFactionModal = true">阵营 ({{ factions.length }})</button>
         <button class="tb-btn accent-blue" @click="openDatabaseModal">
           蓝图库 ({{ prefabDb.length }})
@@ -2268,7 +2641,7 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <div class="ed-body">
+    <div class="ed-body" :class="{ 'catastrophe-active': showCatastropheEditor }">
       <!-- Left Palette -->
       <aside class="ed-palette">
         <div class="tool-tabs">
@@ -2289,6 +2662,7 @@ onUnmounted(() => {
             <button :class="{ active: groundSubMode === 'brush' }" @click="groundSubMode = 'brush'">笔刷</button>
             <button :class="{ active: groundSubMode === 'rect' }" @click="groundSubMode = 'rect'">拉矩形</button>
             <button :class="{ active: groundSubMode === 'fill' }" @click="groundSubMode = 'fill'">油漆桶</button>
+            <button title="快捷键 R 旋转地砖 90°" @click="rotateGroundTile">↻ {{ groundRotDeg }}°</button>
           </div>
           <div v-if="groundSubMode === 'brush'" class="submode-row">
             <span class="sub-lbl">笔刷</span>
@@ -2302,7 +2676,6 @@ onUnmounted(() => {
           <div class="submode-row">
             <button :class="{ active: wallSubMode === 'line' }" @click="wallSubMode = 'line'">拉墙</button>
             <button :class="{ active: wallSubMode === 'box' }" @click="wallSubMode = 'box'">框墙</button>
-            <button :class="{ active: wallSubMode === 'room' }" @click="wallSubMode = 'room'">一键房间</button>
           </div>
           <div class="submode-row">
             <button
@@ -2519,6 +2892,7 @@ onUnmounted(() => {
         </div>
         <div class="canvas-hud">
           <span>缩放 {{ Math.round(zoom * 100) }}%</span>
+          <span v-if="hoverWorld">坐标 {{ Math.round(hoverWorld.x) }}, {{ Math.round(hoverWorld.y) }}</span>
           <span v-if="selectedPropHasVariants" class="hud-highlight">滚轮切视角 · Ctrl+滚轮缩放 · Space+拖拽平移 · 右键擦除</span>
           <span v-else>Space+拖拽 / 中键 平移 · 滚轮缩放 · Ctrl+Z 撤销 · [ / ] 笔刷大小 · 右键擦除</span>
         </div>
@@ -2828,6 +3202,22 @@ onUnmounted(() => {
           <button class="ins-btn danger" @click="clearCurrentLayer">清空当前图层</button>
         </div>
       </aside>
+
+      <!-- Bottom-Docked AoE2-Style Catastrophe Trigger Workbench -->
+      <CatastropheEditor
+        v-if="showCatastropheEditor"
+        :document="doc"
+        :show-overlay="showCatastropheOverlay"
+        :pick-request="catPickRequest"
+        @before-change="pushHistory"
+        @change="draw"
+        @load-default="loadDefaultCatastrophe"
+        @locate="locateCatastrophe"
+        @overlay="showCatastropheOverlay = $event"
+        @pick="catPickRequest = $event; draw()"
+        @select-trigger="catSelectedTriggerId = $event; draw()"
+        @close="showCatastropheEditor = false; catPickRequest = null"
+      />
     </div>
 
     <!-- Global Faction Group Manager Modal -->
@@ -3077,6 +3467,14 @@ onUnmounted(() => {
   grid-template-columns: 264px 1fr 240px;
   min-height: 0;
 }
+.ed-body.catastrophe-active {
+  grid-template-columns: 264px minmax(180px, 1fr) 264px;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.catastrophe-toggle { color: #ffd5a3; border-color: #915f31; }
+.catastrophe-toggle.selected { background: #6b3c19; }
+.ed-toolbar { flex-wrap: wrap; height: auto; min-height: 48px; padding-top: 5px; padding-bottom: 5px; }
+.tb-right { flex-wrap: wrap; }
 .ed-palette {
   background: #12171e;
   border-right: 1px solid #26303c;
