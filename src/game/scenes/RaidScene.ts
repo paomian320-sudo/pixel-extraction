@@ -14,6 +14,7 @@ import {
   SMUGGLER_ENEMY_CONFIG,
   SNIPER_ENEMY_CONFIG,
   WASTELAND_HOUND_CONFIG,
+  ZOMBIE_ENEMY_CONFIG,
 } from '@/config/enemyConfig';
 import {
   CONTAINER_LOOT_CONFIG,
@@ -116,6 +117,7 @@ type EnemyRank =
   | 'sniper'
   | 'shield'
   | 'raider_chief'
+  | 'zombie'
   | 'dazhuang'
   | 'wasteland_hound'
   | 'acid_sac_beast'
@@ -203,6 +205,8 @@ interface EnemyEntity {
   chargeStartY?: number;
   chargeCooldownUntil?: number;
   chargeTelegraph?: Phaser.GameObjects.Graphics | null;
+  zombieStage?: 0 | 1 | 2;
+  zombieTransUntil?: number;
   chargeDustAt?: number;
   alertUntil?: number;
   pathNext?: { x: number; y: number } | null;
@@ -1049,31 +1053,44 @@ export class RaidScene extends Phaser.Scene {
     const isSniper = e.rank === 'sniper';
     const isShield = e.rank === 'shield';
     const isChief = e.rank === 'raider_chief';
+    const isZombie = e.rank === 'zombie';
     const rawName =
       e.rank === 'boss'
         ? '首领·铁砧'
         : isChief
           ? '装甲掠夺者首领'
-          : isHeavyGunner
-            ? '重机枪兵'
-            : isSniper
-              ? '狙击手'
-              : isShield
-                ? '盾牌兵'
-                : e.rank === 'mercenary'
-                  ? '精英佣兵'
-                  : e.rank === 'smuggler'
-                    ? '走私客'
-                    : isMilitiaPipe
-                      ? '民兵·钢管'
-                      : isMilitiaBat
-                        ? '民兵·狼牙棒'
-                        : '拾荒者';
+          : isZombie
+            ? e.zombieStage === 2
+              ? '爬行丧尸'
+              : e.zombieStage === 1
+                ? '断臂丧尸'
+                : '丧尸'
+            : isHeavyGunner
+              ? '重机枪兵'
+              : isSniper
+                ? '狙击手'
+                : isShield
+                  ? '盾牌兵'
+                  : e.rank === 'mercenary'
+                    ? '精英佣兵'
+                    : e.rank === 'smuggler'
+                      ? '走私客'
+                      : isMilitiaPipe
+                        ? '民兵·钢管'
+                        : isMilitiaBat
+                          ? '民兵·狼牙棒'
+                          : '拾荒者';
     const avatarSrc = isHeavyGunner
       ? '/assets/sprites/heavy_gunner.png'
       : isChief
         ? '/assets/sprites/raider_chief.png'
-        : isSniper
+        : isZombie
+          ? e.zombieStage === 2
+            ? '/assets/sprites/zombie_crawler_crawl.png'
+            : e.zombieStage === 1
+              ? '/assets/sprites/zombie_one_arm_walk.png'
+              : '/assets/sprites/zombie_normal_idle.png'
+          : isSniper
           ? '/assets/sprites/enemy_sniper.png'
           : isShield
             ? '/assets/sprites/enemy_shield.png'
@@ -2218,6 +2235,7 @@ export class RaidScene extends Phaser.Scene {
     const isSniper = rank === 'sniper';
     const isShield = rank === 'shield';
     const isChief = rank === 'raider_chief';
+    const isZombie = rank === 'zombie';
     const isDazhuang = rank === 'dazhuang';
     const isHound = rank === 'wasteland_hound';
     const isAcidBeast = rank === 'acid_sac_beast';
@@ -2234,7 +2252,9 @@ export class RaidScene extends Phaser.Scene {
           ? 'enemy_shield_idle'
           : isChief
             ? 'raider_chief_idle'
-            : isDazhuang
+            : isZombie
+              ? 'zombie_normal_idle'
+              : isDazhuang
         ? 'dazhuang_idle'
         : isHound
           ? 'wasteland_hound_idle'
@@ -2281,7 +2301,9 @@ export class RaidScene extends Phaser.Scene {
           ? SHIELD_ENEMY_CONFIG.defaultScale
           : isChief
             ? RAIDER_CHIEF_CONFIG.defaultScale
-            : isDazhuang
+            : isZombie
+              ? ZOMBIE_ENEMY_CONFIG.defaultScale
+              : isDazhuang
         ? RAID_COMBAT_CONFIG.dazhuang.defaultScale
         : isHound
           ? WASTELAND_HOUND_CONFIG.defaultScale
@@ -2316,7 +2338,7 @@ export class RaidScene extends Phaser.Scene {
     else if (isSniper || isShield || isChief) sprite.setOrigin(0.5, 0.9306);
     else if (isNest) sprite.setOrigin(0.5, 0.9286);
     else if (isBlackBug || isRedBug) sprite.setOrigin(0.5, 0.875);
-    else if (isHound || isAcidBeast || isCrawler) sprite.setOrigin(0.5, 0.8929);
+    else if (isHound || isAcidBeast || isCrawler || isZombie) sprite.setOrigin(0.5, 0.8929);
     if (rank === 'mercenary') sprite.setTint(0x9bc4ff);
     if (rank === 'boss') sprite.setTint(0xffb86c);
     if (isSmuggler) sprite.setTint(0xf3c64f);
@@ -2328,6 +2350,9 @@ export class RaidScene extends Phaser.Scene {
     } else if (isBlackBug || isRedBug) {
       sprite.body?.setSize(38, 24);
       sprite.body?.setOffset(13, 32);
+    } else if (isZombie) {
+      sprite.body?.setSize(42, 28);
+      sprite.body?.setOffset(43, 72);
     } else if (isHeavyGunner) {
       sprite.body?.setSize(52, 34);
       sprite.body?.setOffset(54, 86);
@@ -2395,6 +2420,8 @@ export class RaidScene extends Phaser.Scene {
         ? hgCfg.hp
         : isChief
         ? RAIDER_CHIEF_CONFIG.hp
+        : isZombie
+        ? ZOMBIE_ENEMY_CONFIG.hp
         : isSniper
         ? SNIPER_ENEMY_CONFIG.hp
         : isShield
@@ -2439,6 +2466,8 @@ export class RaidScene extends Phaser.Scene {
         ? hgCfg.bulletDamage
         : isChief
         ? RAIDER_CHIEF_CONFIG.bulletDamage
+        : isZombie
+        ? ZOMBIE_ENEMY_CONFIG.damage
         : isSniper
         ? SNIPER_ENEMY_CONFIG.bulletDamage
         : isShield
@@ -2478,6 +2507,8 @@ export class RaidScene extends Phaser.Scene {
         ? hgCfg.bulletPenLevel
         : isChief
         ? RAIDER_CHIEF_CONFIG.bulletPenLevel
+        : isZombie
+        ? ZOMBIE_ENEMY_CONFIG.penLevel
         : isSniper
         ? SNIPER_ENEMY_CONFIG.bulletPenLevel
         : isShield
@@ -2500,6 +2531,8 @@ export class RaidScene extends Phaser.Scene {
       ? hgCfg.chaseSpeed
       : isChief
       ? RAIDER_CHIEF_CONFIG.chaseSpeed
+      : isZombie
+      ? ZOMBIE_ENEMY_CONFIG.chaseSpeed
       : isSniper
       ? SNIPER_ENEMY_CONFIG.chaseSpeed
       : isShield
@@ -2521,6 +2554,8 @@ export class RaidScene extends Phaser.Scene {
       ? hgCfg.patrolSpeed
       : isChief
       ? RAIDER_CHIEF_CONFIG.patrolSpeed
+      : isZombie
+      ? ZOMBIE_ENEMY_CONFIG.patrolSpeed
       : isSniper
       ? SNIPER_ENEMY_CONFIG.patrolSpeed
       : isShield
@@ -2552,6 +2587,8 @@ export class RaidScene extends Phaser.Scene {
       ? hgCfg.attackRangePx
       : isChief
       ? RAIDER_CHIEF_CONFIG.attackRangePx
+      : isZombie
+      ? ZOMBIE_ENEMY_CONFIG.attackRangePx
       : isSniper
       ? SNIPER_ENEMY_CONFIG.attackRangePx
       : isShield
@@ -2569,6 +2606,8 @@ export class RaidScene extends Phaser.Scene {
       ? SHIELD_ENEMY_CONFIG.knockbackPx
       : isChief
       ? RAIDER_CHIEF_CONFIG.cleaveKnockbackPx
+      : isZombie
+      ? ZOMBIE_ENEMY_CONFIG.knockbackPx
       : isMilitiaPipe
       ? mCfg.pipe.knockbackPx
       : isMilitiaBat
@@ -2581,6 +2620,8 @@ export class RaidScene extends Phaser.Scene {
         ? hgCfg.fireIntervalMs
         : isChief
         ? RAIDER_CHIEF_CONFIG.shootCooldownMs
+        : isZombie
+        ? ZOMBIE_ENEMY_CONFIG.attackCooldownMs
         : isSniper
         ? SNIPER_ENEMY_CONFIG.fireIntervalMs
         : isShield
@@ -2612,6 +2653,8 @@ export class RaidScene extends Phaser.Scene {
         ? SNIPER_ENEMY_CONFIG.armorDurability
         : isShield
         ? SHIELD_ENEMY_CONFIG.armorDurability
+        : isZombie
+        ? 0
         : rank === 'boss'
         ? eCfg.boss.armorDurability
         : rank === 'mercenary'
@@ -2655,6 +2698,8 @@ export class RaidScene extends Phaser.Scene {
         ? `🔥 重机枪兵 Lv${armorLevel}`
         : isChief
         ? `💀 装甲掠夺者首领 Lv${armorLevel}`
+        : isZombie
+        ? `🧟 丧尸 Lv${armorLevel}`
         : isSniper
         ? `🎯 狙击手 Lv${armorLevel}`
         : isShield
@@ -2908,6 +2953,11 @@ export class RaidScene extends Phaser.Scene {
     for (let i = 0; i < Phaser.Math.Between(rcRange[0], rcRange[1]); i++) {
       const [cx, cy] = this.findEnemySpawn(1650);
       this.spawnEnemy(cx, cy, 'raider_chief');
+    }
+    const zbRange = ZOMBIE_ENEMY_CONFIG.spawnCountRange;
+    for (let i = 0; i < Phaser.Math.Between(zbRange[0], zbRange[1]); i++) {
+      const [zx, zy] = this.findEnemySpawn(700);
+      this.spawnEnemy(zx, zy, 'zombie');
     }
 
     // 6. 刷新变异生物（荒原猎犬 / 酸液囊兽 / 腐肉爬行者）
@@ -5293,6 +5343,12 @@ export class RaidScene extends Phaser.Scene {
     if (r === 'raider_chief') {
       return { cx: sp.x, cy: sp.y - 58 * scY, rx: 36 * scX, ry: 56 * scY };
     }
+    if (r === 'zombie') {
+      if (e.zombieStage === 2) {
+        return { cx: sp.x, cy: sp.y - 22 * scY, rx: 34 * scX, ry: 22 * scY };
+      }
+      return { cx: sp.x, cy: sp.y - 44 * scY, rx: 28 * scX, ry: 44 * scY };
+    }
     if (r === 'dazhuang') {
       return { cx: sp.x, cy: sp.y - 44 * scY, rx: 30 * scX, ry: 48 * scY };
     }
@@ -5526,7 +5582,8 @@ export class RaidScene extends Phaser.Scene {
       rank === 'burrow_red_bug' ||
       rank === 'sniper' ||
       rank === 'shield' ||
-      rank === 'raider_chief'
+      rank === 'raider_chief' ||
+      rank === 'zombie'
     ) {
       const deathKey =
         rank === 'burrow_nest'
@@ -5535,7 +5592,13 @@ export class RaidScene extends Phaser.Scene {
             ? 'enemy_sniper_death'
             : rank === 'shield'
               ? 'enemy_shield_death'
-              : `${rank}_death`;
+              : rank === 'zombie'
+                ? enemy.zombieStage === 2
+                  ? 'zombie_crawler_death'
+                  : enemy.zombieStage === 1
+                    ? 'zombie_one_arm_death'
+                    : 'zombie_normal_death'
+                : `${rank}_death`;
       if (this.anims.exists(deathKey)) {
         const corpse = this.add
           .sprite(ex, ey, deathKey, 0)
@@ -7179,6 +7242,168 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
+  private spawnZombieSeverVfx(x: number, y: number, partKey: 'zombie_detached_arm' | 'zombie_detached_leg', flipDir: number): void {
+    // 断肢飞溅特效帧
+    if (this.anims.exists('zombie_sever_fx') || this.anims.exists('zombie_sever_effect')) {
+      const fxKey = this.anims.exists('zombie_sever_effect') ? 'zombie_sever_effect' : 'zombie_sever_fx';
+      const fx = this.add.sprite(x, y - 34, fxKey, 0).setDepth(y + 10).setScale(1.1);
+      fx.play(fxKey, true);
+      fx.once('animationcomplete', () => fx.destroy());
+    }
+    // 断掉的手臂 / 大腿抛物线飞出并留在地面淡出
+    if (this.textures.exists(partKey)) {
+      const part = this.add.image(x, y - 30, partKey).setDepth(y + 8).setScale(1.2);
+      const landX = x + flipDir * Phaser.Math.Between(36, 72);
+      const landY = y + Phaser.Math.Between(-8, 18);
+      this.tweens.add({
+        targets: part,
+        x: landX,
+        y: landY - 18,
+        angle: flipDir * Phaser.Math.Between(220, 420),
+        duration: 240,
+        ease: 'Cubic.easeOut',
+        onComplete: () => {
+          this.tweens.add({
+            targets: part,
+            y: landY,
+            duration: 160,
+            ease: 'Bounce.easeOut',
+            onComplete: () => {
+              part.setDepth(landY - 4);
+              this.tweens.add({
+                targets: part,
+                alpha: 0,
+                delay: 4500,
+                duration: 1200,
+                onComplete: () => part.destroy(),
+              });
+            },
+          });
+        },
+      });
+    }
+  }
+
+  private updateZombieAI(enemy: EnemyEntity, time: number, dist: number, slowMult: number): void {
+    const cfg = ZOMBIE_ENEMY_CONFIG;
+    const stage: 0 | 1 | 2 = enemy.zombieStage ?? 0;
+    const hpRatio = enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 0;
+
+    // 1. 阶段断肢进化判定（完整 → 断臂 → 断腿爬行）
+    if (stage === 0 && hpRatio <= cfg.oneArmHpRatio) {
+      enemy.zombieStage = 1;
+      enemy.zombieTransUntil = time + 420;
+      enemy.sprite.setVelocity(0, 0);
+      if (this.anims.exists('zombie_one_arm_sever')) {
+        enemy.sprite.play('zombie_one_arm_sever', true);
+      }
+      const dir = this.playerRig.x >= enemy.sprite.x ? -1 : 1;
+      this.spawnZombieSeverVfx(enemy.sprite.x, enemy.sprite.y, 'zombie_detached_arm', dir);
+      enemy.labelText.setText(enemy.labelText.text.replace('丧尸', '断臂丧尸'));
+      return;
+    }
+    if (stage === 1 && hpRatio <= cfg.crawlerHpRatio) {
+      enemy.zombieStage = 2;
+      enemy.zombieTransUntil = time + 520;
+      enemy.chaseSpeed = cfg.crawlerSpeed;
+      enemy.damage = cfg.crawlerDamage;
+      enemy.sprite.setVelocity(0, 0);
+      if (this.anims.exists('zombie_crawler_collapse')) {
+        enemy.sprite.play('zombie_crawler_collapse', true);
+      }
+      const dir = this.playerRig.x >= enemy.sprite.x ? -1 : 1;
+      this.spawnZombieSeverVfx(enemy.sprite.x, enemy.sprite.y, 'zombie_detached_leg', dir);
+      enemy.labelText.setText(enemy.labelText.text.replace('断臂丧尸', '爬行丧尸').replace('丧尸', '爬行丧尸'));
+      return;
+    }
+
+    // 断肢硬直动画播放期间暂不移动
+    if (enemy.zombieTransUntil && time < enemy.zombieTransUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+
+    const curStage: 0 | 1 | 2 = enemy.zombieStage ?? 0;
+    const walkAnim =
+      curStage === 2 ? 'zombie_crawler_crawl' : curStage === 1 ? 'zombie_one_arm_walk' : 'zombie_normal_walk';
+    const atkAnim =
+      curStage === 2 ? 'zombie_crawler_bite' : curStage === 1 ? 'zombie_one_arm_attack' : 'zombie_normal_attack';
+    const idleAnim =
+      curStage === 2 ? 'zombie_crawler_crawl' : curStage === 1 ? 'zombie_one_arm_walk' : 'zombie_normal_idle';
+
+    // 攻击动画硬直中
+    if (enemy.isAttackingUntil && time < enemy.isAttackingUntil) {
+      enemy.sprite.setVelocity(0, 0);
+      return;
+    }
+
+    const inAggro = dist <= cfg.aggroRangePx || (enemy.alertUntil && time < enemy.alertUntil);
+    if (!inAggro) {
+      enemy.sprite.setVelocity(0, 0);
+      if (this.anims.exists(idleAnim) && enemy.sprite.anims.currentAnim?.key !== idleAnim) {
+        enemy.sprite.play(idleAnim, true);
+      }
+      return;
+    }
+
+    enemy.sprite.setFlipX(this.playerRig.x < enemy.sprite.x);
+    if (dist <= enemy.attackRangePx) {
+      enemy.sprite.setVelocity(0, 0);
+      if (time - enemy.lastShotAt >= enemy.fireIntervalMs) {
+        enemy.lastShotAt = time;
+        enemy.isAttackingUntil = time + 380;
+        if (this.anims.exists(atkAnim)) {
+          enemy.sprite.play(atkAnim, true);
+        }
+        this.time.delayedCall(180, () => {
+          if (this.raidEnded || !enemy.sprite?.active || enemy.hp <= 0) return;
+          const d = Phaser.Math.Distance.Between(
+            enemy.sprite.x,
+            enemy.sprite.y,
+            this.playerRig.x,
+            this.playerRig.y
+          );
+          if (d <= enemy.attackRangePx + 24) {
+            const hit = resolveArmorHit(enemy.damage, enemy.penLevel, this.bodyArmorState);
+            let hpDmg = hit.healthDamage;
+            if (this.time.now < this.emergencyCoatUntil) {
+              hpDmg = Math.max(0, Math.round(hpDmg * 0.5));
+            }
+            if (hit.armorBroken && !this.emergencyCoatUsed && this.armorAffixAgg.emergencyCoatSpeedBonus > 0) {
+              this.emergencyCoatUsed = true;
+              this.emergencyCoatUntil = this.time.now + 4000;
+              eventBus.emit('raid:log', { text: '「应急镀膜」触发！免伤50%并加速 4s', tone: 'info' });
+            }
+            this.lastPlayerDamagedAt = this.time.now;
+            this.hp = Math.max(0, this.hp - hpDmg);
+            this.playerRig.flashHit();
+            const ang = Phaser.Math.Angle.Between(enemy.sprite.x, enemy.sprite.y, this.playerRig.x, this.playerRig.y);
+            this.applyKnockbackSafely(this.playerRig, Math.cos(ang) * enemy.knockbackPx, Math.sin(ang) * enemy.knockbackPx);
+            soundEngine.playHit(hit.penetrated);
+            eventBus.emit('combat:log', {
+              side: 'enemy',
+              actor: enemy.baseLabel ?? (curStage === 2 ? '爬行丧尸' : curStage === 1 ? '断臂丧尸' : '丧尸'),
+              weapon: curStage === 2 ? '撕咬' : '利爪扑击',
+              bulletTier: enemy.penLevel,
+              target: '玩家',
+              penetrated: hit.penetrated,
+              armorDamage: hit.armorDamage,
+              healthDamage: hit.healthDamage,
+              tags: curStage === 2 ? ['爬行撕咬'] : ['近战'],
+            });
+            if (this.hp <= 0) this.finishRaid('kia');
+          }
+        });
+      }
+    } else {
+      const spd = (curStage === 2 ? cfg.crawlerSpeed : enemy.chaseSpeed) * slowMult;
+      this.physics.moveTo(enemy.sprite, this.playerRig.x, this.playerRig.y, spd);
+      if (this.anims.exists(walkAnim) && enemy.sprite.anims.currentAnim?.key !== walkAnim) {
+        enemy.sprite.play(walkAnim, true);
+      }
+    }
+  }
+
   private updateEnemies(time: number): void {
     const mp = useMultiplayerStore();
     const isMpFollower = mp.isMultiplayerRaid && !mp.isHost;
@@ -7384,6 +7609,10 @@ export class RaidScene extends Phaser.Scene {
       }
       if (enemy.rank === 'raider_chief') {
         this.updateRaiderChiefAI(enemy, time, dist, slowMult);
+        continue;
+      }
+      if (enemy.rank === 'zombie') {
+        this.updateZombieAI(enemy, time, dist, slowMult);
         continue;
       }
       if (enemy.rank === 'wasteland_hound') {

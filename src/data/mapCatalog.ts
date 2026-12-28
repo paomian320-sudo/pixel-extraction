@@ -25,6 +25,7 @@ export type SpawnKind =
   | 'sniper'
   | 'shield'
   | 'raider_chief'
+  | 'zombie'
   | 'dazhuang'
   | 'wasteland_hound'
   | 'acid_sac_beast'
@@ -495,6 +496,7 @@ export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [
   { kind: 'sniper', label: '狙击手', color: '#0ea5e9', src: '/assets/sprites/enemy_sniper.png' },
   { kind: 'shield', label: '盾牌兵', color: '#64748b', src: '/assets/sprites/enemy_shield.png' },
   { kind: 'raider_chief', label: '装甲掠夺者首领', color: '#f97316', src: '/assets/sprites/raider_chief.png' },
+  { kind: 'zombie', label: '丧尸 (可断肢)', color: '#65a30d', src: '/assets/sprites/zombie_normal_idle.png', isSheet: true },
   { kind: 'dazhuang', label: '大壮 (精英)', color: '#ef4444', src: '/assets/sprites/dazhuang.png' },
   { kind: 'wasteland_hound', label: '荒原猎犬', color: '#a16207', src: '/assets/sprites/wasteland_hound.png' },
   { kind: 'acid_sac_beast', label: '酸液囊兽', color: '#84cc16', src: '/assets/sprites/acid_sac_beast.png' },

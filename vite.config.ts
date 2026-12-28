@@ -110,6 +110,7 @@ function devPrefabWritebackPlugin(): Plugin {
 export default defineConfig({
   plugins: [vue(), devPrefabWritebackPlugin()],
   server: {
+    host: true,
     port: 5178,
     strictPort: true,
     proxy: {

@@ -97,6 +97,21 @@ export class BootScene extends Phaser.Scene {
 
     // Mutants: 荒原猎犬 / 酸液囊兽 / 腐肉爬行者 (128x112, 4 frames)
     const mutantSheets = [
+      'zombie_normal_idle',
+      'zombie_normal_walk',
+      'zombie_normal_attack',
+      'zombie_normal_hurt',
+      'zombie_normal_death',
+      'zombie_one_arm_sever',
+      'zombie_one_arm_walk',
+      'zombie_one_arm_attack',
+      'zombie_one_arm_hurt',
+      'zombie_one_arm_death',
+      'zombie_crawler_collapse',
+      'zombie_crawler_crawl',
+      'zombie_crawler_bite',
+      'zombie_crawler_hurt',
+      'zombie_crawler_death',
       'wasteland_hound_idle',
       'wasteland_hound_walk',
       'wasteland_hound_run',
@@ -119,10 +134,12 @@ export class BootScene extends Phaser.Scene {
     for (const key of mutantSheets) {
       this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 128, frameHeight: 112 });
     }
-    const acidVfxSheets = ['acid_projectile', 'acid_impact', 'acid_puddle'];
+    const acidVfxSheets = ['acid_projectile', 'acid_impact', 'acid_puddle', 'zombie_sever_effect'];
     for (const key of acidVfxSheets) {
       this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 64, frameHeight: 64 });
     }
+    this.load.image('zombie_detached_arm', '/assets/sprites/zombie_detached_arm.png');
+    this.load.image('zombie_detached_leg', '/assets/sprites/zombie_detached_leg.png');
 
     // Burrow Nest & Bugs + Explosion VFX
     const nestSheets = ['burrow_nest_idle', 'burrow_nest_spawn', 'burrow_nest_destroy'];
@@ -447,6 +464,23 @@ export class BootScene extends Phaser.Scene {
       { key: 'raider_chief_cleave', rate: 8, repeat: 0 },
       { key: 'raider_chief_hurt', rate: 8, repeat: 0 },
       { key: 'raider_chief_death', rate: 8, repeat: 0 },
+      // 丧尸三阶段动画
+      { key: 'zombie_normal_idle', rate: 5, repeat: -1 },
+      { key: 'zombie_normal_walk', rate: 6, repeat: -1 },
+      { key: 'zombie_normal_attack', rate: 9, repeat: 0 },
+      { key: 'zombie_normal_hurt', rate: 9, repeat: 0 },
+      { key: 'zombie_normal_death', rate: 7, repeat: 0 },
+      { key: 'zombie_one_arm_sever', rate: 9, repeat: 0 },
+      { key: 'zombie_one_arm_walk', rate: 6, repeat: -1 },
+      { key: 'zombie_one_arm_attack', rate: 9, repeat: 0 },
+      { key: 'zombie_one_arm_hurt', rate: 9, repeat: 0 },
+      { key: 'zombie_one_arm_death', rate: 7, repeat: 0 },
+      { key: 'zombie_crawler_collapse', rate: 8, repeat: 0 },
+      { key: 'zombie_crawler_crawl', rate: 5, repeat: -1 },
+      { key: 'zombie_crawler_bite', rate: 9, repeat: 0 },
+      { key: 'zombie_crawler_hurt', rate: 9, repeat: 0 },
+      { key: 'zombie_crawler_death', rate: 7, repeat: 0 },
+      { key: 'zombie_sever_effect', rate: 12, repeat: 0 },
     ];
     for (const a of mutantAnims) {
       if (!this.anims.exists(a.key)) {

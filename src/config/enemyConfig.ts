@@ -595,7 +595,41 @@ export const RAIDER_CHIEF_CONFIG = {
   defaultScale: 0.96,
 };
 
-/** 15. 敌人词条刷新概率配置 */
+/** 15. 丧尸（三阶段断肢进化：完整 → 断臂 → 断腿爬行） */
+export const ZOMBIE_ENEMY_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [4, 7] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 165,
+  /** 完整/断臂阶段追击移速（px/s） */
+  chaseSpeed: 68,
+  /** 断腿爬行阶段移速（px/s） */
+  crawlerSpeed: 42,
+  /** 巡逻移速（px/s） */
+  patrolSpeed: 34,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 430,
+  /** 近战抓咬触发距离（px） */
+  attackRangePx: 58,
+  /** 完整阶段近战伤害（× damageMult） */
+  damage: 14,
+  /** 爬行阶段撕咬伤害（× damageMult） */
+  crawlerDamage: 18,
+  /** 等效穿甲等级 */
+  penLevel: 2,
+  /** 近战攻击冷却（ms） */
+  attackCooldownMs: 1100,
+  /** 命中玩家击退距离（px） */
+  knockbackPx: 20,
+  /** 断臂阶段触发血量比例（≤ 65% 触发断臂动画 + 断臂飞溅） */
+  oneArmHpRatio: 0.65,
+  /** 断腿爬行阶段触发血量比例（≤ 30% 触发断腿倒地动画 + 断腿飞溅） */
+  crawlerHpRatio: 0.30,
+  /** 默认体型缩放倍率 */
+  defaultScale: 0.86,
+};
+
+/** 16. 敌人词条刷新概率配置 */
 export const ENEMY_AFFIX_CONFIG = {
   /** 民兵聚堆中指定第 1 名为“民兵小队长”并附带 1 条词条的概率 */
   militiaLeaderChance: 0.7,
