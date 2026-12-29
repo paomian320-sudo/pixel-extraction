@@ -1,3 +1,4 @@
+import { MODERN_EXTERIORS_CURATED_PROPS, MODERN_EXTERIORS_GROUND_TILES } from './modernExteriors';
 import { pushConfigToCloud } from '@/core/cloudDataSync';
 import type { ContainerKind, EquipmentLoadout } from './types';
 import type { DoorSide } from '@/game/map/mapGenerator';
@@ -27,6 +28,8 @@ export type SpawnKind =
   | 'raider_chief'
   | 'zombie'
   | 'pyro'
+  | 'web_spider'
+  | 'jump_spider'
   | 'dazhuang'
   | 'wasteland_hound'
   | 'acid_sac_beast'
@@ -146,12 +149,7 @@ export interface PaletteDoorDef {
   label: string;
 }
 
-export const MAP_DOOR_PALETTE: PaletteDoorDef[] = [
-  { id: 'door_wood_1', kind: 'wood', width: 1, label: '1格木门' },
-  { id: 'door_wood_2', kind: 'wood', width: 2, label: '2格木门' },
-  { id: 'door_iron_1', kind: 'iron', width: 1, label: '1格铁门' },
-  { id: 'door_iron_2', kind: 'iron', width: 2, label: '2格铁门' },
-];
+export const MAP_DOOR_PALETTE: { id: string; kind: 'wood' | 'iron'; width: DoorWidth; label: string }[] = [];
 
 export interface PlacedProp {
   id: string;
@@ -357,6 +355,7 @@ export const MAP_TILE_PALETTE: PaletteTileDef[] = [
   { key: 'tile_asphalt_line_h', label: '横标线', src: '/assets/map/tiles/tile_asphalt_line_h.png' },
   { key: 'tile_asphalt_line_v', label: '竖标线', src: '/assets/map/tiles/tile_asphalt_line_v.png' },
   { key: 'tile_asphalt_crosswalk', label: '斑马线', src: '/assets/map/tiles/tile_asphalt_crosswalk.png' },
+  ...MODERN_EXTERIORS_GROUND_TILES,
 ];
 
 export type WallMaterial = 1 | 2 | 3; // 1 = stone, 2 = wood (destructible), 3 = iron
@@ -369,124 +368,15 @@ export interface PaletteWallMaterialDef {
   destructible?: boolean;
 }
 
-export const MAP_WALL_MATERIAL_PALETTE: PaletteWallMaterialDef[] = [
-  { value: 1, label: '石墙', desc: '坚固不可破', color: '#6c625a' },
-  { value: 2, label: '木墙', desc: '可打烂突破', color: '#8f5e36', destructible: true },
-  { value: 3, label: '铁墙', desc: '重型钢板', color: '#52606e' },
-];
+export const MAP_WALL_MATERIAL_PALETTE: PaletteWallMaterialDef[] = [];
 
-export const MAP_WALL_PALETTE: { key: 'wall_brick_h' | 'wall_brick_v' | 'wall_pillar'; label: string; w: number; h: number; color: string }[] = [
-  { key: 'wall_brick_h', label: '横砖墙 (64×56)', w: 64, h: 56, color: '#6c625a' },
-  { key: 'wall_brick_v', label: '竖砖墙 (28×64)', w: 28, h: 64, color: '#584f48' },
-  { key: 'wall_pillar', label: '转角柱 (32×56)', w: 32, h: 56, color: '#756b62' },
-];
+export const MAP_WALL_PALETTE: { key: 'wall_brick_h' | 'wall_brick_v' | 'wall_pillar'; label: string; w: number; h: number; color: string }[] = [];
 
 export const MAP_PROP_PALETTE: PalettePropDef[] = [
-  // 载具 / 工业设备
-  { key: 'prop_truck_military', label: '军用卡车(斜面)', baseLabel: '军用卡车', variantGroup: 'truck_military', variantLabel: '斜面', src: '/assets/map/props/prop_truck_military.png', hitboxW: 226, hitboxH: 62, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_truck_military_front', label: '军用卡车(竖向)', baseLabel: '军用卡车', variantGroup: 'truck_military', variantLabel: '竖向', src: '/assets/map/props/prop_truck_military_front.png', hitboxW: 88, hitboxH: 204, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_truck_military_side', label: '军用卡车(侧面)', baseLabel: '军用卡车', variantGroup: 'truck_military', variantLabel: '侧面', src: '/assets/map/props/prop_truck_military_side.png', hitboxW: 226, hitboxH: 62, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_car_sedan_h', label: '轿车(横)', baseLabel: '轿车', variantGroup: 'car_sedan', variantLabel: '横', src: '/assets/map/props/prop_car_sedan_h.png', hitboxW: 152, hitboxH: 38, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_car_sedan_v', label: '轿车(竖)', baseLabel: '轿车', variantGroup: 'car_sedan', variantLabel: '竖', src: '/assets/map/props/prop_car_sedan_v.png', hitboxW: 78, hitboxH: 76, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_forklift', label: '废弃叉车(斜面)', baseLabel: '废弃叉车', variantGroup: 'forklift', variantLabel: '斜面', src: '/assets/map/props/prop_forklift.png', hitboxW: 118, hitboxH: 54, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_forklift_h', label: '废弃叉车(侧面)', baseLabel: '废弃叉车', variantGroup: 'forklift', variantLabel: '侧面', src: '/assets/map/props/prop_forklift_h.png', hitboxW: 144, hitboxH: 40, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_forklift_v', label: '废弃叉车(正面)', baseLabel: '废弃叉车', variantGroup: 'forklift', variantLabel: '正面', src: '/assets/map/props/prop_forklift_v.png', hitboxW: 64, hitboxH: 84, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_conveyor', label: '输送带(斜面)', baseLabel: '输送带', variantGroup: 'conveyor', variantLabel: '斜面', src: '/assets/map/props/prop_conveyor.png', hitboxW: 132, hitboxH: 34, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_conveyor_h', label: '输送带(侧面)', baseLabel: '输送带', variantGroup: 'conveyor', variantLabel: '侧面', src: '/assets/map/props/prop_conveyor_h.png', hitboxW: 144, hitboxH: 24, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_conveyor_v', label: '输送带(正面)', baseLabel: '输送带', variantGroup: 'conveyor', variantLabel: '正面', src: '/assets/map/props/prop_conveyor_v.png', hitboxW: 54, hitboxH: 50, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_generator', label: '移动发电机', src: '/assets/map/props/prop_generator.png', hitboxW: 72, hitboxH: 58, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_pipe_bundle', label: '钢管束(斜面)', baseLabel: '钢管束', variantGroup: 'pipe_bundle', variantLabel: '斜面', src: '/assets/map/props/prop_pipe_bundle.png', hitboxW: 118, hitboxH: 38, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_pipe_bundle_h', label: '钢管束(侧面)', baseLabel: '钢管束', variantGroup: 'pipe_bundle', variantLabel: '侧面', src: '/assets/map/props/prop_pipe_bundle_h.png', hitboxW: 126, hitboxH: 22, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_pipe_bundle_v', label: '钢管束(正面)', baseLabel: '钢管束', variantGroup: 'pipe_bundle', variantLabel: '正面', src: '/assets/map/props/prop_pipe_bundle_v.png', hitboxW: 48, hitboxH: 38, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_electrical_cabinet', label: '电气柜(斜面)', baseLabel: '电气柜', variantGroup: 'electrical_cabinet', variantLabel: '斜面', src: '/assets/map/props/prop_electrical_cabinet.png', hitboxW: 56, hitboxH: 76, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_electrical_cabinet_front', label: '电气柜(正面)', baseLabel: '电气柜', variantGroup: 'electrical_cabinet', variantLabel: '正面', src: '/assets/map/props/prop_electrical_cabinet_front.png', hitboxW: 42, hitboxH: 62, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_electrical_cabinet_side', label: '电气柜(侧面)', baseLabel: '电气柜', variantGroup: 'electrical_cabinet', variantLabel: '侧面', src: '/assets/map/props/prop_electrical_cabinet_side.png', hitboxW: 38, hitboxH: 62, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_warehouse_shelf', label: '仓储货架(斜面)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '斜面', src: '/assets/map/props/prop_warehouse_shelf.png', hitboxW: 108, hitboxH: 62, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_warehouse_shelf_front', label: '仓储货架(正面)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '正面', src: '/assets/map/props/prop_warehouse_shelf_front.png', hitboxW: 118, hitboxH: 54, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_warehouse_shelf_side', label: '仓储货架(竖向)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '竖向', src: '/assets/map/props/prop_warehouse_shelf_side.png', hitboxW: 44, hitboxH: 148, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_warehouse_shelf_h', label: '仓储货架(横)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '横版', src: '/assets/map/props/prop_warehouse_shelf_h.png', hitboxW: 116, hitboxH: 36, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-  { key: 'prop_warehouse_shelf_v', label: '仓储货架(竖)', baseLabel: '仓储货架', variantGroup: 'warehouse_shelf', variantLabel: '竖版', src: '/assets/map/props/prop_warehouse_shelf_v.png', hitboxW: 48, hitboxH: 54, group: 'vehicle', badge: '工业', badgeTone: 'cover' },
-
-  // 高掩体
-  { key: 'prop_sandbag_h', label: '沙袋掩体(斜面)', baseLabel: '沙袋掩体', variantGroup: 'sandbag_h', variantLabel: '斜面', src: '/assets/map/props/prop_sandbag_h.png', hitboxW: 96, hitboxH: 24, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_sandbag_h_front', label: '沙袋掩体(正面)', baseLabel: '沙袋掩体', variantGroup: 'sandbag_h', variantLabel: '正面', src: '/assets/map/props/prop_sandbag_h_front.png', hitboxW: 96, hitboxH: 24, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_sandbag_h_side', label: '沙袋掩体(竖墙)', baseLabel: '沙袋掩体', variantGroup: 'sandbag_h', variantLabel: '竖墙', src: '/assets/map/props/prop_sandbag_h_side.png', hitboxW: 32, hitboxH: 106, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_sandbag_corner', label: '转角沙袋(左L)', baseLabel: '转角沙袋', variantGroup: 'sandbag_corner', variantLabel: '左L', src: '/assets/map/props/prop_sandbag_corner.png', hitboxW: 84, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_sandbag_corner_front', label: '转角沙袋(右L)', baseLabel: '转角沙袋', variantGroup: 'sandbag_corner', variantLabel: '右L', src: '/assets/map/props/prop_sandbag_corner_front.png', hitboxW: 84, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_sandbag_corner_side', label: '转角沙袋(侧面)', baseLabel: '转角沙袋', variantGroup: 'sandbag_corner', variantLabel: '侧面', src: '/assets/map/props/prop_sandbag_corner_side.png', hitboxW: 60, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_barrier_concrete', label: '水泥路障', src: '/assets/map/props/prop_barrier_concrete.png', hitboxW: 92, hitboxH: 26, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_barrier_hazard', label: '警示路障', src: '/assets/map/props/prop_barrier_hazard.png', hitboxW: 96, hitboxH: 28, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_barrier_cloth', label: '布围路障', src: '/assets/map/props/prop_barrier_cloth.png', hitboxW: 92, hitboxH: 28, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_pallet_crates', label: '木箱托盘', src: '/assets/map/props/prop_pallet_crates.png', hitboxW: 74, hitboxH: 38, group: 'cover', badge: '掩体', badgeTone: 'cover' },
-
-  // 低矮障碍
-  { key: 'prop_barbed_wire', label: '铁丝网', src: '/assets/map/props/prop_barbed_wire.png', hitboxW: 106, hitboxH: 24, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_hedgehog', label: '拒马', src: '/assets/map/props/prop_hedgehog.png', hitboxW: 48, hitboxH: 32, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_planter', label: '花坛', src: '/assets/map/props/prop_planter.png', hitboxW: 162, hitboxH: 32, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_sandbag_stack', label: '沙袋阵地', src: '/assets/map/props/prop_sandbag_stack.png', hitboxW: 126, hitboxH: 48, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_barrier_striped', label: '条纹混凝土(斜面)', baseLabel: '条纹混凝土', variantGroup: 'barrier_striped', variantLabel: '斜面', src: '/assets/map/props/prop_barrier_striped.png', hitboxW: 122, hitboxH: 30, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_barrier_striped_h', label: '条纹混凝土(侧面)', baseLabel: '条纹混凝土', variantGroup: 'barrier_striped', variantLabel: '侧面', src: '/assets/map/props/prop_barrier_striped_h.png', hitboxW: 128, hitboxH: 24, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_barrier_striped_v', label: '条纹混凝土(正面)', baseLabel: '条纹混凝土', variantGroup: 'barrier_striped', variantLabel: '正面', src: '/assets/map/props/prop_barrier_striped_v.png', hitboxW: 42, hitboxH: 40, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_tire_stack', label: '轮胎掩体(斜面)', baseLabel: '轮胎掩体', variantGroup: 'tire_stack', variantLabel: '斜面', src: '/assets/map/props/prop_tire_stack.png', hitboxW: 98, hitboxH: 52, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_tire_stack_h', label: '轮胎掩体(侧面)', baseLabel: '轮胎掩体', variantGroup: 'tire_stack', variantLabel: '侧面', src: '/assets/map/props/prop_tire_stack_h.png', hitboxW: 116, hitboxH: 36, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_tire_stack_v', label: '轮胎掩体(正面)', baseLabel: '轮胎掩体', variantGroup: 'tire_stack', variantLabel: '正面', src: '/assets/map/props/prop_tire_stack_v.png', hitboxW: 56, hitboxH: 55, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-
-  // 油桶
-  { key: 'prop_barrel_red', label: '红油桶', src: '/assets/map/props/prop_barrel_red.png', hitboxW: 32, hitboxH: 24, group: 'barrel', badge: '可爆', badgeTone: 'danger' },
-  { key: 'prop_barrel_green', label: '绿油桶', src: '/assets/map/props/prop_barrel_green.png', hitboxW: 32, hitboxH: 24, group: 'barrel', badge: '油桶', badgeTone: 'cover' },
-  { key: 'prop_barrel_rust_blue', label: '锈蓝油桶', src: '/assets/map/props/prop_barrel_rust_blue.png', hitboxW: 32, hitboxH: 24, group: 'barrel', badge: '油桶', badgeTone: 'cover' },
-  { key: 'prop_barrel_tipped', label: '倾倒油桶', src: '/assets/map/props/prop_barrel_tipped.png', hitboxW: 34, hitboxH: 24, group: 'barrel', badge: '油桶', badgeTone: 'cover' },
-  { key: 'prop_barrel_cluster', label: '油桶堆', src: '/assets/map/props/prop_barrel_cluster.png', hitboxW: 62, hitboxH: 60, group: 'barrel', badge: '掩体', badgeTone: 'cover' },
-
-  // 地面装饰
-  { key: 'prop_bush_dead', label: '枯灌木', src: '/assets/map/props/prop_bush_dead.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  { key: 'prop_rubble_bricks', label: '碎砖堆', src: '/assets/map/props/prop_rubble_bricks.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  { key: 'prop_rubble_mixed', label: '混合瓦砾', src: '/assets/map/props/prop_rubble_mixed.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  { key: 'prop_tarp_roll', label: '帆布卷', src: '/assets/map/props/prop_tarp_roll.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  { key: 'prop_tire', label: '废轮胎', src: '/assets/map/props/prop_tire.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  { key: 'prop_planks', label: '木板', src: '/assets/map/props/prop_planks.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  { key: 'prop_machinery_rubble', label: '机械废墟', src: '/assets/map/props/prop_machinery_rubble.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  { key: 'prop_concrete_rubble', label: '混凝土废墟', src: '/assets/map/props/prop_concrete_rubble.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '装饰', badgeTone: 'decor', isGround: true },
-  // 荒野植物
-  { key: 'prop_cactus_saguaro', label: '柱状仙人掌', src: '/assets/map/props/prop_cactus_saguaro.png', hitboxW: 26, hitboxH: 22, group: 'cover', badge: '植物', badgeTone: 'cover' },
-  { key: 'prop_cactus_barrel', label: '球形仙人掌', src: '/assets/map/props/prop_cactus_barrel.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
-  { key: 'prop_cactus_dry', label: '枯黄仙人掌', src: '/assets/map/props/prop_cactus_dry.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
-  { key: 'prop_dead_tree', label: '废土枯树', src: '/assets/map/props/prop_dead_tree.png', hitboxW: 32, hitboxH: 26, group: 'cover', badge: '植物', badgeTone: 'cover' },
-  { key: 'prop_tree_stump', label: '断裂树桩', src: '/assets/map/props/prop_tree_stump.png', hitboxW: 28, hitboxH: 22, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_grass_yellow_a', label: '稀疏黄草', src: '/assets/map/props/prop_grass_yellow_a.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
-  { key: 'prop_grass_yellow_b', label: '野草丛(黄)', src: '/assets/map/props/prop_grass_yellow_b.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
-  { key: 'prop_tumbleweed', label: '荒漠风滚草', src: '/assets/map/props/prop_tumbleweed.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '植物', badgeTone: 'decor', isGround: true },
-  // 集装箱（横/竖分组）
-  { key: 'prop_container_red_h', label: '红集装箱(横)', baseLabel: '红集装箱', variantGroup: 'container_red', variantLabel: '横', src: '/assets/map/props/prop_container_red_h.png', hitboxW: 204, hitboxH: 82, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_container_red_v', label: '红集装箱(竖)', baseLabel: '红集装箱', variantGroup: 'container_red', variantLabel: '竖', src: '/assets/map/props/prop_container_red_v.png', hitboxW: 72, hitboxH: 186, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_container_green_h', label: '军绿集装箱(横)', baseLabel: '军绿集装箱', variantGroup: 'container_green', variantLabel: '横', src: '/assets/map/props/prop_container_green_h.png', hitboxW: 204, hitboxH: 82, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  { key: 'prop_container_green_v', label: '军绿集装箱(竖)', baseLabel: '军绿集装箱', variantGroup: 'container_green', variantLabel: '竖', src: '/assets/map/props/prop_container_green_v.png', hitboxW: 72, hitboxH: 186, group: 'vehicle', badge: '掩体', badgeTone: 'cover' },
-  // 木栅栏 / 路牌
-  { key: 'prop_wood_fence_h', label: '破损木栅栏(横)', baseLabel: '破损木栅栏', variantGroup: 'wood_fence', variantLabel: '横', src: '/assets/map/props/prop_wood_fence_h.png', hitboxW: 108, hitboxH: 20, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_wood_fence_v', label: '破损木栅栏(竖)', baseLabel: '破损木栅栏', variantGroup: 'wood_fence', variantLabel: '竖', src: '/assets/map/props/prop_wood_fence_v.png', hitboxW: 16, hitboxH: 112, group: 'low', badge: '低矮', badgeTone: 'low', isLowCover: true },
-  { key: 'prop_sign_radiation', label: '核辐射警告牌', src: '/assets/map/props/prop_sign_radiation.png', hitboxW: 18, hitboxH: 16, group: 'cover', badge: '路标', badgeTone: 'cover' },
-  // 地面贴花（无碰撞）
-  { key: 'prop_tire_tracks', label: '轮胎辙印', src: '/assets/map/props/prop_tire_tracks.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
-  { key: 'prop_blast_crater', label: '弹坑焦痕', src: '/assets/map/props/prop_blast_crater.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
-  { key: 'prop_animal_bones', label: '荒漠白骨', src: '/assets/map/props/prop_animal_bones.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
-  { key: 'prop_spent_shells', label: '散落弹壳', src: '/assets/map/props/prop_spent_shells.png', hitboxW: 0, hitboxH: 0, group: 'decor', badge: '贴花', badgeTone: 'decor', isGround: true },
+  ...MODERN_EXTERIORS_CURATED_PROPS,
 ];
 
-export const MAP_CONTAINER_PALETTE: PaletteContainerDef[] = [
-  { kind: 'trash_bag', label: '垃圾袋', src: '/assets/map/containers/container_trash_bag.png', textureKey: 'container_trash_bag' },
-  { kind: 'parcel_box', label: '快递箱(斜面)', baseLabel: '快递箱', variantGroup: 'parcel_box', variantLabel: '斜面', src: '/assets/map/containers/container_parcel_box.png', textureKey: 'container_parcel_box' },
-  { kind: 'parcel_box', label: '快递箱(正面)', baseLabel: '快递箱', variantGroup: 'parcel_box', variantLabel: '正面', src: '/assets/map/containers/container_parcel_box_front.png', textureKey: 'container_parcel_box_front' },
-  { kind: 'parcel_box', label: '快递箱(侧面)', baseLabel: '快递箱', variantGroup: 'parcel_box', variantLabel: '侧面', src: '/assets/map/containers/container_parcel_box_side.png', textureKey: 'container_parcel_box_side' },
-  { kind: 'locker_cabinet', label: '铁皮柜(斜面)', baseLabel: '铁皮柜', variantGroup: 'locker_cabinet', variantLabel: '斜面', src: '/assets/map/containers/container_locker_cabinet.png', textureKey: 'container_locker_cabinet' },
-  { kind: 'locker_cabinet', label: '铁皮柜(正面)', baseLabel: '铁皮柜', variantGroup: 'locker_cabinet', variantLabel: '正面', src: '/assets/map/containers/container_locker_cabinet_front.png', textureKey: 'container_locker_cabinet_front' },
-  { kind: 'locker_cabinet', label: '铁皮柜(侧面)', baseLabel: '铁皮柜', variantGroup: 'locker_cabinet', variantLabel: '侧面', src: '/assets/map/containers/container_locker_cabinet_side.png', textureKey: 'container_locker_cabinet_side' },
-  { kind: 'military_crate', label: '军用补给箱(斜面)', baseLabel: '军用补给箱', variantGroup: 'military_crate', variantLabel: '斜面', src: '/assets/map/containers/container_military_crate.png', textureKey: 'container_military_crate' },
-  { kind: 'military_crate', label: '军用补给箱(正面)', baseLabel: '军用补给箱', variantGroup: 'military_crate', variantLabel: '正面', src: '/assets/map/containers/container_military_crate_front.png', textureKey: 'container_military_crate_front' },
-  { kind: 'military_crate', label: '军用补给箱(侧面)', baseLabel: '军用补给箱', variantGroup: 'military_crate', variantLabel: '侧面', src: '/assets/map/containers/container_military_crate_side.png', textureKey: 'container_military_crate_side' },
-  { kind: 'high_tier_safe', label: '加密保险箱(斜面)', baseLabel: '加密保险箱', variantGroup: 'high_tier_safe', variantLabel: '斜面', src: '/assets/map/containers/container_high_tier_safe.png', textureKey: 'container_high_tier_safe' },
-  { kind: 'high_tier_safe', label: '加密保险箱(正面)', baseLabel: '加密保险箱', variantGroup: 'high_tier_safe', variantLabel: '正面', src: '/assets/map/containers/container_high_tier_safe_front.png', textureKey: 'container_high_tier_safe_front' },
-  { kind: 'high_tier_safe', label: '加密保险箱(侧面)', baseLabel: '加密保险箱', variantGroup: 'high_tier_safe', variantLabel: '侧面', src: '/assets/map/containers/container_high_tier_safe_side.png', textureKey: 'container_high_tier_safe_side' },
-];
+export const MAP_CONTAINER_PALETTE: PaletteContainerDef[] = [];
 
 export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [
   { kind: 'player_spawn', label: '玩家出生点', color: '#38bdf8', src: '/assets/sprites/operator_base_sheet.png', isSheet: true },
@@ -499,6 +389,8 @@ export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [
   { kind: 'raider_chief', label: '装甲掠夺者首领', color: '#f97316', src: '/assets/sprites/raider_chief.png' },
   { kind: 'zombie', label: '丧尸 (可断肢)', color: '#65a30d', src: '/assets/sprites/zombie_normal_idle.png', isSheet: true },
   { kind: 'pyro', label: '纵火狂 (投弹手)', color: '#f97316', src: '/assets/sprites/enemy_pyro.png' },
+  { kind: 'web_spider', label: '织网蛛 (减速)', color: '#cbd5e1', src: '/assets/sprites/web_spider.png' },
+  { kind: 'jump_spider', label: '跳蛛精英 (飞扑)', color: '#a855f7', src: '/assets/sprites/jump_spider.png' },
   { kind: 'dazhuang', label: '大壮 (精英)', color: '#ef4444', src: '/assets/sprites/dazhuang.png' },
   { kind: 'wasteland_hound', label: '荒原猎犬', color: '#a16207', src: '/assets/sprites/wasteland_hound.png' },
   { kind: 'acid_sac_beast', label: '酸液囊兽', color: '#84cc16', src: '/assets/sprites/acid_sac_beast.png' },

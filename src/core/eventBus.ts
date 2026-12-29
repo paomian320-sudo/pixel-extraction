@@ -83,6 +83,7 @@ export interface GameEvents {
   'loot:close': undefined;
   'inventory:toggle': boolean;
   'player:use-med': { uid: string; healAmount: number };
+  'player:drop-item': { item: InventoryItem };
   'player:loadout-change': EquipmentLoadout;
   'player:ammo-change': { ammoLevel: number; ammoName: string; reserveAmmo: number };
   'player:quick-med': { defId: string };

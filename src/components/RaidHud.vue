@@ -95,10 +95,27 @@ function toggleAds(): void {
   eventBus.emit('touch:ads', adsActive.value);
 }
 
+function resetAllTouchSticks(): void {
+  if (movePointerId !== null) {
+    movePointerId = null;
+    moveKnob.value = { x: 0, y: 0, active: false, sprint: false };
+    eventBus.emit('touch:move', { x: 0, y: 0, sprint: false });
+  }
+  if (aimPointerId !== null) {
+    aimPointerId = null;
+    aimKnob.value = { x: 0, y: 0, active: false, firing: false };
+    eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+  }
+}
+
 function onMoveStickDown(e: PointerEvent): void {
-  if (movePointerId !== null) return;
+  if (movePointerId !== null && movePointerId !== e.pointerId) return;
   const el = e.currentTarget as HTMLElement;
-  el.setPointerCapture(e.pointerId);
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // 某些手机 WebView 在多指快速切换时会抛 InvalidStateError
+  }
   movePointerId = e.pointerId;
   const rect = el.getBoundingClientRect();
   moveCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -135,9 +152,13 @@ function updateMoveStick(clientX: number, clientY: number): void {
 }
 
 function onAimStickDown(e: PointerEvent): void {
-  if (aimPointerId !== null) return;
+  if (aimPointerId !== null && aimPointerId !== e.pointerId) return;
   const el = e.currentTarget as HTMLElement;
-  el.setPointerCapture(e.pointerId);
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // 某些手机 WebView 在多指快速切换时会抛 InvalidStateError
+  }
   aimPointerId = e.pointerId;
   const rect = el.getBoundingClientRect();
   aimCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -301,6 +322,8 @@ function handleCrosshairEvent(payload: CrosshairUpdatePayload): void {
 
 onMounted(() => {
   window.addEventListener('pointerdown', onGlobalPointerTypeCheck, { passive: true });
+  window.addEventListener('blur', resetAllTouchSticks);
+  document.addEventListener('visibilitychange', resetAllTouchSticks);
   unbindCrosshair = eventBus.on('crosshair:update', handleCrosshairEvent);
   unbindCombatLog = eventBus.on('combat:log', (entry) => {
     combatLogs.value.push({ ...entry, id: combatLogSeq++ });
@@ -321,6 +344,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('pointerdown', onGlobalPointerTypeCheck);
+  window.removeEventListener('blur', resetAllTouchSticks);
+  document.removeEventListener('visibilitychange', resetAllTouchSticks);
   unbindCrosshair?.();
   unbindCombatLog?.();
   unbindTarget?.();
@@ -347,6 +372,8 @@ async function onToggleFullscreen(): Promise<void> {
 
 <template>
   <div class="hud-overlay">
+    <!-- 零希沃特式：氛围暗角与微弱废土暖灰调色层（零性能开销，不遮挡操作） -->
+    <div class="zs-atmosphere"></div>
     <div v-if="isLowHp" class="low-hp-vignette"></div>
     <canvas ref="crosshairCanvas" class="crosshair-canvas"></canvas>
 
@@ -750,7 +777,11 @@ async function onToggleFullscreen(): Promise<void> {
         <span v-else-if="store.hud.magSize === 0" class="melee">无限弹药</span>
         <span v-else-if="store.hud.isReloading" class="reloading">RELOADING...</span>
         <template v-else>
-          <span class="mag" :class="{ low: store.hud.ammoInMag === 0 }">{{ store.hud.ammoInMag }}</span>
+          <span
+            class="mag"
+            :class="{ low: store.hud.ammoInMag === 0 }"
+            :style="store.hud.ammoInMag > 0 ? { color: getBulletTierHex(store.hud.ammoLevel) } : undefined"
+          >{{ store.hud.ammoInMag }}</span>
           <span class="sep">/</span>
           <span class="res">{{ store.hud.reserveAmmo }}</span>
         </template>
@@ -767,6 +798,7 @@ async function onToggleFullscreen(): Promise<void> {
         @pointermove.prevent="onMoveStickMove"
         @pointerup.prevent="onMoveStickUp"
         @pointercancel.prevent="onMoveStickUp"
+        @lostpointercapture="onMoveStickUp"
       >
         <div class="stick-ring">
           <span v-if="moveKnob.sprint" class="stick-tag">冲刺</span>
@@ -786,6 +818,7 @@ async function onToggleFullscreen(): Promise<void> {
         @pointermove.prevent="onAimStickMove"
         @pointerup.prevent="onAimStickUp"
         @pointercancel.prevent="onAimStickUp"
+        @lostpointercapture="onAimStickUp"
       >
         <div class="stick-ring">
           <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
@@ -833,6 +866,15 @@ async function onToggleFullscreen(): Promise<void> {
   pointer-events: none;
   padding: 16px;
   font-family: 'Segoe UI', system-ui, sans-serif;
+}
+.zs-atmosphere {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 48%, rgba(6, 9, 12, 0.42) 100%),
+    linear-gradient(180deg, rgba(16, 20, 18, 0.08) 0%, rgba(12, 10, 8, 0.14) 100%);
 }
 .low-hp-vignette {
   position: fixed;
@@ -1804,20 +1846,9 @@ async function onToggleFullscreen(): Promise<void> {
   .weapon-knife {
     top: 24px;
   }
-  /* 子弹：人物脚下居中，纯文字无卡片 */
+  /* 移动端隐藏屏幕中央固定的重复弹药文字，统一使用跟随角色脚下的世界坐标弹药数 */
   .ammo-box {
-    position: fixed;
-    left: 50%;
-    right: auto;
-    bottom: auto;
-    top: calc(50% + 40px);
-    transform: translateX(-50%);
-    background: none;
-    border: none;
-    clip-path: none;
-    padding: 0;
-    text-align: center;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.7);
+    display: none;
   }
   .ammo-box .w-name,
   .ammo-box .ammo-lv {

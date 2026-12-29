@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { ITEM_CATALOG } from '@/data/items';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -66,6 +67,14 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 160,
       frameHeight: 128,
     });
+    this.load.spritesheet('heavy_gunner_overheat', '/assets/sprites/heavy_gunner_overheat.png', {
+      frameWidth: 160,
+      frameHeight: 128,
+    });
+    this.load.spritesheet('heavy_gunner_cooling', '/assets/sprites/heavy_gunner_cooling.png', {
+      frameWidth: 160,
+      frameHeight: 128,
+    });
     // Sniper / Shield / Raider Chief spritesheets (160x144 x 4 frames)
     const newEnemySheets = [
       'enemy_sniper_idle',
@@ -78,6 +87,10 @@ export class BootScene extends Phaser.Scene {
       'enemy_shield_melee',
       'enemy_shield_block',
       'enemy_shield_death',
+      'enemy_shield_break',
+      'enemy_shield_broken_idle',
+      'enemy_shield_broken_walk',
+      'enemy_shield_broken_melee',
       'raider_chief_idle',
       'raider_chief_walk',
       'raider_chief_shoot',
@@ -89,6 +102,8 @@ export class BootScene extends Phaser.Scene {
       'enemy_pyro_throw',
       'enemy_pyro_hurt',
       'enemy_pyro_death',
+      'enemy_pyro_ignite',
+      'enemy_pyro_panic',
     ];
     for (const key of newEnemySheets) {
       this.load.spritesheet(key, `/assets/sprites/${key}.png`, {
@@ -100,6 +115,8 @@ export class BootScene extends Phaser.Scene {
     this.load.image('enemy_shield', '/assets/sprites/enemy_shield.png');
     this.load.image('raider_chief', '/assets/sprites/raider_chief.png');
     this.load.image('enemy_pyro', '/assets/sprites/enemy_pyro.png');
+    this.load.image('web_spider', '/assets/sprites/web_spider.png');
+    this.load.image('jump_spider', '/assets/sprites/jump_spider.png');
 
     // Mutants: 荒原猎犬 / 酸液囊兽 / 腐肉爬行者 (128x112, 4 frames)
     const mutantSheets = [
@@ -136,6 +153,16 @@ export class BootScene extends Phaser.Scene {
       'carrion_crawler_pounce',
       'carrion_crawler_hurt',
       'carrion_crawler_death',
+      'web_spider_idle',
+      'web_spider_walk',
+      'web_spider_spit',
+      'web_spider_hurt',
+      'web_spider_death',
+      'jump_spider_idle',
+      'jump_spider_walk',
+      'jump_spider_leap',
+      'jump_spider_hurt',
+      'jump_spider_death',
     ];
     for (const key of mutantSheets) {
       this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 128, frameHeight: 112 });
@@ -171,6 +198,9 @@ export class BootScene extends Phaser.Scene {
     }
     this.load.spritesheet('burrow_explosion_blast', '/assets/sprites/burrow_explosion_blast.png', { frameWidth: 96, frameHeight: 96 });
     this.load.spritesheet('burrow_explosion_smoke', '/assets/sprites/burrow_explosion_smoke.png', { frameWidth: 96, frameHeight: 96 });
+    this.load.spritesheet('shield_break_debris', '/assets/sprites/shield_break_debris.png', { frameWidth: 96, frameHeight: 96 });
+    this.load.spritesheet('pyro_fuel_explosion_blast', '/assets/sprites/pyro_fuel_explosion_blast.png', { frameWidth: 128, frameHeight: 128 });
+    this.load.spritesheet('pyro_fuel_explosion_smoke', '/assets/sprites/pyro_fuel_explosion_smoke.png', { frameWidth: 128, frameHeight: 128 });
 
     // Gear overlays (Lv1-6 helmets & armors + backpacks)
     for (let lv = 1; lv <= 6; lv++) {
@@ -225,113 +255,17 @@ export class BootScene extends Phaser.Scene {
       this.load.image(key, `/assets/map/tiles/${key}.png`);
     }
 
-    // Wasteland Map Props
-    const mapProps = [
-      'prop_car_sedan_h',
-      'prop_car_sedan_v',
-      'prop_truck_military',
-      'prop_truck_military_front',
-      'prop_truck_military_side',
-      'prop_sandbag_h',
-      'prop_sandbag_h_front',
-      'prop_sandbag_h_side',
-      'prop_sandbag_corner',
-      'prop_sandbag_corner_front',
-      'prop_sandbag_corner_side',
-      'prop_barrier_concrete',
-      'prop_barrel_red',
-      'prop_barrel_green',
-      'prop_barrel_tipped',
-      'prop_pallet_crates',
-      'prop_barbed_wire',
-      'prop_hedgehog',
-      'prop_barrel_rust_blue',
-      'prop_barrel_rust_green',
-      'prop_rubble_bricks',
-      'prop_tire',
-      'prop_planks',
-      'prop_rubble_gravel',
-      'prop_barrier_cloth',
-      'prop_barrier_hazard',
-      'prop_tarp_roll',
-      'prop_rubble_mixed',
-      'prop_bush_dead',
-      'prop_grass_dry_a',
-      'prop_grass_dry_b',
-      'prop_branches',
-      'prop_planter',
-      'prop_reeds',
-      'prop_forklift',
-      'prop_forklift_h',
-      'prop_forklift_v',
-      'prop_conveyor_h',
-      'prop_conveyor_v',
-      'prop_pipe_bundle_h',
-      'prop_pipe_bundle_v',
-      'prop_warehouse_shelf_h',
-      'prop_warehouse_shelf_v',
-      'prop_warehouse_shelf_front',
-      'prop_warehouse_shelf_side',
-      'prop_barrier_striped_h',
-      'prop_barrier_striped_v',
-      'prop_tire_stack_h',
-      'prop_tire_stack_v',
-      'prop_conveyor',
-      'prop_generator',
-      'prop_pipe_bundle',
-      'prop_electrical_cabinet',
-      'prop_electrical_cabinet_front',
-      'prop_electrical_cabinet_side',
-      'prop_warehouse_shelf',
-      'prop_machinery_rubble',
-      'prop_concrete_rubble',
-      'prop_barrel_cluster',
-      'prop_sandbag_stack',
-      'prop_barrier_striped',
-      'prop_tire_stack',
-      'prop_cactus_saguaro',
-      'prop_cactus_barrel',
-      'prop_cactus_dry',
-      'prop_dead_tree',
-      'prop_tree_stump',
-      'prop_grass_yellow_a',
-      'prop_grass_yellow_b',
-      'prop_tumbleweed',
-      'prop_container_red_h',
-      'prop_container_red_v',
-      'prop_container_green_h',
-      'prop_container_green_v',
-      'prop_wood_fence_h',
-      'prop_wood_fence_v',
-      'prop_sign_radiation',
-      'prop_tire_tracks',
-      'prop_blast_crater',
-      'prop_animal_bones',
-      'prop_spent_shells',
-    ];
-    for (const key of mapProps) {
-      this.load.image(key, `/assets/map/props/${key}.png`);
-    }
+    // Old wasteland props removed (replaced by lazy-loaded Modern Exteriors assets).
 
-    // Lootable Containers & Enemy Loot Bag
-    const mapContainers = [
-      'container_trash_bag',
-      'container_parcel_box',
-      'container_parcel_box_front',
-      'container_parcel_box_side',
-      'container_locker_cabinet',
-      'container_locker_cabinet_front',
-      'container_locker_cabinet_side',
-      'container_military_crate',
-      'container_military_crate_front',
-      'container_military_crate_side',
-      'container_high_tier_safe',
-      'container_high_tier_safe_front',
-      'container_high_tier_safe_side',
-      'loot_bag',
-    ];
-    for (const key of mapContainers) {
-      this.load.image(key, `/assets/map/containers/${key}.png`);
+    // Old container sprites removed; keep loot_bag for enemy death drops.
+    this.load.image('loot_bag', '/assets/map/containers/loot_bag.png');
+
+    // 预加载所有物品图标，用于局内地面直接展示对应物品贴图
+    const loadedItemIcons = new Set<string>();
+    for (const def of Object.values(ITEM_CATALOG)) {
+      if (!def.icon || loadedItemIcons.has(def.icon)) continue;
+      loadedItemIcons.add(def.icon);
+      this.load.image(`item_icon:${def.icon}`, def.icon);
     }
   }
 
@@ -475,6 +409,27 @@ export class BootScene extends Phaser.Scene {
       { key: 'enemy_pyro_throw', rate: 8, repeat: 0 },
       { key: 'enemy_pyro_hurt', rate: 8, repeat: 0 },
       { key: 'enemy_pyro_death', rate: 8, repeat: 0 },
+      { key: 'enemy_pyro_ignite', rate: 8, repeat: 0 },
+      { key: 'enemy_pyro_panic', rate: 8, repeat: -1 },
+      { key: 'pyro_fuel_explosion_blast', rate: 10, repeat: 0 },
+      { key: 'pyro_fuel_explosion_smoke', rate: 8, repeat: 0 },
+      { key: 'enemy_shield_break', rate: 8, repeat: 0 },
+      { key: 'enemy_shield_broken_idle', rate: 5, repeat: -1 },
+      { key: 'enemy_shield_broken_walk', rate: 8, repeat: -1 },
+      { key: 'enemy_shield_broken_melee', rate: 8, repeat: 0 },
+      { key: 'shield_break_debris', rate: 10, repeat: 0 },
+      { key: 'heavy_gunner_overheat', rate: 8, repeat: 0 },
+      { key: 'heavy_gunner_cooling', rate: 5, repeat: -1 },
+      { key: 'web_spider_idle', rate: 5, repeat: -1 },
+      { key: 'web_spider_walk', rate: 8, repeat: -1 },
+      { key: 'web_spider_spit', rate: 8, repeat: 0 },
+      { key: 'web_spider_hurt', rate: 8, repeat: 0 },
+      { key: 'web_spider_death', rate: 8, repeat: 0 },
+      { key: 'jump_spider_idle', rate: 5, repeat: -1 },
+      { key: 'jump_spider_walk', rate: 8, repeat: -1 },
+      { key: 'jump_spider_leap', rate: 10, repeat: 0 },
+      { key: 'jump_spider_hurt', rate: 8, repeat: 0 },
+      { key: 'jump_spider_death', rate: 8, repeat: 0 },
       // 丧尸三阶段动画
       { key: 'zombie_normal_idle', rate: 5, repeat: -1 },
       { key: 'zombie_normal_walk', rate: 6, repeat: -1 },

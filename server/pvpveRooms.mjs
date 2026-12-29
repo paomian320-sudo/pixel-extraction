@@ -510,14 +510,41 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         const ammoLevel = Math.max(1, Math.min(6, Number(msg.ammoLevel) || 1));
         const weaponName = String(msg.weaponName || '武器');
 
-        // Server-side armor absorption + HP reduction
+        // Server-side armor absorption + HP reduction (aligned with ArmorCombat.ts)
         let armorDmg = 0;
         let hpDmg = rawDmg;
         if (target.armor > 0) {
-          const absorbRatio = Math.max(0.25, 0.75 - ammoLevel * 0.08);
-          armorDmg = Math.min(target.armor, Math.round(rawDmg * absorbRatio));
+          const targetArmorTier = Math.max(
+            1,
+            Math.min(6, Number(msg.targetArmorTier || target.loadout?.bodyArmor?.tier || target.loadout?.headArmor?.tier || 2))
+          );
+          const diff = ammoLevel - targetArmorTier;
+          let wearRatio = 1.0;
+          let hpRatio = 0.5;
+          if (diff < 0) {
+            wearRatio = Math.max(0, 1 + diff * 0.2);
+            hpRatio = 0;
+          } else if (diff === 1) {
+            wearRatio = 1.2;
+            hpRatio = 0.7;
+          } else if (diff === 2) {
+            wearRatio = 1.5;
+            hpRatio = 0.9;
+          } else if (diff === 3) {
+            wearRatio = 2.0;
+            hpRatio = 1.0;
+          } else if (diff >= 4) {
+            wearRatio = 4.0;
+            hpRatio = 1.0;
+          }
+          const rawWear = Math.max(1, Math.round(rawDmg * wearRatio));
+          armorDmg = Math.min(target.armor, rawWear);
           target.armor = Math.max(0, target.armor - armorDmg);
-          hpDmg = Math.max(1, rawDmg - Math.round(armorDmg * 0.75));
+          hpDmg = Math.round(rawDmg * hpRatio);
+          if (target.armor <= 0) {
+            const overflow = Math.max(0, rawWear - armorDmg);
+            hpDmg = Math.min(rawDmg, hpDmg + overflow);
+          }
         }
         target.hp = Math.max(0, target.hp - hpDmg);
 

@@ -16,6 +16,34 @@ const emit = defineEmits<{ close: []; saved: [] }>();
 const store = useGameStore();
 
 type ConfigTab = 'player' | 'enemy' | 'weapon' | 'upgrade' | 'gear' | 'loot' | 'collectible' | 'safebox';
+const ENEMY_CONFIG_TABS = [
+  { key: 'ranged_common', label: '远程通用AI' },
+  { key: 'scavenger', label: '拾荒者' },
+  { key: 'mercenary', label: '精英佣兵' },
+  { key: 'boss_anvil', label: '首领·铁砧' },
+  { key: 'heavy_gunner', label: '重机枪兵' },
+  { key: 'sniper', label: '狙击手' },
+  { key: 'shield', label: '盾牌兵' },
+  { key: 'raider_chief', label: '掠夺者首领' },
+  { key: 'zombie', label: '丧尸' },
+  { key: 'pyro', label: '纵火狂' },
+  { key: 'web_spider', label: '织网蛛' },
+  { key: 'jump_spider', label: '跳蛛精英' },
+  { key: 'dazhuang', label: '大壮' },
+  { key: 'militia_common', label: '民兵群刷新' },
+  { key: 'militia_pipe', label: '民兵·钢管' },
+  { key: 'militia_bat', label: '民兵·狼牙棒' },
+  { key: 'wasteland_hound', label: '荒原猎犬' },
+  { key: 'acid_sac_beast', label: '酸液囊兽' },
+  { key: 'carrion_crawler', label: '腐肉爬行者' },
+  { key: 'burrow_nest', label: '穴居虫巢' },
+  { key: 'burrow_black_bug', label: '黑色撕咬虫' },
+  { key: 'burrow_red_bug', label: '红色自爆虫' },
+  { key: 'smuggler', label: '金色走私客' },
+  { key: 'tier_mult', label: '等级成长倍率' },
+] as const;
+type EnemyConfigTabKey = (typeof ENEMY_CONFIG_TABS)[number]['key'];
+const selectedEnemyKey = ref<EnemyConfigTabKey>('scavenger');
 const safeBoxLevels: SafeBoxLevel[] = [1, 2, 3, 4];
 
 const helmetItems = computed(() =>
@@ -330,10 +358,21 @@ async function handleReset(): Promise<void> {
           </div>
         </section>
 
-        <!-- 2. 敌人设置 -->
+        <!-- 2. 敌人设置（同武器升级页的分类按钮切换） -->
         <section v-if="activeTab === 'enemy'" class="cfg-section">
-          <div class="cfg-card">
-            <h3>持枪远程敌人（拾荒者 / 佣兵 / 首领铁砧）</h3>
+          <div class="weapon-pill-bar">
+            <button
+              v-for="ek in ENEMY_CONFIG_TABS"
+              :key="ek.key"
+              :class="{ active: selectedEnemyKey === ek.key }"
+              @click="selectedEnemyKey = ek.key"
+            >
+              {{ ek.label }}
+            </button>
+          </div>
+
+          <div v-if="selectedEnemyKey === 'ranged_common'" class="cfg-card">
+            <h3>远程通用 AI 参数</h3>
             <div class="form-grid">
               <label>警戒发现距离 (px)<input v-model.number="draft.rangedEnemy.aggroRangePx" type="number" /></label>
               <label>停步站桩距离 (px)<input v-model.number="draft.rangedEnemy.holdFireRangePx" type="number" /></label>
@@ -342,51 +381,56 @@ async function handleReset(): Promise<void> {
               <label>换弹耗时 (ms)<input v-model.number="draft.rangedEnemy.reloadTimeMs" type="number" step="50" /></label>
               <label>子弹飞速 (px/s)<input v-model.number="draft.rangedEnemy.bulletSpeedPx" type="number" /></label>
             </div>
-            <div class="sub-table">
-              <div class="sub-row head">
-                <span>兵种</span><span>血量</span><span>护甲耐久</span><span>最低甲级</span><span>最高甲级</span><span>追击速度</span><span>伤害</span><span>穿甲级</span><span>开火间隔(ms)</span><span>默认体型</span>
-              </div>
-              <div class="sub-row">
-                <span>拾荒者</span>
-                <input v-model.number="draft.rangedEnemy.scavenger.hp" type="number" />
-                <input v-model.number="draft.rangedEnemy.scavenger.armorDurability" type="number" />
-                <input v-model.number="draft.rangedEnemy.scavenger.armorLevelRange[0]" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.scavenger.armorLevelRange[1]" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.scavenger.chaseSpeed" type="number" />
-                <input v-model.number="draft.rangedEnemy.scavenger.bulletDamage" type="number" />
-                <input v-model.number="draft.rangedEnemy.scavenger.bulletPenLevel" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.scavenger.fireIntervalMs" type="number" />
-                <input v-model.number="draft.rangedEnemy.scavenger.defaultScale" type="number" step="0.05" min="0.3" max="3" />
-              </div>
-              <div class="sub-row">
-                <span>精英佣兵</span>
-                <input v-model.number="draft.rangedEnemy.mercenary.hp" type="number" />
-                <input v-model.number="draft.rangedEnemy.mercenary.armorDurability" type="number" />
-                <input v-model.number="draft.rangedEnemy.mercenary.armorLevelRange[0]" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.mercenary.armorLevelRange[1]" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.mercenary.chaseSpeed" type="number" />
-                <input v-model.number="draft.rangedEnemy.mercenary.bulletDamage" type="number" />
-                <input v-model.number="draft.rangedEnemy.mercenary.bulletPenLevel" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.mercenary.fireIntervalMs" type="number" />
-                <input v-model.number="draft.rangedEnemy.mercenary.defaultScale" type="number" step="0.05" min="0.3" max="3" />
-              </div>
-              <div class="sub-row">
-                <span>首领铁砧</span>
-                <input v-model.number="draft.rangedEnemy.boss.hp" type="number" />
-                <input v-model.number="draft.rangedEnemy.boss.armorDurability" type="number" />
-                <input v-model.number="draft.rangedEnemy.boss.armorLevelRange[0]" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.boss.armorLevelRange[1]" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.boss.chaseSpeed" type="number" />
-                <input v-model.number="draft.rangedEnemy.boss.bulletDamage" type="number" />
-                <input v-model.number="draft.rangedEnemy.boss.bulletPenLevel" type="number" min="1" max="6" />
-                <input v-model.number="draft.rangedEnemy.boss.fireIntervalMs" type="number" />
-                <input v-model.number="draft.rangedEnemy.boss.defaultScale" type="number" step="0.05" min="0.3" max="3" />
-              </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'scavenger'" class="cfg-card">
+            <h3>拾荒者</h3>
+            <div class="form-grid">
+              <label>血量<input v-model.number="draft.rangedEnemy.scavenger.hp" type="number" /></label>
+              <label>护甲耐久<input v-model.number="draft.rangedEnemy.scavenger.armorDurability" type="number" /></label>
+              <label>最低甲级<input v-model.number="draft.rangedEnemy.scavenger.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高甲级<input v-model.number="draft.rangedEnemy.scavenger.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>追击速度<input v-model.number="draft.rangedEnemy.scavenger.chaseSpeed" type="number" /></label>
+              <label>伤害<input v-model.number="draft.rangedEnemy.scavenger.bulletDamage" type="number" /></label>
+              <label>穿甲级<input v-model.number="draft.rangedEnemy.scavenger.bulletPenLevel" type="number" min="1" max="6" /></label>
+              <label>开火间隔(ms)<input v-model.number="draft.rangedEnemy.scavenger.fireIntervalMs" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.rangedEnemy.scavenger.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>重机枪兵（精英 · 负重慢步 → 预热 → 站桩扫射 → 散热）</h3>
+          <div v-else-if="selectedEnemyKey === 'mercenary'" class="cfg-card">
+            <h3>精英佣兵</h3>
+            <div class="form-grid">
+              <label>血量<input v-model.number="draft.rangedEnemy.mercenary.hp" type="number" /></label>
+              <label>护甲耐久<input v-model.number="draft.rangedEnemy.mercenary.armorDurability" type="number" /></label>
+              <label>最低甲级<input v-model.number="draft.rangedEnemy.mercenary.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高甲级<input v-model.number="draft.rangedEnemy.mercenary.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>追击速度<input v-model.number="draft.rangedEnemy.mercenary.chaseSpeed" type="number" /></label>
+              <label>伤害<input v-model.number="draft.rangedEnemy.mercenary.bulletDamage" type="number" /></label>
+              <label>穿甲级<input v-model.number="draft.rangedEnemy.mercenary.bulletPenLevel" type="number" min="1" max="6" /></label>
+              <label>开火间隔(ms)<input v-model.number="draft.rangedEnemy.mercenary.fireIntervalMs" type="number" /></label>
+              <label>词条概率<input v-model.number="draft.enemyAffix.mercenaryChance" type="number" step="0.05" min="0" max="1" /></label>
+              <label>默认体型<input v-model.number="draft.rangedEnemy.mercenary.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'boss_anvil'" class="cfg-card">
+            <h3>首领 · 铁砧</h3>
+            <div class="form-grid">
+              <label>血量<input v-model.number="draft.rangedEnemy.boss.hp" type="number" /></label>
+              <label>护甲耐久<input v-model.number="draft.rangedEnemy.boss.armorDurability" type="number" /></label>
+              <label>最低甲级<input v-model.number="draft.rangedEnemy.boss.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高甲级<input v-model.number="draft.rangedEnemy.boss.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>追击速度<input v-model.number="draft.rangedEnemy.boss.chaseSpeed" type="number" /></label>
+              <label>伤害<input v-model.number="draft.rangedEnemy.boss.bulletDamage" type="number" /></label>
+              <label>穿甲级<input v-model.number="draft.rangedEnemy.boss.bulletPenLevel" type="number" min="1" max="6" /></label>
+              <label>开火间隔(ms)<input v-model.number="draft.rangedEnemy.boss.fireIntervalMs" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.rangedEnemy.boss.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'heavy_gunner'" class="cfg-card">
+            <h3>重机枪兵（精英）</h3>
             <div class="form-grid">
               <label>刷新数量(最少)<input v-model.number="draft.heavyGunner.spawnCountRange[0]" type="number" min="0" /></label>
               <label>刷新数量(最多)<input v-model.number="draft.heavyGunner.spawnCountRange[1]" type="number" min="0" /></label>
@@ -403,13 +447,16 @@ async function handleReset(): Promise<void> {
               <label>散布角度 (度)<input v-model.number="draft.heavyGunner.spreadDeg" type="number" min="0" /></label>
               <label>预热前摇 (ms)<input v-model.number="draft.heavyGunner.windupMs" type="number" min="0" step="50" /></label>
               <label>散热换链 (ms)<input v-model.number="draft.heavyGunner.cooldownMs" type="number" min="200" step="100" /></label>
+              <label>背击易伤倍率<input v-model.number="draft.heavyGunner.backWeakPointMult" type="number" step="0.05" min="1" max="3" /></label>
+              <label>背击过热概率<input v-model.number="draft.heavyGunner.backOverheatChance" type="number" step="0.05" min="0" max="1" /></label>
+              <label>强制过热时长(ms)<input v-model.number="draft.heavyGunner.forcedOverheatMs" type="number" step="100" min="500" /></label>
               <label>精英词条概率<input v-model.number="draft.heavyGunner.affixChance" type="number" step="0.05" min="0" max="1" /></label>
               <label>默认体型/高度倍率<input v-model.number="draft.heavyGunner.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>狙击手（超远红线瞄准预警 → 高伤穿甲狙击 → 拉栓冷却）</h3>
+          <div v-else-if="selectedEnemyKey === 'sniper'" class="cfg-card">
+            <h3>狙击手</h3>
             <div class="form-grid">
               <label>刷新数量(最少)<input v-model.number="draft.sniperEnemy.spawnCountRange[0]" type="number" min="0" /></label>
               <label>刷新数量(最多)<input v-model.number="draft.sniperEnemy.spawnCountRange[1]" type="number" min="0" /></label>
@@ -431,8 +478,8 @@ async function handleReset(): Promise<void> {
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>盾牌兵（正面举盾大幅减伤，逼绕侧/绕后 + 近战挥棍）</h3>
+          <div v-else-if="selectedEnemyKey === 'shield'" class="cfg-card">
+            <h3>盾牌兵</h3>
             <div class="form-grid">
               <label>刷新数量(最少)<input v-model.number="draft.shieldEnemy.spawnCountRange[0]" type="number" min="0" /></label>
               <label>刷新数量(最多)<input v-model.number="draft.shieldEnemy.spawnCountRange[1]" type="number" min="0" /></label>
@@ -447,13 +494,16 @@ async function handleReset(): Promise<void> {
               <label>攻击冷却 (ms)<input v-model.number="draft.shieldEnemy.attackCooldownMs" type="number" step="50" /></label>
               <label>击退距离 (px)<input v-model.number="draft.shieldEnemy.knockbackPx" type="number" /></label>
               <label>正面受伤倍率<input v-model.number="draft.shieldEnemy.frontalDamageMult" type="number" step="0.05" min="0.05" max="1" /></label>
+              <label>盾牌独立耐久<input v-model.number="draft.shieldEnemy.shieldHp" type="number" min="10" /></label>
+              <label>破盾硬直 (ms)<input v-model.number="draft.shieldEnemy.breakStunMs" type="number" step="50" min="0" /></label>
+              <label>破盾移速倍率<input v-model.number="draft.shieldEnemy.brokenSpeedMult" type="number" step="0.05" min="0.8" max="2" /></label>
               <label>词条概率<input v-model.number="draft.shieldEnemy.affixChance" type="number" step="0.05" min="0" max="1" /></label>
               <label>默认体型倍率<input v-model.number="draft.shieldEnemy.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>BOSS · 装甲掠夺者首领（二连发重弹 + 近战重劈 + 半血狂暴）</h3>
+          <div v-else-if="selectedEnemyKey === 'raider_chief'" class="cfg-card">
+            <h3>BOSS · 装甲掠夺者首领</h3>
             <div class="form-grid">
               <label>刷新数量(最少)<input v-model.number="draft.raiderChief.spawnCountRange[0]" type="number" min="0" /></label>
               <label>刷新数量(最多)<input v-model.number="draft.raiderChief.spawnCountRange[1]" type="number" min="0" /></label>
@@ -476,8 +526,103 @@ async function handleReset(): Promise<void> {
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>大壮（精英 · 直线狂暴冲锋，可撞碎木墙木门）</h3>
+          <div v-else-if="selectedEnemyKey === 'zombie'" class="cfg-card">
+            <h3>丧尸（三阶段断肢）</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.zombieEnemy.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.zombieEnemy.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>基础血量<input v-model.number="draft.zombieEnemy.hp" type="number" /></label>
+              <label>追击速度 (px/s)<input v-model.number="draft.zombieEnemy.chaseSpeed" type="number" /></label>
+              <label>爬行速度 (px/s)<input v-model.number="draft.zombieEnemy.crawlerSpeed" type="number" /></label>
+              <label>巡逻速度 (px/s)<input v-model.number="draft.zombieEnemy.patrolSpeed" type="number" /></label>
+              <label>警戒距离 (px)<input v-model.number="draft.zombieEnemy.aggroRangePx" type="number" /></label>
+              <label>攻击距离 (px)<input v-model.number="draft.zombieEnemy.attackRangePx" type="number" /></label>
+              <label>完整阶段伤害<input v-model.number="draft.zombieEnemy.damage" type="number" /></label>
+              <label>爬行撕咬伤害<input v-model.number="draft.zombieEnemy.crawlerDamage" type="number" /></label>
+              <label>穿甲等级<input v-model.number="draft.zombieEnemy.penLevel" type="number" min="1" max="6" /></label>
+              <label>攻击冷却 (ms)<input v-model.number="draft.zombieEnemy.attackCooldownMs" type="number" step="50" /></label>
+              <label>击退距离 (px)<input v-model.number="draft.zombieEnemy.knockbackPx" type="number" /></label>
+              <label>断臂血量线<input v-model.number="draft.zombieEnemy.oneArmHpRatio" type="number" step="0.05" min="0.1" max="0.95" /></label>
+              <label>断腿血量线<input v-model.number="draft.zombieEnemy.crawlerHpRatio" type="number" step="0.05" min="0.05" max="0.8" /></label>
+              <label>默认体型倍率<input v-model.number="draft.zombieEnemy.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'pyro'" class="cfg-card">
+            <h3>纵火狂 · 投弹手</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.pyroEnemy.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.pyroEnemy.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>基础血量<input v-model.number="draft.pyroEnemy.hp" type="number" /></label>
+              <label>基础护甲耐久<input v-model.number="draft.pyroEnemy.armorDurability" type="number" /></label>
+              <label>最低护甲等级<input v-model.number="draft.pyroEnemy.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高护甲等级<input v-model.number="draft.pyroEnemy.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>移动速度 (px/s)<input v-model.number="draft.pyroEnemy.chaseSpeed" type="number" /></label>
+              <label>警戒距离 (px)<input v-model.number="draft.pyroEnemy.aggroRangePx" type="number" /></label>
+              <label>后撤距离 (px)<input v-model.number="draft.pyroEnemy.preferredMinRangePx" type="number" /></label>
+              <label>最大投距 (px)<input v-model.number="draft.pyroEnemy.attackRangePx" type="number" /></label>
+              <label>直击爆炸伤害<input v-model.number="draft.pyroEnemy.impactDamage" type="number" /></label>
+              <label>火焰单次伤害<input v-model.number="draft.pyroEnemy.burnDamagePerTick" type="number" /></label>
+              <label>灼烧间隔 (ms)<input v-model.number="draft.pyroEnemy.burnTickMs" type="number" step="50" /></label>
+              <label>火焰持续 (ms)<input v-model.number="draft.pyroEnemy.fireDurationMs" type="number" step="200" /></label>
+              <label>火焰半径 (px)<input v-model.number="draft.pyroEnemy.fireRadiusPx" type="number" /></label>
+              <label>穿甲等级<input v-model.number="draft.pyroEnemy.penLevel" type="number" min="1" max="6" /></label>
+              <label>投掷冷却 (ms)<input v-model.number="draft.pyroEnemy.throwCooldownMs" type="number" step="100" /></label>
+              <label>飞行时间 (ms)<input v-model.number="draft.pyroEnemy.flightMs" type="number" step="50" /></label>
+              <label>词条概率<input v-model.number="draft.pyroEnemy.affixChance" type="number" step="0.05" min="0" max="1" /></label>
+              <label>背罐独立耐久<input v-model.number="draft.pyroEnemy.fuelTankHp" type="number" min="10" /></label>
+              <label>低血引燃阈值<input v-model.number="draft.pyroEnemy.fuelPanicHpRatio" type="number" step="0.05" min="0.05" max="0.9" /></label>
+              <label>低血引燃概率<input v-model.number="draft.pyroEnemy.fuelPanicChance" type="number" step="0.05" min="0" max="1" /></label>
+              <label>乱窜时长 (ms)<input v-model.number="draft.pyroEnemy.panicDurationMs" type="number" step="100" /></label>
+              <label>乱窜移速倍率<input v-model.number="draft.pyroEnemy.panicSpeedMult" type="number" step="0.05" min="1" max="2.5" /></label>
+              <label>殉爆伤害<input v-model.number="draft.pyroEnemy.fuelExplosionDamage" type="number" min="1" /></label>
+              <label>殉爆半径 (px)<input v-model.number="draft.pyroEnemy.fuelExplosionRadiusPx" type="number" min="40" /></label>
+              <label>默认体型倍率<input v-model.number="draft.pyroEnemy.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'web_spider'" class="cfg-card">
+            <h3>织网蛛</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.webSpider.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.webSpider.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>基础血量<input v-model.number="draft.webSpider.hp" type="number" /></label>
+              <label>爬行速度 (px/s)<input v-model.number="draft.webSpider.chaseSpeed" type="number" /></label>
+              <label>警戒距离 (px)<input v-model.number="draft.webSpider.aggroRangePx" type="number" /></label>
+              <label>保持最小距离<input v-model.number="draft.webSpider.preferredMinRangePx" type="number" /></label>
+              <label>最大吐网射程<input v-model.number="draft.webSpider.attackRangePx" type="number" /></label>
+              <label>直击伤害<input v-model.number="draft.webSpider.damage" type="number" /></label>
+              <label>穿甲等级<input v-model.number="draft.webSpider.penLevel" type="number" min="1" max="6" /></label>
+              <label>吐网冷却 (ms)<input v-model.number="draft.webSpider.spitCooldownMs" type="number" step="100" /></label>
+              <label>飞行时间 (ms)<input v-model.number="draft.webSpider.flightMs" type="number" step="50" /></label>
+              <label>蛛网持续 (ms)<input v-model.number="draft.webSpider.webDurationMs" type="number" step="200" /></label>
+              <label>蛛网半径 (px)<input v-model.number="draft.webSpider.webRadiusPx" type="number" /></label>
+              <label>默认体型倍率<input v-model.number="draft.webSpider.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'jump_spider'" class="cfg-card">
+            <h3>跳蛛精英</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.jumpSpider.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.jumpSpider.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>基础血量<input v-model.number="draft.jumpSpider.hp" type="number" /></label>
+              <label>潜行速度 (px/s)<input v-model.number="draft.jumpSpider.chaseSpeed" type="number" /></label>
+              <label>警戒距离 (px)<input v-model.number="draft.jumpSpider.aggroRangePx" type="number" /></label>
+              <label>飞扑最小距离<input v-model.number="draft.jumpSpider.leapMinRangePx" type="number" /></label>
+              <label>飞扑最大距离<input v-model.number="draft.jumpSpider.leapMaxRangePx" type="number" /></label>
+              <label>飞扑落地伤害<input v-model.number="draft.jumpSpider.leapDamage" type="number" /></label>
+              <label>近身咬击伤害<input v-model.number="draft.jumpSpider.biteDamage" type="number" /></label>
+              <label>穿甲等级<input v-model.number="draft.jumpSpider.penLevel" type="number" min="1" max="6" /></label>
+              <label>飞扑冷却 (ms)<input v-model.number="draft.jumpSpider.leapCooldownMs" type="number" step="100" /></label>
+              <label>滞空时间 (ms)<input v-model.number="draft.jumpSpider.leapFlightMs" type="number" step="20" /></label>
+              <label>击退距离 (px)<input v-model.number="draft.jumpSpider.knockbackPx" type="number" /></label>
+              <label>默认体型倍率<input v-model.number="draft.jumpSpider.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'dazhuang'" class="cfg-card">
+            <h3>大壮（精英）</h3>
             <div class="form-grid">
               <label>刷新数量(最少)<input v-model.number="draft.dazhuang.spawnCountRange[0]" type="number" min="0" /></label>
               <label>刷新数量(最多)<input v-model.number="draft.dazhuang.spawnCountRange[1]" type="number" min="0" /></label>
@@ -497,75 +642,85 @@ async function handleReset(): Promise<void> {
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>近战民兵群（钢管民兵 / 狼牙棒民兵）</h3>
+          <div v-else-if="selectedEnemyKey === 'militia_common'" class="cfg-card">
+            <h3>民兵群刷新与小队长词条</h3>
             <div class="form-grid">
-              <label>民兵聚堆群数(最小)<input v-model.number="draft.militiaEnemy.groupCountRange[0]" type="number" min="0" /></label>
-              <label>民兵聚堆群数(最大)<input v-model.number="draft.militiaEnemy.groupCountRange[1]" type="number" min="0" /></label>
+              <label>聚堆群数(最小)<input v-model.number="draft.militiaEnemy.groupCountRange[0]" type="number" min="0" /></label>
+              <label>聚堆群数(最大)<input v-model.number="draft.militiaEnemy.groupCountRange[1]" type="number" min="0" /></label>
               <label>每堆最少人数<input v-model.number="draft.militiaEnemy.groupSizeRange[0]" type="number" min="1" /></label>
               <label>每堆最多人数<input v-model.number="draft.militiaEnemy.groupSizeRange[1]" type="number" min="1" /></label>
-              <label>民兵小队长词条概率<input v-model.number="draft.enemyAffix.militiaLeaderChance" type="number" step="0.05" min="0" max="1" /></label>
-              <label>精英佣兵词条概率<input v-model.number="draft.enemyAffix.mercenaryChance" type="number" step="0.05" min="0" max="1" /></label>
-            </div>
-            <div class="sub-table">
-              <div class="sub-row head">
-                <span>兵种</span><span>血量</span><span>护甲耐久</span><span>最低甲级</span><span>最高甲级</span><span>追击速度</span><span>近战伤害</span><span>穿甲级</span><span>攻击间隔(ms)</span><span>默认体型</span>
-              </div>
-              <div class="sub-row">
-                <span>民兵·钢管</span>
-                <input v-model.number="draft.militiaEnemy.pipe.hp" type="number" />
-                <input v-model.number="draft.militiaEnemy.pipe.armorDurability" type="number" />
-                <input v-model.number="draft.militiaEnemy.pipe.armorLevelRange[0]" type="number" min="1" max="6" />
-                <input v-model.number="draft.militiaEnemy.pipe.armorLevelRange[1]" type="number" min="1" max="6" />
-                <input v-model.number="draft.militiaEnemy.pipe.chaseSpeed" type="number" />
-                <input v-model.number="draft.militiaEnemy.pipe.damage" type="number" />
-                <input v-model.number="draft.militiaEnemy.pipe.penLevel" type="number" min="1" max="6" />
-                <input v-model.number="draft.militiaEnemy.pipe.attackCooldownMs" type="number" />
-                <input v-model.number="draft.militiaEnemy.pipe.defaultScale" type="number" step="0.05" min="0.3" max="3" />
-              </div>
-              <div class="sub-row">
-                <span>民兵·狼牙棒</span>
-                <input v-model.number="draft.militiaEnemy.bat.hp" type="number" />
-                <input v-model.number="draft.militiaEnemy.bat.armorDurability" type="number" />
-                <input v-model.number="draft.militiaEnemy.bat.armorLevelRange[0]" type="number" min="1" max="6" />
-                <input v-model.number="draft.militiaEnemy.bat.armorLevelRange[1]" type="number" min="1" max="6" />
-                <input v-model.number="draft.militiaEnemy.bat.chaseSpeed" type="number" />
-                <input v-model.number="draft.militiaEnemy.bat.damage" type="number" />
-                <input v-model.number="draft.militiaEnemy.bat.penLevel" type="number" min="1" max="6" />
-                <input v-model.number="draft.militiaEnemy.bat.attackCooldownMs" type="number" />
-                <input v-model.number="draft.militiaEnemy.bat.defaultScale" type="number" step="0.05" min="0.3" max="3" />
-              </div>
+              <label>小队长词条概率<input v-model.number="draft.enemyAffix.militiaLeaderChance" type="number" step="0.05" min="0" max="1" /></label>
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>变异生物（荒原猎犬 / 酸液囊兽 / 腐肉爬行者）</h3>
+          <div v-else-if="selectedEnemyKey === 'militia_pipe'" class="cfg-card">
+            <h3>民兵 · 钢管</h3>
             <div class="form-grid">
-              <label>猎犬刷新(最少)<input v-model.number="draft.wastelandHound.spawnCountRange[0]" type="number" min="0" /></label>
-              <label>猎犬刷新(最多)<input v-model.number="draft.wastelandHound.spawnCountRange[1]" type="number" min="0" /></label>
-              <label>猎犬血量<input v-model.number="draft.wastelandHound.hp" type="number" /></label>
-              <label>猎犬奔跑速度<input v-model.number="draft.wastelandHound.chaseSpeed" type="number" /></label>
-              <label>猎犬咬击伤害<input v-model.number="draft.wastelandHound.damage" type="number" /></label>
-              <label>猎犬默认体型<input v-model.number="draft.wastelandHound.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
-
-              <label>囊兽刷新(最少)<input v-model.number="draft.acidSacBeast.spawnCountRange[0]" type="number" min="0" /></label>
-              <label>囊兽刷新(最多)<input v-model.number="draft.acidSacBeast.spawnCountRange[1]" type="number" min="0" /></label>
-              <label>囊兽血量<input v-model.number="draft.acidSacBeast.hp" type="number" /></label>
-              <label>囊兽酸弹伤害<input v-model.number="draft.acidSacBeast.projectileDamage" type="number" /></label>
-              <label>毒池单次伤害<input v-model.number="draft.acidSacBeast.puddleDamage" type="number" /></label>
-              <label>囊兽默认体型<input v-model.number="draft.acidSacBeast.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
-
-              <label>爬行者刷新(最少)<input v-model.number="draft.carrionCrawler.spawnCountRange[0]" type="number" min="0" /></label>
-              <label>爬行者刷新(最多)<input v-model.number="draft.carrionCrawler.spawnCountRange[1]" type="number" min="0" /></label>
-              <label>爬行者血量<input v-model.number="draft.carrionCrawler.hp" type="number" /></label>
-              <label>爬行者惊醒距离<input v-model.number="draft.carrionCrawler.awakenRangePx" type="number" /></label>
-              <label>爬行者扑击伤害<input v-model.number="draft.carrionCrawler.damage" type="number" /></label>
-              <label>爬行者默认体型<input v-model.number="draft.carrionCrawler.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+              <label>血量<input v-model.number="draft.militiaEnemy.pipe.hp" type="number" /></label>
+              <label>护甲耐久<input v-model.number="draft.militiaEnemy.pipe.armorDurability" type="number" /></label>
+              <label>最低甲级<input v-model.number="draft.militiaEnemy.pipe.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高甲级<input v-model.number="draft.militiaEnemy.pipe.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>追击速度<input v-model.number="draft.militiaEnemy.pipe.chaseSpeed" type="number" /></label>
+              <label>近战伤害<input v-model.number="draft.militiaEnemy.pipe.damage" type="number" /></label>
+              <label>穿甲级<input v-model.number="draft.militiaEnemy.pipe.penLevel" type="number" min="1" max="6" /></label>
+              <label>攻击间隔(ms)<input v-model.number="draft.militiaEnemy.pipe.attackCooldownMs" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.militiaEnemy.pipe.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>穴居虫巢（独立建筑 · 可配置生成虫子属性）</h3>
+          <div v-else-if="selectedEnemyKey === 'militia_bat'" class="cfg-card">
+            <h3>民兵 · 狼牙棒</h3>
+            <div class="form-grid">
+              <label>血量<input v-model.number="draft.militiaEnemy.bat.hp" type="number" /></label>
+              <label>护甲耐久<input v-model.number="draft.militiaEnemy.bat.armorDurability" type="number" /></label>
+              <label>最低甲级<input v-model.number="draft.militiaEnemy.bat.armorLevelRange[0]" type="number" min="1" max="6" /></label>
+              <label>最高甲级<input v-model.number="draft.militiaEnemy.bat.armorLevelRange[1]" type="number" min="1" max="6" /></label>
+              <label>追击速度<input v-model.number="draft.militiaEnemy.bat.chaseSpeed" type="number" /></label>
+              <label>近战伤害<input v-model.number="draft.militiaEnemy.bat.damage" type="number" /></label>
+              <label>穿甲级<input v-model.number="draft.militiaEnemy.bat.penLevel" type="number" min="1" max="6" /></label>
+              <label>攻击间隔(ms)<input v-model.number="draft.militiaEnemy.bat.attackCooldownMs" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.militiaEnemy.bat.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'wasteland_hound'" class="cfg-card">
+            <h3>荒原猎犬</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.wastelandHound.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.wastelandHound.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>血量<input v-model.number="draft.wastelandHound.hp" type="number" /></label>
+              <label>奔跑速度<input v-model.number="draft.wastelandHound.chaseSpeed" type="number" /></label>
+              <label>咬击伤害<input v-model.number="draft.wastelandHound.damage" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.wastelandHound.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'acid_sac_beast'" class="cfg-card">
+            <h3>酸液囊兽</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.acidSacBeast.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.acidSacBeast.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>血量<input v-model.number="draft.acidSacBeast.hp" type="number" /></label>
+              <label>酸弹伤害<input v-model.number="draft.acidSacBeast.projectileDamage" type="number" /></label>
+              <label>毒池单次伤害<input v-model.number="draft.acidSacBeast.puddleDamage" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.acidSacBeast.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'carrion_crawler'" class="cfg-card">
+            <h3>腐肉爬行者</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.carrionCrawler.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.carrionCrawler.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>血量<input v-model.number="draft.carrionCrawler.hp" type="number" /></label>
+              <label>惊醒距离<input v-model.number="draft.carrionCrawler.awakenRangePx" type="number" /></label>
+              <label>扑击伤害<input v-model.number="draft.carrionCrawler.damage" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.carrionCrawler.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'burrow_nest'" class="cfg-card">
+            <h3>穴居虫巢（建筑）</h3>
             <div class="form-grid">
               <label>随机刷新(最少)<input v-model.number="draft.burrowNest.spawnCountRange[0]" type="number" min="0" /></label>
               <label>随机刷新(最多)<input v-model.number="draft.burrowNest.spawnCountRange[1]" type="number" min="0" /></label>
@@ -584,36 +739,41 @@ async function handleReset(): Promise<void> {
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>黑色撕咬虫 & 红色自爆虫（独立个体）</h3>
+          <div v-else-if="selectedEnemyKey === 'burrow_black_bug'" class="cfg-card">
+            <h3>黑色撕咬虫</h3>
             <div class="form-grid">
-              <label>黑虫独立刷新(min)<input v-model.number="draft.burrowBlackBug.spawnCountRange[0]" type="number" min="0" /></label>
-              <label>黑虫独立刷新(max)<input v-model.number="draft.burrowBlackBug.spawnCountRange[1]" type="number" min="0" /></label>
-              <label>黑虫血量<input v-model.number="draft.burrowBlackBug.hp" type="number" /></label>
-              <label>黑虫追击速度<input v-model.number="draft.burrowBlackBug.chaseSpeed" type="number" /></label>
-              <label>黑虫撕咬伤害<input v-model.number="draft.burrowBlackBug.damage" type="number" /></label>
-              <label>黑虫默认体型<input v-model.number="draft.burrowBlackBug.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
-
-              <label>红虫独立刷新(min)<input v-model.number="draft.burrowRedBug.spawnCountRange[0]" type="number" min="0" /></label>
-              <label>红虫独立刷新(max)<input v-model.number="draft.burrowRedBug.spawnCountRange[1]" type="number" min="0" /></label>
-              <label>红虫血量<input v-model.number="draft.burrowRedBug.hp" type="number" /></label>
-              <label>红虫追击速度<input v-model.number="draft.burrowRedBug.chaseSpeed" type="number" /></label>
-              <label>红虫预警时长(ms)<input v-model.number="draft.burrowRedBug.warningDurationMs" type="number" step="50" /></label>
-              <label>红虫爆炸伤害<input v-model.number="draft.burrowRedBug.explosionDamage" type="number" /></label>
-              <label>红虫爆炸半径(px)<input v-model.number="draft.burrowRedBug.blastRadiusPx" type="number" /></label>
-              <label>波及敌人伤害比例<input v-model.number="draft.burrowRedBug.enemySplashDamageRatio" type="number" step="0.05" min="0" max="1" /></label>
-              <label>击退敌人距离(px)<input v-model.number="draft.burrowRedBug.enemyKnockbackPx" type="number" /></label>
-              <label>红虫默认体型<input v-model.number="draft.burrowRedBug.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+              <label>独立刷新(最少)<input v-model.number="draft.burrowBlackBug.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>独立刷新(最多)<input v-model.number="draft.burrowBlackBug.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>血量<input v-model.number="draft.burrowBlackBug.hp" type="number" /></label>
+              <label>追击速度<input v-model.number="draft.burrowBlackBug.chaseSpeed" type="number" /></label>
+              <label>撕咬伤害<input v-model.number="draft.burrowBlackBug.damage" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.burrowBlackBug.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
             </div>
           </div>
 
-          <div class="cfg-card">
-            <h3>金色走私客 & 等级成长倍率</h3>
+          <div v-else-if="selectedEnemyKey === 'burrow_red_bug'" class="cfg-card">
+            <h3>红色自爆虫</h3>
             <div class="form-grid">
-              <label>走私客刷新(最少)<input v-model.number="draft.smugglerEnemy.spawnCountRange[0]" type="number" min="0" /></label>
-              <label>走私客刷新(最多)<input v-model.number="draft.smugglerEnemy.spawnCountRange[1]" type="number" min="0" /></label>
-              <label>走私客血量<input v-model.number="draft.smugglerEnemy.hp" type="number" /></label>
-              <label>走私客护甲耐久<input v-model.number="draft.smugglerEnemy.armorDurability" type="number" /></label>
+              <label>独立刷新(最少)<input v-model.number="draft.burrowRedBug.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>独立刷新(最多)<input v-model.number="draft.burrowRedBug.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>血量<input v-model.number="draft.burrowRedBug.hp" type="number" /></label>
+              <label>追击速度<input v-model.number="draft.burrowRedBug.chaseSpeed" type="number" /></label>
+              <label>预警时长(ms)<input v-model.number="draft.burrowRedBug.warningDurationMs" type="number" step="50" /></label>
+              <label>爆炸伤害<input v-model.number="draft.burrowRedBug.explosionDamage" type="number" /></label>
+              <label>爆炸半径(px)<input v-model.number="draft.burrowRedBug.blastRadiusPx" type="number" /></label>
+              <label>波及敌人伤害比例<input v-model.number="draft.burrowRedBug.enemySplashDamageRatio" type="number" step="0.05" min="0" max="1" /></label>
+              <label>击退敌人距离(px)<input v-model.number="draft.burrowRedBug.enemyKnockbackPx" type="number" /></label>
+              <label>默认体型<input v-model.number="draft.burrowRedBug.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
+            </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'smuggler'" class="cfg-card">
+            <h3>金色走私客</h3>
+            <div class="form-grid">
+              <label>刷新数量(最少)<input v-model.number="draft.smugglerEnemy.spawnCountRange[0]" type="number" min="0" /></label>
+              <label>刷新数量(最多)<input v-model.number="draft.smugglerEnemy.spawnCountRange[1]" type="number" min="0" /></label>
+              <label>血量<input v-model.number="draft.smugglerEnemy.hp" type="number" /></label>
+              <label>护甲耐久<input v-model.number="draft.smugglerEnemy.armorDurability" type="number" /></label>
               <label>最低甲级<input v-model.number="draft.smugglerEnemy.armorLevelRange[0]" type="number" min="1" max="6" /></label>
               <label>最高甲级<input v-model.number="draft.smugglerEnemy.armorLevelRange[1]" type="number" min="1" max="6" /></label>
               <label>巡逻移速 (px/s)<input v-model.number="draft.smugglerEnemy.patrolSpeed" type="number" /></label>
@@ -621,6 +781,10 @@ async function handleReset(): Promise<void> {
               <label>安全脱战距离(px)<input v-model.number="draft.smugglerEnemy.fleeSafeDistancePx" type="number" /></label>
               <label>默认体型/高度倍率<input v-model.number="draft.smugglerEnemy.defaultScale" type="number" step="0.05" min="0.3" max="3" /></label>
             </div>
+          </div>
+
+          <div v-else-if="selectedEnemyKey === 'tier_mult'" class="cfg-card">
+            <h3>敌人等级成长倍率 (Lv.1 ~ Lv.6)</h3>
             <div class="sub-table">
               <div class="sub-row head">
                 <span>等级</span><span>血量倍率</span><span>护甲倍率</span><span>伤害倍率</span><span>移速倍率</span><span>攻击间隔倍率</span>
@@ -1569,5 +1733,75 @@ async function handleReset(): Promise<void> {
   color: #ff8e8e;
   font-size: 11px;
   cursor: pointer;
+}
+/* ── 敌人独立折叠百叶窗样式 ── */
+.enemy-acc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.enemy-acc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 2px;
+}
+.acc-tip {
+  font-size: 11px;
+  color: #8c9bae;
+}
+.acc-btns {
+  display: flex;
+  gap: 6px;
+}
+.acc-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #dbe7f3;
+  background: rgba(22, 30, 40, 0.92);
+  border: 1px solid rgba(175, 192, 212, 0.25);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.acc-btn:hover {
+  border-color: #f3c64f;
+  color: #f3c64f;
+}
+details.enemy-acc {
+  padding: 0;
+  overflow: hidden;
+}
+details.enemy-acc > summary.enemy-acc-head {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #93c5fd;
+  cursor: pointer;
+  user-select: none;
+  background: rgba(15, 22, 30, 0.85);
+}
+details.enemy-acc > summary.enemy-acc-head::-webkit-details-marker {
+  display: none;
+}
+details.enemy-acc > summary.enemy-acc-head::before {
+  content: '▸';
+  font-size: 12px;
+  color: #f3c64f;
+  transition: transform 0.14s ease;
+}
+details.enemy-acc[open] > summary.enemy-acc-head::before {
+  transform: rotate(90deg);
+}
+details.enemy-acc[open] > summary.enemy-acc-head {
+  border-bottom: 1px solid rgba(175, 192, 212, 0.15);
+  color: #f3c64f;
+}
+details.enemy-acc > .enemy-acc-body {
+  padding: 12px 14px;
 }
 </style>

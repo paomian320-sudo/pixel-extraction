@@ -15,12 +15,12 @@ export interface ArmorState {
 }
 
 export const ARMOR_TIERS: ArmorTierDef[] = [
-  { tier: 1, name: '1级护甲', initialMaxDurability: 60, price: 100, color: '#94a3b8' },
-  { tier: 2, name: '2级护甲', initialMaxDurability: 80, price: 200, color: '#22c55e' },
-  { tier: 3, name: '3级护甲', initialMaxDurability: 100, price: 500, color: '#3b82f6' },
-  { tier: 4, name: '4级护甲', initialMaxDurability: 110, price: 800, color: '#a855f7' },
-  { tier: 5, name: '5级护甲', initialMaxDurability: 125, price: 1000, color: '#fbbf24' },
-  { tier: 6, name: '6级护甲', initialMaxDurability: 150, price: 2000, color: '#ef4444' },
+  { tier: 1, name: '1级护甲', initialMaxDurability: 100, price: 100, color: '#94a3b8' },
+  { tier: 2, name: '2级护甲', initialMaxDurability: 130, price: 200, color: '#22c55e' },
+  { tier: 3, name: '3级护甲', initialMaxDurability: 160, price: 500, color: '#3b82f6' },
+  { tier: 4, name: '4级护甲', initialMaxDurability: 190, price: 800, color: '#a855f7' },
+  { tier: 5, name: '5级护甲', initialMaxDurability: 225, price: 1000, color: '#fbbf24' },
+  { tier: 6, name: '6级护甲', initialMaxDurability: 270, price: 2000, color: '#ef4444' },
 ];
 
 export function getArmorTierDef(tier: GearTier): ArmorTierDef {

@@ -263,8 +263,14 @@ export const HEAVY_GUNNER_CONFIG = {
   spreadDeg: 11,
   /** 发现目标后枪管预热前摇（毫秒，给玩家找掩体时间） */
   windupMs: 700,
-  /** 打空弹链后的散热换链窗口（毫秒，玩家最佳反打时机） */
-  cooldownMs: 2800,
+  /** 打空弹链后的散热换链窗口（毫秒，强制过热冷却时长） */
+  cooldownMs: 2500,
+  /** 背面受击弱点伤害倍率 */
+  backWeakPointMult: 1.3,
+  /** 背面受击触发强制过热的概率 */
+  backOverheatChance: 0.45,
+  /** 强制过热瘫痪冷却时长（ms） */
+  forcedOverheatMs: 3500,
   /** 附带 1 条精英词条的概率 */
   affixChance: 0.5,
   /** 默认体型/高度缩放倍率 */
@@ -541,6 +547,12 @@ export const SHIELD_ENEMY_CONFIG = {
   knockbackPx: 26,
   /** 正面举盾受到伤害的保留倍率（0.25 = 减免 75%） */
   frontalDamageMult: 0.25,
+  /** 盾牌独立耐久上限（归零触发破盾） */
+  shieldHp: 120,
+  /** 破盾后硬直时间（ms） */
+  breakStunMs: 1000,
+  /** 破盾后持刀追击移速倍率 */
+  brokenSpeedMult: 1.25,
   /** 附带 1 条近战词条的概率 */
   affixChance: 0.45,
   /** 默认体型缩放倍率 */
@@ -667,11 +679,93 @@ export const PYRO_ENEMY_CONFIG = {
   flightMs: 650,
   /** 附带 1 条词条的概率 */
   affixChance: 0.35,
+  /** 背部燃料罐独立耐久（绕后打爆直接引燃） */
+  fuelTankHp: 60,
+  /** 低血量触发概率引燃阈值（≤ 35%） */
+  fuelPanicHpRatio: 0.35,
+  /** 低血量每次受击触发引燃概率 */
+  fuelPanicChance: 0.35,
+  /** 起火乱窜持续时间（ms） */
+  panicDurationMs: 2600,
+  /** 起火乱窜移速倍率 */
+  panicSpeedMult: 1.45,
+  /** 乱窜时身后点燃地面间隔（ms） */
+  trailFireIntervalMs: 320,
+  /** 燃料罐殉爆伤害 */
+  fuelExplosionDamage: 48,
+  /** 燃料罐殉爆半径（px） */
+  fuelExplosionRadiusPx: 120,
   /** 默认体型缩放倍率 */
   defaultScale: 0.88,
 };
 
-/** 17. 敌人词条刷新概率配置 */
+/** 17. 织网蛛（中距喷吐蛛网团 + 地面减速蛛网区域） */
+export const WEB_SPIDER_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [2, 4] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 110,
+  /** 爬行移速（px/s） */
+  chaseSpeed: 88,
+  /** 巡逻移速（px/s） */
+  patrolSpeed: 48,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 460,
+  /** 保持距离最小阈值（px） */
+  preferredMinRangePx: 150,
+  /** 吐网最大射程（px） */
+  attackRangePx: 380,
+  /** 蛛网团直击伤害 */
+  damage: 10,
+  /** 等效穿甲等级 */
+  penLevel: 1,
+  /** 吐网冷却（ms） */
+  spitCooldownMs: 3200,
+  /** 蛛网飞行时间（ms） */
+  flightMs: 520,
+  /** 地面蛛网持续时长（ms） */
+  webDurationMs: 4500,
+  /** 地面蛛网半径（px） */
+  webRadiusPx: 54,
+  /** 默认体型缩放倍率 */
+  defaultScale: 0.92,
+};
+
+/** 18. 跳蛛精英（潜行接近 + 弹射飞扑重击） */
+export const JUMP_SPIDER_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [2, 3] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 155,
+  /** 潜行追击移速（px/s） */
+  chaseSpeed: 112,
+  /** 巡逻移速（px/s） */
+  patrolSpeed: 54,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 480,
+  /** 飞扑最小距离（px） */
+  leapMinRangePx: 110,
+  /** 飞扑最大距离（px） */
+  leapMaxRangePx: 270,
+  /** 飞扑落地伤害 */
+  leapDamage: 24,
+  /** 近身咬击距离（px） */
+  attackRangePx: 54,
+  /** 近身咬击伤害 */
+  biteDamage: 14,
+  /** 等效穿甲等级 */
+  penLevel: 2,
+  /** 飞扑冷却（ms） */
+  leapCooldownMs: 2800,
+  /** 飞扑滞空时间（ms） */
+  leapFlightMs: 340,
+  /** 落地击退距离（px） */
+  knockbackPx: 28,
+  /** 默认体型缩放倍率 */
+  defaultScale: 0.96,
+};
+
+/** 19. 敌人词条刷新概率配置 */
 export const ENEMY_AFFIX_CONFIG = {
   /** 民兵聚堆中指定第 1 名为“民兵小队长”并附带 1 条词条的概率 */
   militiaLeaderChance: 0.7,

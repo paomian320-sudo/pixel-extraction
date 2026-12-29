@@ -45,7 +45,7 @@ function makeCaliberAmmo(
       gridH: 1,
       weightKg: 0.45,
       baseValue: ppr * 30,
-      maxStack: 60,
+      maxStack: 999,
       ammoLevel: tier,
       ammoCaliber: caliber,
       icon: `/assets/ammo/ammo_${caliber}.png`,
@@ -315,7 +315,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'head',
     rigVisual: { textureKey: 'rig_helmet_lv1', scale: 1 },
     armorLevel: 1,
-    armorBonus: 60,
+    armorBonus: 100,
     description: '1级战术鸭舌帽配降噪耳机，耐久 60。',
   },
   helmet_lv2: {
@@ -333,7 +333,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'head',
     rigVisual: { textureKey: 'rig_helmet_lv2', scale: 1 },
     armorLevel: 2,
-    armorBonus: 80,
+    armorBonus: 130,
     description: '2级全覆式摩托车头盔配深色护目面罩，耐久 80。',
   },
   helmet_tactical: {
@@ -351,7 +351,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'head',
     rigVisual: { textureKey: 'rig_helmet_lv3', scale: 1 },
     armorLevel: 3,
-    armorBonus: 100,
+    armorBonus: 160,
     description: '3级经典越战 M1 钢盔配迷彩罩布，耐久 100。',
   },
   helmet_lv4: {
@@ -369,7 +369,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'head',
     rigVisual: { textureKey: 'rig_helmet_lv4', scale: 1 },
     armorLevel: 4,
-    armorBonus: 110,
+    armorBonus: 190,
     description: '4级军绿导轨战术头盔配护目镜，耐久 110。',
   },
   helmet_nvg: {
@@ -387,7 +387,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'head',
     rigVisual: { textureKey: 'rig_helmet_lv5', scale: 1 },
     armorLevel: 5,
-    armorBonus: 125,
+    armorBonus: 225,
     description: '5级特种防弹盔配双目夜视仪，耐久 125。',
   },
   helmet_lv6: {
@@ -405,7 +405,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'head',
     rigVisual: { textureKey: 'rig_helmet_lv6', scale: 1 },
     armorLevel: 6,
-    armorBonus: 150,
+    armorBonus: 270,
     description: '6级泰坦/Altyn 重型防弹面罩头盔，耐久 150。',
   },
 
@@ -425,7 +425,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'body',
     rigVisual: { textureKey: 'rig_armor_lv1', scale: 1 },
     armorLevel: 1,
-    armorBonus: 60,
+    armorBonus: 100,
     description: '1级轻型浅灰防刺背心，耐久 60。',
   },
   armor_lv2: {
@@ -443,7 +443,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'body',
     rigVisual: { textureKey: 'rig_armor_lv2', scale: 1 },
     armorLevel: 2,
-    armorBonus: 80,
+    armorBonus: 130,
     description: '2级藏青警用巡逻防弹背心，耐久 80。',
   },
   armor_kevlar: {
@@ -461,7 +461,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'body',
     rigVisual: { textureKey: 'rig_armor_lv3', scale: 1 },
     armorLevel: 3,
-    armorBonus: 100,
+    armorBonus: 160,
     description: '3级军绿制式战术插板甲，耐久 100。',
   },
   armor_lv4: {
@@ -479,7 +479,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'body',
     rigVisual: { textureKey: 'rig_armor_lv4', scale: 1 },
     armorLevel: 4,
-    armorBonus: 110,
+    armorBonus: 190,
     description: '4级深色 MOLLE 陶瓷插板甲，耐久 110。',
   },
   armor_heavy: {
@@ -497,7 +497,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'body',
     rigVisual: { textureKey: 'rig_armor_lv5', scale: 1 },
     armorLevel: 5,
-    armorBonus: 125,
+    armorBonus: 225,
     description: '5级带护颈护肩的重型防爆装甲，耐久 125。',
   },
   armor_lv6: {
@@ -515,7 +515,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     equipSlot: 'body',
     rigVisual: { textureKey: 'rig_armor_lv6', scale: 1 },
     armorLevel: 6,
-    armorBonus: 150,
+    armorBonus: 270,
     description: '6级泰坦全防护重型防弹装甲（含护颈护肩护裆），耐久 150。',
   },
 

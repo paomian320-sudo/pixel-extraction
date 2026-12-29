@@ -7,8 +7,24 @@ import { getArmorRepairFloor } from '@/data/armor';
 import { ITEM_CATALOG } from '@/data/items';
 import type { AmmoCaliber, ItemCategory, ItemDefinition } from '@/data/types';
 
-const emit = defineEmits<{ (e: 'close'): void }>();
+const props = defineProps<{
+  embedded?: boolean;
+  sellHover?: boolean;
+}>();
+const emit = defineEmits<{
+  (e: 'close'): void;
+  (e: 'buy-drag-start', defId: string): void;
+  (e: 'buy-drag-end'): void;
+}>();
 const store = useGameStore();
+
+function onShopItemDragStart(e: DragEvent, defId: string): void {
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('text/plain', `shop:${defId}`);
+  }
+  emit('buy-drag-start', defId);
+}
 
 type ShopTab = 'weapon' | 'gear' | 'repair' | 'med' | 'ammo' | 'all';
 const activeTab = ref<ShopTab>('weapon');
@@ -118,23 +134,42 @@ const selectedBallistics = computed(() => {
 </script>
 
 <template>
-  <div class="shop-backdrop" @click.self="emit('close')">
-    <div class="shop-modal">
-      <header class="shop-head">
+  <div :class="props.embedded ? 'shop-embedded' : 'shop-backdrop'" @click.self="!props.embedded && emit('close')">
+    <div :class="props.embedded ? 'shop-embedded-inner' : 'shop-modal'" data-drop-shop="1">
+      <header class="shop-head" :class="{ 'is-embedded': props.embedded }">
         <div class="head-left">
-          <span class="tag">TRADING POST</span>
-          <h2>黑市交易行</h2>
+          <span v-if="!props.embedded" class="tag">TRADING POST</span>
+          <h2>{{ props.embedded ? '黑市商店' : '黑市交易行' }}</h2>
         </div>
         <div class="head-right">
-          <span class="balance">🪙 {{ store.roubles.toLocaleString() }}</span>
-          <button class="close-btn" @click="emit('close')">关闭</button>
+          <span v-if="!props.embedded" class="balance">🪙 {{ store.roubles.toLocaleString() }}</span>
+          <span v-else class="drag-tip">拖入售出 · 拖出购买</span>
+          <button class="close-btn" @click="emit('close')">{{ props.embedded ? '返回整备' : '关闭' }}</button>
         </div>
       </header>
 
-      <!-- Fixed-height 3-column Delta Force layout -->
-      <div class="shop-body">
-        <!-- Left: Category Navigation -->
-        <aside class="cat-sidebar">
+      <!-- Embedded mode: horizontal category tabs at TOP -->
+      <nav v-if="props.embedded" class="cat-top-tabs">
+        <button
+          v-for="tab in TABS"
+          :key="tab.key"
+          class="cat-top-btn"
+          :class="{ active: activeTab === tab.key }"
+          @click="activeTab = tab.key"
+        >
+          {{ tab.label }}
+        </button>
+      </nav>
+
+      <!-- Drop-to-sell visual overlay when dragging warehouse item over shop -->
+      <div v-if="props.embedded && props.sellHover" class="sell-drop-banner">
+        <span>松开即可快速售出</span>
+      </div>
+
+      <!-- Fixed-height layout: 2-column in embedded mode (matches screenshot), 3-column in modal -->
+      <div class="shop-body" :class="{ 'is-embedded': props.embedded }">
+        <!-- Left: Category Navigation (modal mode only) -->
+        <aside v-if="!props.embedded" class="cat-sidebar">
           <button
             v-for="tab in TABS"
             :key="tab.key"
@@ -148,13 +183,17 @@ const selectedBallistics = computed(() => {
 
         <!-- Center: Clean Item Cards (Name + Icon + Price only) -->
         <section class="cards-pane">
-          <div class="cards-grid">
+          <div class="cards-grid" :class="{ 'is-embedded': props.embedded }">
             <div
               v-for="def in filteredItems"
               :key="def.id"
               class="clean-card"
               :class="[`rarity-${def.rarity}`, { selected: selectedDef?.id === def.id }]"
+              draggable="true"
+              title="点击查看详情 · 拖到右侧仓库快速购买"
               @click="selectedId = def.id"
+              @dragstart="onShopItemDragStart($event, def.id)"
+              @dragend="emit('buy-drag-end')"
             >
               <div class="c-name">{{ def.name }}</div>
               <div class="c-media">
@@ -623,5 +662,117 @@ const selectedBallistics = computed(() => {
   .cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ── Embedded left-panel shop (category tabs at top, 2-column body matching screenshot) ── */
+.shop-embedded {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  position: relative;
+}
+.shop-embedded-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+  position: relative;
+}
+.shop-head.is-embedded {
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.shop-head.is-embedded h2 {
+  font-size: 14px;
+}
+.drag-tip {
+  font-size: 10px;
+  color: #f3c64f;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.cat-top-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid rgba(175, 192, 212, 0.16);
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.cat-top-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9bb0c4;
+  background: rgba(14, 19, 26, 0.9);
+  border: 1px solid rgba(175, 192, 212, 0.2);
+  border-radius: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cat-top-btn.active {
+  color: #f3c64f;
+  border-color: #f3c64f;
+  background: rgba(243, 198, 79, 0.14);
+}
+.shop-body.is-embedded {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 8px;
+  overflow: hidden;
+}
+.cards-grid.is-embedded {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.shop-body.is-embedded .cards-pane {
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+.shop-body.is-embedded .detail-pane {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 10px;
+}
+.shop-body.is-embedded .clean-card {
+  height: 82px;
+  padding: 5px 6px;
+  cursor: grab;
+}
+.shop-body.is-embedded .c-icon {
+  width: 38px;
+  height: 38px;
+}
+.shop-body.is-embedded .c-name,
+.shop-body.is-embedded .c-price {
+  font-size: 11px;
+}
+.sell-drop-banner {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(245, 158, 11, 0.18);
+  border: 2px dashed #f3c64f;
+  pointer-events: none;
+}
+.sell-drop-banner span {
+  padding: 8px 16px;
+  background: rgba(12, 16, 22, 0.92);
+  border: 1px solid #f3c64f;
+  color: #f3c64f;
+  font-size: 14px;
+  font-weight: 800;
 }
 </style>

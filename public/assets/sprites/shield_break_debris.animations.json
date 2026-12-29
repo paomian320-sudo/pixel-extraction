@@ -1,0 +1,21 @@
+{
+  "name": "盾牌碎裂特效",
+  "frameWidth": 96,
+  "frameHeight": 96,
+  "frameCount": 4,
+  "origin": [
+    0.5,
+    0.9270833333333334
+  ],
+  "facing": "right",
+  "animations": {
+    "shatter": {
+      "texture": "shield_break_debris",
+      "start": 0,
+      "end": 3,
+      "frameRate": 10,
+      "repeat": 0
+    }
+  },
+  "status": "动作素材初版，战斗逻辑待接入"
+}

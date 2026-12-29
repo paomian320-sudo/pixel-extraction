@@ -44,6 +44,20 @@
       "end": 3,
       "frameRate": 8,
       "repeat": 0
+    },
+    "ignite": {
+      "texture": "enemy_pyro_ignite",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "panic": {
+      "texture": "enemy_pyro_panic",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": -1
     }
   },
   "status": "动作素材初版，战斗逻辑待接入",
@@ -53,6 +67,9 @@
     "walk": "前倾快步横移，燃烧瓶收在身侧",
     "throw": "举瓶蓄力→甩臂发力→脱手→收势，第1帧脱手(throwFrame=1)",
     "hurt": "中弹后仰→踉跄→弯腰→单膝跪地稳住",
-    "death": "后仰跌倒→仰面倒地→摊在地上不动"
-  }
+    "death": "后仰跌倒→仰面倒地→摊在地上不动",
+    "ignite": "燃料罐裂开喷火→背上轰然起火→拍打火焰→拖着火罐奔逃",
+    "panic": "浑身着火胡乱挥手、背着喷火油罐奔逃循环(着火状态)"
+  },
+  "igniteFrame": 1
 }

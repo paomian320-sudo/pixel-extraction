@@ -831,6 +831,30 @@ function addItemToGrid(
     if (from === 'container' && item.revealed === false) return false;
     const nextRot = rotated ?? Boolean(item.rotated);
 
+    // 拖动到同类型且未满堆叠上限的物品上时：直接合并堆叠（支持同容器与跨容器，如子弹叠加到 999）
+    const def = getItemDef(item.defId);
+    if (def.maxStack > 1) {
+      const { w: iw, h: ih } = getEffSize(item.defId, nextRot);
+      const mergeTarget = dst.list.find((other) => {
+        if (other.uid === item.uid) return false;
+        if (other.defId !== item.defId || other.quantity >= def.maxStack) return false;
+        if (to === 'container' && other.revealed === false) return false;
+        const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
+        return !(gx + iw <= other.gridX || other.gridX + ow <= gx || gy + ih <= other.gridY || other.gridY + oh <= gy);
+      });
+      if (mergeTarget) {
+        const space = def.maxStack - mergeTarget.quantity;
+        const add = Math.min(item.quantity, space);
+        mergeTarget.quantity += add;
+        item.quantity -= add;
+        if (item.quantity <= 0) {
+          src.list.splice(idx, 1);
+        }
+        saveProfile();
+        return true;
+      }
+    }
+
     if (from === to) {
       if (!canPlaceInGrid(dst.list, dst.cols, dst.rows, item.defId, gx, gy, nextRot, uid)) {
         return false;
@@ -843,7 +867,72 @@ function addItemToGrid(
     }
 
     if (!addItemToGrid(dst.list, dst.cols, dst.rows, item.defId, item.quantity, gx, gy, nextRot, item)) {
-      return false;
+      // 目标位置被占用时：若仅重叠 1 个物品，则尝试双方互换位置（swap）
+      const { w: iw, h: ih } = getEffSize(item.defId, nextRot);
+      const blockers = dst.list.filter((other) => {
+        const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
+        return !(gx + iw <= other.gridX || other.gridX + ow <= gx || gy + ih <= other.gridY || other.gridY + oh <= gy);
+      });
+      if (blockers.length !== 1) return false;
+      const blocker = blockers[0];
+      if (to === 'container' && blocker.revealed === false) return false;
+      const blockerIdx = dst.list.findIndex((i) => i.uid === blocker.uid);
+      if (blockerIdx === -1) return false;
+
+      const origX = item.gridX;
+      const origY = item.gridY;
+      const bRot = Boolean(blocker.rotated);
+      src.list.splice(idx, 1);
+      dst.list.splice(blockerIdx, 1);
+
+      const canPutItem = canPlaceInGrid(dst.list, dst.cols, dst.rows, item.defId, gx, gy, nextRot);
+      let putBlockerX = -1;
+      let putBlockerY = -1;
+      let putBlockerRot = bRot;
+      if (canPutItem) {
+        if (canPlaceInGrid(src.list, src.cols, src.rows, blocker.defId, origX, origY, bRot)) {
+          putBlockerX = origX;
+          putBlockerY = origY;
+          putBlockerRot = bRot;
+        } else if (canPlaceInGrid(src.list, src.cols, src.rows, blocker.defId, origX, origY, !bRot)) {
+          putBlockerX = origX;
+          putBlockerY = origY;
+          putBlockerRot = !bRot;
+        } else {
+          const spot = findFreeCellInGrid(src.list, src.cols, src.rows, blocker.defId, bRot);
+          if (spot) {
+            putBlockerX = spot.x;
+            putBlockerY = spot.y;
+            putBlockerRot = bRot;
+          } else {
+            const altSpot = findFreeCellInGrid(src.list, src.cols, src.rows, blocker.defId, !bRot);
+            if (altSpot) {
+              putBlockerX = altSpot.x;
+              putBlockerY = altSpot.y;
+              putBlockerRot = !bRot;
+            }
+          }
+        }
+      }
+
+      if (!canPutItem || putBlockerX === -1) {
+        src.list.splice(idx, 0, item);
+        dst.list.splice(blockerIdx, 0, blocker);
+        return false;
+      }
+
+      item.gridX = gx;
+      item.gridY = gy;
+      item.rotated = nextRot;
+      blocker.gridX = putBlockerX;
+      blocker.gridY = putBlockerY;
+      blocker.rotated = putBlockerRot;
+      if (to === 'container') item.revealed = true;
+      if (from === 'container') blocker.revealed = true;
+      dst.list.push(item);
+      src.list.push(blocker);
+      saveProfile();
+      return true;
     }
     if (to === 'container' && dst.list.length > 0) {
       dst.list[dst.list.length - 1].revealed = true;
@@ -851,6 +940,23 @@ function addItemToGrid(
     src.list.splice(idx, 1);
     saveProfile();
     return true;
+  }
+
+  /** 双击仓库物品：优先快速部署到随身口袋，放不下再尝试背包 */
+  function quickDeployStashItem(uid: string): boolean {
+    const idx = stash.value.findIndex((i) => i.uid === uid);
+    if (idx === -1) return false;
+    const item = stash.value[idx];
+    const order: GridContainerKind[] = ['pocket', 'bag'];
+    for (const target of order) {
+      const dst = getContainerMeta(target);
+      if (addItemToGrid(dst.list, dst.cols, dst.rows, item.defId, item.quantity, undefined, undefined, Boolean(item.rotated), item)) {
+        stash.value.splice(idx, 1);
+        saveProfile();
+        return true;
+      }
+    }
+    return false;
   }
 
   function equipItemFromContainer(
@@ -1539,11 +1645,23 @@ function addItemToGrid(
     return { ok: true, message: `已重随 ${rolled.length} 条武器词条` };
   }
 
-  function buyItem(defId: string): boolean {
+  function buyItem(defId: string, preferredX?: number, preferredY?: number): boolean {
     const def = getItemDef(defId);
     if (roubles.value < def.baseValue) return false;
     const qty = def.category === 'ammo' ? 30 : def.category === 'repair' ? (def.repairStock ?? 60) : 1;
-    if (!addItemToGrid(stash.value, stashCols.value, stashRows.value, defId, qty)) return false;
+    if (
+      !addItemToGrid(
+        stash.value,
+        stashCols.value,
+        stashRows.value,
+        defId,
+        qty,
+        preferredX,
+        preferredY
+      )
+    ) {
+      return false;
+    }
     if (!WEAPON_AFFIX_CONFIG.shopWeaponsClean && def.category === 'weapon') {
       const added = stash.value[stash.value.length - 1];
       if (added) {
@@ -1937,8 +2055,11 @@ function addItemToGrid(
     for (const list of [pockets.value, raidBackpack.value, safeBox.value]) {
       const idx = list.findIndex((i) => i.uid === uid);
       if (idx !== -1) {
-        list.splice(idx, 1);
+        const [removed] = list.splice(idx, 1);
         if (list === safeBox.value) saveProfile();
+        if (inRaid.value && removed) {
+          eventBus.emit('player:drop-item', { item: { ...removed, revealed: true } });
+        }
         return;
       }
     }
@@ -2174,6 +2295,7 @@ function addItemToGrid(
     canPlaceInContainer,
     rotateItemInGrid,
     moveOrTransferGridItem,
+    quickDeployStashItem,
     autoTransferGridItem,
     equipItemFromContainer,
     equipFromLootContainer,

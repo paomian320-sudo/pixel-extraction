@@ -1,4 +1,17 @@
 <script setup lang="ts">
+import { type PropArrangement } from '@/data/industrialProps';
+import {
+  formatModernExteriorsLabel,
+  getModernExteriorsAnimDef,
+  isModernExteriorsAnimKey,
+  isModernExteriorsKey,
+  loadModernExteriorsManifest,
+  makeModernExteriorsKey,
+  MODERN_EXTERIORS_ANIMATED_PROPS,
+  MODERN_EXTERIORS_THEMES,
+  resolveModernExteriorsUrl,
+  type ModernExteriorsManifest,
+} from '@/data/modernExteriors';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import CatastropheEditor, { type CatastrophePickRequest } from './CatastropheEditor.vue';
 import { createDefaultCatastropheMap, validateCatastropheDefinition } from '@/data/catastrophe';
@@ -239,8 +252,155 @@ const selectedWallType = ref<WallMaterial>(1);
 const selectedDoorKind = ref<'wood' | 'iron'>('wood');
 const selectedDoorWidth = ref<DoorWidth>(2);
 const selectedPropCategory = ref<'all' | PropCategory>('all');
+const arrangement = ref<PropArrangement | null>(null);
 const selectedPropKey = ref(MAP_PROP_PALETTE[0].key);
 const variantChoiceByGroup = ref<Record<string, string>>({});
+
+// Modern Exteriors 24-theme lazy asset browser (default view for props tool)
+const showMeBrowser = ref(true);
+const meManifest = ref<ModernExteriorsManifest | null>(null);
+const meLoading = ref(false);
+const meThemeShort = ref<string>(MODERN_EXTERIORS_THEMES[0].short);
+const meSearch = ref('');
+const mePageLimit = ref(72);
+const mePlacementMode = ref<'ground' | 'low' | 'cover'>('cover');
+
+async function ensureMeManifest(): Promise<void> {
+  if (!meManifest.value && !meLoading.value) {
+    meLoading.value = true;
+    meManifest.value = await loadModernExteriorsManifest();
+    meLoading.value = false;
+  }
+}
+
+watch(
+  activeTool,
+  (tool) => {
+    if (tool === 'props') void ensureMeManifest();
+  },
+  { immediate: true }
+);
+
+const meActiveTheme = computed(() =>
+  meManifest.value?.themes.find((t) => t.short === meThemeShort.value) ?? null
+);
+
+const meFilteredFiles = computed(() => {
+  const theme = meActiveTheme.value;
+  if (!theme) return [];
+  const q = meSearch.value.trim().toLowerCase();
+  if (!q) return theme.files;
+  return theme.files.filter(
+    (f) => f.toLowerCase().includes(q) || formatModernExteriorsLabel(f).toLowerCase().includes(q)
+  );
+});
+
+const meVisibleEntries = computed(() => {
+  const theme = meActiveTheme.value;
+  if (!theme) return [];
+  return meFilteredFiles.value.slice(0, mePageLimit.value).map((file) => {
+    const key = makeModernExteriorsKey(theme.short, file);
+    return {
+      key,
+      file,
+      label: formatModernExteriorsLabel(file),
+      src: resolveModernExteriorsUrl(key) ?? '',
+    };
+  });
+});
+
+watch([meThemeShort, meSearch], () => {
+  mePageLimit.value = 72;
+});
+
+function selectMeProp(key: string): void {
+  arrangement.value = null;
+  selectedPropKey.value = key;
+  draw();
+}
+
+function drawPropOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  img: HTMLImageElement,
+  x: number,
+  y: number
+): void {
+  const anim = isModernExteriorsAnimKey(key) ? getModernExteriorsAnimDef(key) : undefined;
+  if (anim) {
+    const frameIdx = Math.floor((performance.now() / 1000) * anim.fps) % anim.frames;
+    ctx.drawImage(
+      img,
+      frameIdx * anim.frameW,
+      0,
+      anim.frameW,
+      anim.frameH,
+      x - anim.frameW / 2,
+      y - anim.frameH / 2,
+      anim.frameW,
+      anim.frameH
+    );
+    return;
+  }
+  ctx.drawImage(img, x - img.naturalWidth / 2, y - img.naturalHeight / 2);
+}
+
+let meAnimTimer: number | null = null;
+onMounted(() => {
+  meAnimTimer = window.setInterval(() => {
+    const hasAnimProp = doc.value.props.some((p) => isModernExteriorsAnimKey(p.key));
+    const hoveringAnim = activeTool.value === 'props' && isModernExteriorsAnimKey(selectedPropKey.value);
+    if (hasAnimProp || hoveringAnim) {
+      draw();
+    }
+  }, 125);
+});
+onUnmounted(() => {
+  if (meAnimTimer !== null) {
+    window.clearInterval(meAnimTimer);
+    meAnimTimer = null;
+  }
+});
+
+function resolveAnyPropDef(key: string): PalettePropDef | undefined {
+  const found = propDefMap.get(key);
+  if (found) return found;
+  if (isModernExteriorsAnimKey(key)) {
+    const a = getModernExteriorsAnimDef(key);
+    if (!a) return undefined;
+    return {
+      key: a.key,
+      label: a.label,
+      src: a.url,
+      hitboxW: a.hitboxW,
+      hitboxH: a.hitboxH,
+      group: a.isGround ? 'decor' : a.isLowCover ? 'low' : 'cover',
+      isGround: a.isGround,
+      isLowCover: a.isLowCover,
+      badge: '动态',
+      badgeTone: 'danger',
+    };
+  }
+  if (isModernExteriorsKey(key)) {
+    const src = resolveModernExteriorsUrl(key);
+    if (!src) return undefined;
+    const isGround = mePlacementMode.value === 'ground';
+    const isLow = mePlacementMode.value === 'low';
+    return {
+      key,
+      label: formatModernExteriorsLabel(key.split('__').slice(2).join('__')),
+      src,
+      hitboxW: isGround ? 0 : 28,
+      hitboxH: isGround ? 0 : isLow ? 16 : 24,
+      group: isGround ? 'decor' : isLow ? 'low' : 'cover',
+      isGround,
+      isLowCover: isLow,
+      badge: isGround ? '装饰' : isLow ? '低掩' : 'ME',
+      badgeTone: isGround ? 'decor' : isLow ? 'low' : 'cover',
+    };
+  }
+  return undefined;
+}
 
 interface PropSlotEntry {
   groupId: string;
@@ -311,6 +471,7 @@ const propCountByCat = (cat: 'all' | PropCategory) => {
 };
 
 function selectPropSlot(slot: PropSlotEntry): void {
+  arrangement.value = null;
   if (isPropSlotSelected(slot) && slot.variants.length > 1) {
     cyclePropVariant(1, slot);
     return;
@@ -320,6 +481,7 @@ function selectPropSlot(slot: PropSlotEntry): void {
 }
 
 function setPropVariant(def: PalettePropDef): void {
+  arrangement.value = null;
   if (def.variantGroup) {
     variantChoiceByGroup.value = {
       ...variantChoiceByGroup.value,
@@ -1147,6 +1309,14 @@ function placeDoorAtCell(gx: number, gy: number): void {
   notify(`已在墙体开洞并放置 ${width} 格${selectedDoorKind.value === 'iron' ? '铁门' : '木门'}`);
 }
 
+function plannedProps(anchor: { x: number; y: number }) {
+  const parts = arrangement.value?.parts ?? [{ key: selectedPropKey.value, dx: 0, dy: 0 }];
+  return parts.flatMap(part => {
+    const def = resolveAnyPropDef(part.key);
+    return def ? [{ def, x: anchor.x + part.dx, y: anchor.y + part.dy }] : [];
+  });
+}
+
 function placeSingleAt(wx: number, wy: number): void {
   const ts = doc.value.tileSize;
   if (wx < 0 || wy < 0 || wx >= worldW.value || wy >= worldH.value) return;
@@ -1157,26 +1327,24 @@ function placeSingleAt(wx: number, wy: number): void {
     placeDoorAtCell(cell.gx, cell.gy);
   } else if (activeTool.value === 'props') {
     const p = snapCoord(wx, wy);
-    const def = propDefMap.get(selectedPropKey.value);
-    if (!def) return;
-    if (!def.isGround && !def.isLowCover && def.hitboxW > 0 && def.hitboxH > 0) {
-      const nav = buildNavGrid();
-      if (!nav.isDoorClear(p.x, p.y, def.hitboxW, def.hitboxH, 8)) {
-        notify('该位置位于门前禁放区内，无法放置障碍物');
+    const parts = plannedProps(p);
+    if (!parts.length) return;
+    const nav = buildNavGrid();
+    for (const { def, x, y } of parts) {
+      if (x < 0 || y < 0 || x >= worldW.value || y >= worldH.value) {
+        notify('组合超出地图边界');
+        return;
+      }
+      if (!def.isGround && !def.isLowCover && !nav.isDoorClear(x, y, def.hitboxW, def.hitboxH, 8)) {
+        notify('该位置位于门前禁放区内');
         return;
       }
     }
     pushHistory();
-    doc.value.props.push({
-      id: uid('p'),
-      key: def.key,
-      x: p.x,
-      y: p.y,
-      hitboxW: def.hitboxW,
-      hitboxH: def.hitboxH,
-      isLowCover: def.isLowCover,
-      isGround: def.isGround,
-    });
+    for (const { def, x, y } of parts) {
+      doc.value.props.push({ id: uid('p'), key: def.key, x, y, hitboxW: def.hitboxW,
+        hitboxH: def.hitboxH, isLowCover: def.isLowCover, isGround: def.isGround });
+    }
   } else if (activeTool.value === 'containers') {
     pushHistory();
     const p = snapCoord(wx, wy);
@@ -1778,11 +1946,7 @@ function handlePlaytest(): void {
 
 function confirmPlaytest(): void {
   showPlaytestModal.value = false;
-  if (doc.value.mode === 'prefab') {
-    void savePrefabToSource(doc.value).then((res) => {
-      prefabDb.value = res.entries;
-    });
-  } else {
+  if (doc.value.mode !== 'prefab') {
     saveMapToStorage(doc.value);
   }
   const testDoc: MapDocument = JSON.parse(JSON.stringify(doc.value));
@@ -1975,14 +2139,15 @@ function draw(): void {
   }
 
   for (const p of doc.value.props) {
-    const def = propDefMap.get(p.key);
+    const def = resolveAnyPropDef(p.key);
     const img = def ? getImage(def.src) : null;
-    const halfH = img ? img.naturalHeight / 2 : 16;
+    const animDef = isModernExteriorsAnimKey(p.key) ? getModernExteriorsAnimDef(p.key) : undefined;
+    const halfH = animDef ? animDef.frameH / 2 : img ? img.naturalHeight / 2 : 16;
     ySortList.push({
       sortY: p.y + halfH,
       draw: () => {
         if (img) {
-          ctx.drawImage(img, p.x - img.naturalWidth / 2, p.y - img.naturalHeight / 2);
+          drawPropOnCanvas(ctx, p.key, img, p.x, p.y);
         } else {
           ctx.fillStyle = '#4f5d6b';
           ctx.fillRect(p.x - 20, p.y - 16, 40, 32);
@@ -2414,31 +2579,32 @@ function draw(): void {
       ctx.strokeRect(hoverCell.value.gx * ts, hoverCell.value.gy * ts, ts, ts);
     } else if (activeTool.value === 'props' && hoverWorld.value) {
       const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
-      const def = propDefMap.get(selectedPropKey.value);
-      const img = def ? getImage(def.src) : null;
-      if (def && img) {
-        ctx.save();
-        ctx.globalAlpha = 0.65;
-        ctx.drawImage(img, p.x - img.naturalWidth / 2, p.y - img.naturalHeight / 2);
-        ctx.restore();
-      }
-      if (def && showHitboxes.value && !def.isGround && def.hitboxW > 0 && def.hitboxH > 0) {
-        ctx.strokeStyle = def.isLowCover ? '#f59e0b' : '#5ef29d';
-        ctx.lineWidth = 1.8;
-        ctx.setLineDash([5, 4]);
-        ctx.strokeRect(p.x - def.hitboxW / 2, p.y - def.hitboxH / 2, def.hitboxW, def.hitboxH);
-        ctx.setLineDash([]);
-      }
-      if (def?.variantLabel && selectedPropSlot.value && selectedPropSlot.value.variants.length > 1) {
-        const tag = `${def.variantLabel} · 滚轮切换`;
-        ctx.font = 'bold 10px sans-serif';
-        ctx.textAlign = 'center';
-        const tw = ctx.measureText(tag).width + 10;
-        const ty = img ? p.y - img.naturalHeight / 2 - 18 : p.y - 30;
-        ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
-        ctx.fillRect(p.x - tw / 2, ty, tw, 15);
-        ctx.fillStyle = '#7dd3fc';
-        ctx.fillText(tag, p.x, ty + 11);
+      for (const { def, x, y } of plannedProps(p)) {
+        const img = def ? getImage(def.src) : null;
+        if (def && img) {
+          ctx.save();
+          ctx.globalAlpha = 0.65;
+          drawPropOnCanvas(ctx, def.key, img, x, y);
+          ctx.restore();
+        }
+        if (def && showHitboxes.value && !def.isGround && def.hitboxW > 0 && def.hitboxH > 0) {
+          ctx.strokeStyle = def.isLowCover ? '#f59e0b' : '#5ef29d';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(x - def.hitboxW / 2, y - def.hitboxH / 2, def.hitboxW, def.hitboxH);
+          ctx.setLineDash([]);
+        }
+        if (!arrangement.value && def?.variantLabel && selectedPropSlot.value && selectedPropSlot.value.variants.length > 1) {
+          const tag = `${def.variantLabel} · 滚轮切换`;
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width + 10;
+          const ty = img ? p.y - img.naturalHeight / 2 - 18 : p.y - 30;
+          ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
+          ctx.fillRect(p.x - tw / 2, ty, tw, 15);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fillText(tag, p.x, ty + 11);
+        }
       }
     } else if (activeTool.value === 'containers' && hoverWorld.value) {
       const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
@@ -2697,34 +2863,35 @@ onUnmounted(() => {
         </div>
 
         <div v-else-if="activeTool === 'props'" class="submode-bar">
-          <div class="prop-cat-pills">
-            <button
-              v-for="cat in MAP_PROP_CATEGORIES"
-              :key="cat.key"
-              class="prop-pill"
-              :class="{ active: selectedPropCategory === cat.key }"
-              @click="selectedPropCategory = cat.key"
-            >
-              <span>{{ cat.label }}</span>
-              <span class="pill-count">{{ propCountByCat(cat.key) }}</span>
-            </button>
-          </div>
-          <div v-if="selectedPropSlot && selectedPropSlot.variants.length > 1" class="variant-strip">
-            <div class="variant-strip-head">
-              <span>{{ selectedPropSlot.displayLabel }}视角</span>
-              <span class="variant-hint">滚轮切换</span>
-            </div>
-            <div class="variant-btns">
+          <div class="me-browser-head">
+            <div class="me-theme-pills">
               <button
-                v-for="v in selectedPropSlot.variants"
-                :key="v.key"
-                type="button"
-                class="variant-btn"
-                :class="{ active: selectedPropKey === v.key }"
-                @click="setPropVariant(v)"
+                class="me-theme-pill me-anim-pill"
+                :class="{ active: meThemeShort === '__animated__' }"
+                @click="meThemeShort = '__animated__'"
               >
-                {{ v.variantLabel ?? v.label }}
+                动态元素
               </button>
+              <button
+                v-for="th in MODERN_EXTERIORS_THEMES"
+                :key="th.short"
+                class="me-theme-pill"
+                :class="{ active: meThemeShort === th.short }"
+                @click="meThemeShort = th.short"
+              >
+                {{ th.label }}
+              </button>
+            </div>
+            <input
+              v-model="meSearch"
+              class="me-search-input"
+              type="text"
+              placeholder="搜索中文或英文（如 铁丝网 / 坦克 / car）"
+            />
+            <div class="submode-row me-mode-row">
+              <button :class="{ active: mePlacementMode === 'cover' }" @click="mePlacementMode = 'cover'">实体掩体</button>
+              <button :class="{ active: mePlacementMode === 'low' }" @click="mePlacementMode = 'low'">低矮掩体</button>
+              <button :class="{ active: mePlacementMode === 'ground' }" @click="mePlacementMode = 'ground'">地面装饰</button>
             </div>
           </div>
         </div>
@@ -2789,6 +2956,56 @@ onUnmounted(() => {
               </div>
               <span>{{ door.label }}</span>
             </button>
+          </div>
+
+          <div v-else-if="activeTool === 'props' && showMeBrowser && meThemeShort === '__animated__'" class="me-browser-body">
+            <div class="pal-grid">
+              <button
+                v-for="anim in MODERN_EXTERIORS_ANIMATED_PROPS"
+                :key="anim.key"
+                class="pal-item has-badge"
+                :class="{ selected: selectedPropKey === anim.key }"
+                :title="`${anim.label}（${anim.frames} 帧 @ ${anim.fps} FPS）`"
+                @click="selectMeProp(anim.key)"
+              >
+                <span class="prop-badge danger">动态</span>
+                <div
+                  class="me-anim-thumb pixel-art"
+                  :style="{
+                    backgroundImage: `url(${anim.url})`,
+                    backgroundSize: `${anim.frames * 100}% 100%`,
+                  }"
+                ></div>
+                <span class="pal-name">{{ anim.label }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-else-if="activeTool === 'props' && showMeBrowser" class="me-browser-body">
+            <div v-if="meLoading" class="pal-hint">正在读取现代素材库索引...</div>
+            <div v-else-if="!meManifest" class="pal-hint">未找到 modern_exteriors/manifest.json</div>
+            <template v-else>
+              <div class="pal-grid">
+                <button
+                  v-for="item in meVisibleEntries"
+                  :key="item.key"
+                  class="pal-item"
+                  :class="{ selected: selectedPropKey === item.key }"
+                  :title="item.file"
+                  @click="selectMeProp(item.key)"
+                >
+                  <img :src="item.src" loading="lazy" class="pixel-art pal-img" />
+                  <span class="pal-name">{{ item.label }}</span>
+                </button>
+              </div>
+              <button
+                v-if="meFilteredFiles.length > mePageLimit"
+                class="me-load-more"
+                @click="mePageLimit += 72"
+              >
+                加载更多（{{ meVisibleEntries.length }} / {{ meFilteredFiles.length }}）
+              </button>
+            </template>
           </div>
 
           <div v-else-if="activeTool === 'props'" class="pal-grid">
@@ -4165,5 +4382,105 @@ onUnmounted(() => {
   padding: 10px !important;
   font-size: 13px !important;
   font-weight: 800;
+}
+.me-toggle-pill {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+.me-toggle-pill.active {
+  background: rgba(14, 165, 233, 0.25);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+.me-browser-body .pal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.me-browser-body .pal-item {
+  min-width: 0;
+  overflow: hidden;
+  padding: 6px 4px;
+}
+.me-browser-body .pal-name {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  text-align: center;
+}
+.me-anim-pill {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fcd34d;
+}
+.me-anim-pill.active {
+  background: #d97706;
+  border-color: #fbbf24;
+  color: #fff;
+}
+.me-anim-thumb {
+  width: 44px;
+  height: 44px;
+  background-repeat: no-repeat;
+  background-position: 0 50%;
+  image-rendering: pixelated;
+  margin: 0 auto 2px;
+}
+.me-browser-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.me-theme-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.me-theme-pill {
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.me-theme-pill.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #fff;
+}
+.me-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+}
+.me-mode-row {
+  margin-top: 0;
+}
+.me-browser-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.me-load-more {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(14, 165, 233, 0.14);
+  color: #7dd3fc;
+  cursor: pointer;
+}
+.me-load-more:hover {
+  background: rgba(14, 165, 233, 0.26);
 }
 </style>

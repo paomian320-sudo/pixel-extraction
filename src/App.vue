@@ -15,7 +15,6 @@ import { eventBus } from '@/core/eventBus';
 import {
   exitGameFullscreen,
   onFullscreenChange,
-  requestGameFullscreen,
 } from '@/core/fullscreen';
 import { resolveCatastropheRaidMap, useGameStore } from '@/core/gameStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
@@ -41,8 +40,6 @@ let gameInstance: Phaser.Game | null = null;
 let unbindFullscreen: (() => void) | null = null;
 
 function handlePlaytestMap(doc: MapDocument, opts?: PlaytestOptions): void {
-  // 必须在点击手势的同步调用链里请求全屏，否则浏览器会拒绝
-  void requestGameFullscreen();
   customMapDoc.value = doc;
   playtestOpts.value = opts ?? null;
   showEditor.value = false;
@@ -122,6 +119,24 @@ watch(
 
 onMounted(() => {
   void auth.initAuth();
+  if (store.inRaid && !gameInstance) {
+    void nextTick().then(() => {
+      if (phaserContainer.value && !gameInstance) {
+        const pt = playtestOpts.value;
+        gameInstance = createPhaserGame(
+          phaserContainer.value,
+          pt ? pt.loadout : store.loadout,
+          pt ? pt.ammoLevel : (store.activeAmmoDef.ammoLevel ?? 1),
+          pt ? pt.ammoName : store.activeAmmoDef.shortName,
+          raidMapDoc.value,
+          pt ? pt.reserveAmmo : store.raidReserveAmmo,
+          Boolean(pt?.godMode),
+          store.selectedOperatorId,
+          store.getOperatorSkillLevels(store.selectedOperatorId)
+        );
+      }
+    });
+  }
   // 全屏切换会改变视口尺寸，等一帧后让 Phaser 重新对齐画布
   unbindFullscreen = onFullscreenChange(() => {
     requestAnimationFrame(() => {

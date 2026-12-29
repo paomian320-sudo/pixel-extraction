@@ -441,6 +441,21 @@ function onDropTarget(target: GridTarget): void {
   clearDrag();
 }
 
+function onDropToGround(): void {
+  if (!activeDrag.value) {
+    clearDrag();
+    return;
+  }
+  if (
+    activeDrag.value.source === 'pocket' ||
+    activeDrag.value.source === 'bag' ||
+    activeDrag.value.source === 'safe'
+  ) {
+    store.dropBackpackItem(activeDrag.value.uid);
+  }
+  clearDrag();
+}
+
 function clearDrag(): void {
   activeDrag.value = null;
   hoverGrid.value = null;
@@ -476,7 +491,13 @@ function previewStyle(
 </script>
 
 <template>
-  <div class="modal-backdrop" @mousedown.stop @click.self="store.closeInventory()">
+  <div
+    class="modal-backdrop"
+    @mousedown.stop
+    @dragover.prevent
+    @drop.prevent="onDropToGround"
+    @click.self="store.closeInventory()"
+  >
     <div class="inv-shell" :class="{ 'has-container': Boolean(store.activeContainer) }">
       <!-- Left: Hideout-style Operator Panel -->
       <section class="panel operator-panel">

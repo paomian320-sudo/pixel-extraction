@@ -14,7 +14,6 @@ const ConfigSettingsModal = SHOW_DEV_TOOLS
 const AdminPanelModal = defineAsyncComponent(() => import('@/components/AdminPanelModal.vue'));
 import SquadPanel from '@/components/SquadPanel.vue';
 import { useAuthStore } from '@/core/authStore';
-import { requestGameFullscreen } from '@/core/fullscreen';
 import { useMultiplayerStore } from '@/core/multiplayerStore';
 import {
   getEffSize,
@@ -38,9 +37,9 @@ function syncVpSize(): void {
 }
 const isCompactViewport = computed(() => vpSize.value.w <= 1280 || vpSize.value.h <= 800);
 const leftColPx = computed(() => {
-  if (vpSize.value.w >= 1360 && vpSize.value.h > 820) return 400;
-  if (vpSize.value.w >= 1180) return 366;
-  return Math.max(220, Math.min(350, Math.floor(vpSize.value.w * 0.34)));
+  if (vpSize.value.w >= 1360 && vpSize.value.h > 820) return 490;
+  if (vpSize.value.w >= 1180) return 430;
+  return Math.max(240, Math.min(420, Math.floor(vpSize.value.w * 0.40)));
 });
 const carryCellPx = computed(() => {
   const totalCols = Math.max(7, store.pocketCols + store.safeCols);
@@ -84,13 +83,10 @@ function onSelectMode(modeId: RaidMode, mapId?: string): void {
       squadNotice.value = '你是队员，请等待队长选择模式并点击出发！';
       return;
     }
-    void requestGameFullscreen();
     mp.startRoom();
     return;
   }
   mp.isMultiplayerRaid = false;
-  // 必须在点击手势的同步调用链里请求全屏，否则浏览器会拒绝
-  void requestGameFullscreen();
   try {
     store.startRaid(false, modeId, mapId);
   } catch (error) {
@@ -152,11 +148,31 @@ const GEAR_OVERLAY_SRC: Record<string, string> = {
   gear_bag_heavy: '/assets/gear/bag_heavy.png',
 };
 
+let stashClickTimer: number | null = null;
+function handleStashClick(item: InventoryItem): void {
+  if (Date.now() < suppressNextClickUntil) return;
+  if (stashClickTimer !== null) {
+    clearTimeout(stashClickTimer);
+    stashClickTimer = null;
+  }
+  stashClickTimer = window.setTimeout(() => {
+    stashClickTimer = null;
+    openItemDetail('stash', item);
+  }, 220);
+}
+
 function handleStashDblClick(item: InventoryItem): void {
+  if (stashClickTimer !== null) {
+    clearTimeout(stashClickTimer);
+    stashClickTimer = null;
+  }
   const def = getItemDef(item.defId);
   if (def.category === 'repair') {
     store.repairEquippedWithKit('stash', item.uid);
-  } else {
+    return;
+  }
+  // 优先快速部署到随身口袋或背包；若均放不下，再退回到自动穿戴
+  if (!store.quickDeployStashItem(item.uid)) {
     store.equipItemFromStash(item.uid);
   }
 }
@@ -186,6 +202,70 @@ const hoveredItem = ref<{ container: GridContainerKind; uid: string } | null>(nu
 const hoverGrid = ref<{ container: GridContainerKind; x: number; y: number } | null>(null);
 const hoverSlot = ref<EquipSlot | null>(null);
 const hoverCharacter = ref(false);
+const hoverShop = ref(false);
+const shopDragDefId = ref<string | null>(null);
+
+function onShopBuyDragStart(defId: string): void {
+  shopDragDefId.value = defId;
+}
+function onShopBuyDragEnd(): void {
+  shopDragDefId.value = null;
+  hoverGrid.value = null;
+}
+function onDragOverStash(e: DragEvent): void {
+  if (shopDragDefId.value) {
+    e.preventDefault();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const { w, h } = getEffSize(shopDragDefId.value, false);
+    const gx = Math.round((e.clientX - rect.left - (w * stashCellPx.value) / 2) / stashCellPx.value);
+    const gy = Math.round((e.clientY - rect.top - (h * stashCellPx.value) / 2) / stashCellPx.value);
+    hoverGrid.value = {
+      container: 'stash',
+      x: Math.max(0, Math.min(Math.max(0, store.stashCols - w), gx)),
+      y: Math.max(0, Math.min(Math.max(0, store.stashRows - h), gy)),
+    };
+    return;
+  }
+  onDragOverGrid(e, 'stash', store.stashCols, store.stashRows, stashCellPx.value);
+}
+function isShopPreviewValid(x: number, y: number): boolean {
+  if (!shopDragDefId.value) return false;
+  const def = getItemDef(shopDragDefId.value);
+  if (store.roubles < def.baseValue) return false;
+  return store.canPlaceInContainer('stash', shopDragDefId.value, x, y, false);
+}
+function onDropStashFromShop(e: DragEvent): void {
+  const dropPos = hoverGrid.value?.container === 'stash' ? { x: hoverGrid.value.x, y: hoverGrid.value.y } : null;
+  if (shopDragDefId.value) {
+    const defId = shopDragDefId.value;
+    shopDragDefId.value = null;
+    hoverGrid.value = null;
+    if (dropPos) {
+      store.buyItem(defId, dropPos.x, dropPos.y);
+    } else {
+      store.buyItem(defId);
+    }
+    return;
+  }
+  const raw = e.dataTransfer?.getData('text/plain') || '';
+  if (raw.startsWith('shop:')) {
+    hoverGrid.value = null;
+    if (dropPos) {
+      store.buyItem(raw.slice(5), dropPos.x, dropPos.y);
+    } else {
+      store.buyItem(raw.slice(5));
+    }
+    return;
+  }
+  onDropGrid('stash');
+}
+function onDropToShop(): void {
+  hoverShop.value = false;
+  if (activeDrag.value && activeDrag.value.source === 'stash') {
+    store.sellStashItem(activeDrag.value.uid);
+    clearDrag();
+  }
+}
 
 function handleRotateKey(e: KeyboardEvent): void {
   if (e.key !== 'r' && e.key !== 'R') return;
@@ -196,12 +276,186 @@ function handleRotateKey(e: KeyboardEvent): void {
   }
 }
 
+// ── 移动端触控拖拽（PointerEvent 长按 150ms 触发，避免影响正常滚动） ──
+const touchGhost = ref<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  icon?: string;
+  label: string;
+} | null>(null);
+let touchDragTimer: number | null = null;
+let touchPending: {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  source: GridContainerKind;
+  item: InventoryItem;
+  el: HTMLElement;
+} | null = null;
+let touchDragActive = false;
+let suppressNextClickUntil = 0;
+
+function onTouchItemDown(e: PointerEvent, source: GridContainerKind, item: InventoryItem): void {
+  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+  const el = e.currentTarget as HTMLElement;
+  touchPending = {
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    source,
+    item,
+    el,
+  };
+  touchDragActive = false;
+  if (touchDragTimer !== null) clearTimeout(touchDragTimer);
+  touchDragTimer = window.setTimeout(() => {
+    touchDragTimer = null;
+    if (!touchPending) return;
+    touchDragActive = true;
+    const p = touchPending;
+    const cellPx = p.source === 'stash' ? stashCellPx.value : carryCellPx.value;
+    const def = getItemDef(p.item.defId);
+    const eff = getEffSize(p.item.defId, Boolean(p.item.rotated));
+    activeDrag.value = {
+      source: p.source,
+      uid: p.item.uid,
+      defId: p.item.defId,
+      rotated: Boolean(p.item.rotated),
+      grabX: (eff.w * cellPx) / 2,
+      grabY: (eff.h * cellPx) / 2,
+      cellPx,
+    };
+    touchGhost.value = {
+      x: p.startX,
+      y: p.startY,
+      w: Math.max(40, eff.w * carryCellPx.value),
+      h: Math.max(40, eff.h * carryCellPx.value),
+      icon: def.icon,
+      label: def.shortName,
+    };
+    updateTouchDropTarget(p.startX, p.startY);
+  }, 150);
+}
+
+function updateTouchDropTarget(clientX: number, clientY: number): void {
+  if (!activeDrag.value) return;
+  if (touchGhost.value) {
+    touchGhost.value.x = clientX;
+    touchGhost.value.y = clientY;
+  }
+  const els = document.elementsFromPoint(clientX, clientY);
+  let foundGrid: HTMLElement | null = null;
+  let foundSlot: HTMLElement | null = null;
+  let foundShop = false;
+  for (const el of els) {
+    if (!foundGrid && el instanceof HTMLElement && el.dataset.dropGrid) {
+      foundGrid = el;
+    }
+    if (!foundSlot && el instanceof HTMLElement && el.dataset.dropSlot) {
+      foundSlot = el;
+    }
+    if (!foundShop && el instanceof HTMLElement && el.dataset.dropShop) {
+      foundShop = true;
+    }
+  }
+  hoverShop.value = foundShop && shopOpen.value && activeDrag.value.source === 'stash';
+  if (foundShop && shopOpen.value && activeDrag.value.source === 'stash') {
+    hoverGrid.value = null;
+    hoverSlot.value = null;
+  } else if (foundGrid) {
+    const container = foundGrid.dataset.dropGrid as GridContainerKind;
+    const cols =
+      container === 'stash'
+        ? store.stashCols
+        : container === 'pocket'
+          ? store.pocketCols
+          : container === 'safe'
+            ? store.safeCols
+            : store.bagCols;
+    const rows =
+      container === 'stash'
+        ? store.stashRows
+        : container === 'pocket'
+          ? store.pocketRows
+          : container === 'safe'
+            ? store.safeRows
+            : store.bagRows;
+    const cellPx = container === 'stash' ? stashCellPx.value : carryCellPx.value;
+    const rect = foundGrid.getBoundingClientRect();
+    const { w, h } = getEffSize(activeDrag.value.defId, activeDrag.value.rotated);
+    const gx = Math.round((clientX - rect.left - (w * cellPx) / 2) / cellPx);
+    const gy = Math.round((clientY - rect.top - (h * cellPx) / 2) / cellPx);
+    hoverGrid.value = {
+      container,
+      x: Math.max(0, Math.min(Math.max(0, cols - w), gx)),
+      y: Math.max(0, Math.min(Math.max(0, rows - h), gy)),
+    };
+    hoverSlot.value = null;
+  } else if (foundSlot) {
+    hoverGrid.value = null;
+    hoverSlot.value = foundSlot.dataset.dropSlot as EquipSlot;
+  } else {
+    hoverGrid.value = null;
+    hoverSlot.value = null;
+  }
+}
+
+function onGlobalTouchPointerMove(e: PointerEvent): void {
+  if (!touchPending || e.pointerId !== touchPending.pointerId) return;
+  if (!touchDragActive) {
+    // 长按阈值前大幅滑动：取消拖拽，保留正常滚动体验
+    if (Math.hypot(e.clientX - touchPending.startX, e.clientY - touchPending.startY) > 10) {
+      if (touchDragTimer !== null) {
+        clearTimeout(touchDragTimer);
+        touchDragTimer = null;
+      }
+      touchPending = null;
+    }
+    return;
+  }
+  e.preventDefault();
+  updateTouchDropTarget(e.clientX, e.clientY);
+}
+
+function onGlobalTouchPointerUp(e: PointerEvent): void {
+  if (!touchPending || e.pointerId !== touchPending.pointerId) return;
+  if (touchDragTimer !== null) {
+    clearTimeout(touchDragTimer);
+    touchDragTimer = null;
+  }
+  if (touchDragActive && activeDrag.value) {
+    suppressNextClickUntil = Date.now() + 260;
+    if (hoverShop.value && shopOpen.value && activeDrag.value.source === 'stash') {
+      onDropToShop();
+    } else if (hoverGrid.value) {
+      onDropGrid(hoverGrid.value.container);
+    } else if (hoverSlot.value) {
+      onDropSlot(hoverSlot.value);
+    } else {
+      clearDrag();
+    }
+  }
+  hoverShop.value = false;
+  touchPending = null;
+  touchDragActive = false;
+  touchGhost.value = null;
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleRotateKey);
+  window.addEventListener('pointermove', onGlobalTouchPointerMove, { passive: false });
+  window.addEventListener('pointerup', onGlobalTouchPointerUp);
+  window.addEventListener('pointercancel', onGlobalTouchPointerUp);
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleRotateKey);
+  window.removeEventListener('pointermove', onGlobalTouchPointerMove);
+  window.removeEventListener('pointerup', onGlobalTouchPointerUp);
+  window.removeEventListener('pointercancel', onGlobalTouchPointerUp);
+  if (touchDragTimer !== null) clearTimeout(touchDragTimer);
 });
 
 function isGridPreviewValid(container: GridContainerKind, x: number, y: number): boolean {
@@ -210,14 +464,45 @@ function isGridPreviewValid(container: GridContainerKind, x: number, y: number):
     return false;
   }
   const ignoreUid = activeDrag.value.source === container ? activeDrag.value.uid : undefined;
-  return store.canPlaceInContainer(
+  if (store.canPlaceInContainer(
     container,
     activeDrag.value.defId,
     x,
     y,
     activeDrag.value.rotated,
     ignoreUid
-  );
+  )) {
+    return true;
+  }
+  const dstList =
+    container === 'stash'
+      ? store.stash
+      : container === 'pocket'
+        ? store.pockets
+        : container === 'safe'
+          ? store.safeBox
+          : store.raidBackpack;
+  const { w: iw, h: ih } = getEffSize(activeDrag.value.defId, activeDrag.value.rotated);
+  const def = getItemDef(activeDrag.value.defId);
+  // 同容器或跨容器：拖到同类型未满堆叠的物品（如子弹）上时显示绿色可合并预览
+  if (def.maxStack > 1) {
+    const canMerge = dstList.some((other) => {
+      if (other.uid === ignoreUid) return false;
+      if (other.defId !== activeDrag.value!.defId || other.quantity >= def.maxStack) return false;
+      const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
+      return !(x + iw <= other.gridX || other.gridX + ow <= x || y + ih <= other.gridY || other.gridY + oh <= y);
+    });
+    if (canMerge) return true;
+  }
+  // 跨容器拖拽：若目标格仅重叠 1 个物品且可互换，预览显示为绿色有效框
+  if (activeDrag.value.source !== 'slot' && activeDrag.value.source !== container) {
+    const blockers = dstList.filter((other) => {
+      const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
+      return !(x + iw <= other.gridX || other.gridX + ow <= x || y + ih <= other.gridY || other.gridY + oh <= y);
+    });
+    return blockers.length === 1;
+  }
+  return false;
 }
 
 function onDragStartGridItem(e: DragEvent, source: GridContainerKind, item: InventoryItem): void {
@@ -404,8 +689,8 @@ onUnmounted(() => {
         <button class="quest-open-btn" @click="questOpen = true">
           收藏室
         </button>
-        <button class="shop-open-btn" @click="shopOpen = true">
-          黑市军火商 // 商店
+        <button class="shop-open-btn" @click="shopOpen = !shopOpen">
+          {{ shopOpen ? '返回干员整备' : '黑市军火商 // 商店' }}
         </button>
         <div class="currency-box">
           <span class="label">金币余额</span>
@@ -419,8 +704,23 @@ onUnmounted(() => {
       class="hideout-two-col"
       :style="isCompactViewport && vpSize.w > 640 ? { gridTemplateColumns: `${leftColPx}px minmax(0, 1fr)` } : undefined"
     >
-      <!-- Left: Operator Drop Zone + 4 Slots + 5x1 Pockets + 2x2 Safe Box + Backpack -->
-      <section class="panel operator-panel">
+      <!-- Left: Operator Panel OR Embedded Black Market Shop (drag in to sell, drag out to buy) -->
+      <section
+        class="panel operator-panel"
+        :class="{ 'shop-mode': shopOpen }"
+        @dragover="shopOpen && activeDrag?.source === 'stash' && (($event.preventDefault()), (hoverShop = true))"
+        @dragleave="hoverShop = false"
+        @drop.prevent="shopOpen && onDropToShop()"
+      >
+        <TraderModal
+          v-if="shopOpen"
+          embedded
+          :sell-hover="hoverShop && activeDrag?.source === 'stash'"
+          @close="shopOpen = false"
+          @buy-drag-start="onShopBuyDragStart"
+          @buy-drag-end="onShopBuyDragEnd"
+        />
+        <template v-else>
         <div class="panel-header">
           <h2>干员整备</h2>
           <span class="armor-badge">
@@ -665,13 +965,14 @@ onUnmounted(() => {
 
         <!-- 5x1 Pockets + 2x2 Safe Box -->
         <div class="carry-split">
-          <div class="bag-section flex-1">
+          <div class="bag-section flex-1 pocket-panel">
             <div class="bag-head">
-              <span>随身口袋 (5×1)</span>
+              <span class="safe-lbl">随身口袋 (5×1)</span>
             </div>
             <div class="bag-grid-wrap">
               <div
                 class="bag-grid"
+                data-drop-grid="pocket"
                 :style="{
                   width: `${store.pocketCols * carryCellPx}px`,
                   height: `${store.pocketRows * carryCellPx}px`,
@@ -698,7 +999,8 @@ onUnmounted(() => {
                   draggable="true"
                   @mouseenter="hoveredItem = { container: 'pocket', uid: item.uid }"
                   @mouseleave="hoveredItem = null"
-                  @click="openItemDetail('pocket', item)"
+                  @click="Date.now() >= suppressNextClickUntil && openItemDetail('pocket', item)"
+                  @pointerdown="onTouchItemDown($event, 'pocket', item)"
                   @dragstart="onDragStartGridItem($event, 'pocket', item)"
                   @dragend="clearDrag"
                 >
@@ -720,6 +1022,7 @@ onUnmounted(() => {
             <div class="bag-grid-wrap">
               <div
                 class="bag-grid safe-border"
+                data-drop-grid="safe"
                 :style="{
                   width: `${store.safeCols * carryCellPx}px`,
                   height: `${store.safeRows * carryCellPx}px`,
@@ -746,7 +1049,8 @@ onUnmounted(() => {
                   draggable="true"
                   @mouseenter="hoveredItem = { container: 'safe', uid: item.uid }"
                   @mouseleave="hoveredItem = null"
-                  @click="openItemDetail('safe', item)"
+                  @click="Date.now() >= suppressNextClickUntil && openItemDetail('safe', item)"
+                  @pointerdown="onTouchItemDown($event, 'safe', item)"
                   @dragstart="onDragStartGridItem($event, 'safe', item)"
                   @dragend="clearDrag"
                 >
@@ -768,6 +1072,7 @@ onUnmounted(() => {
           <div class="bag-grid-wrap">
             <div
               class="bag-grid"
+              data-drop-grid="bag"
               :style="{
                 width: `${store.bagCols * carryCellPx}px`,
                 height: `${store.bagRows * carryCellPx}px`,
@@ -794,7 +1099,8 @@ onUnmounted(() => {
                 draggable="true"
                 @mouseenter="hoveredItem = { container: 'bag', uid: item.uid }"
                 @mouseleave="hoveredItem = null"
-                @click="openItemDetail('bag', item)"
+                @click="Date.now() >= suppressNextClickUntil && openItemDetail('bag', item)"
+                @pointerdown="onTouchItemDown($event, 'bag', item)"
                 @dragstart="onDragStartGridItem($event, 'bag', item)"
                 @dragend="clearDrag"
               >
@@ -815,6 +1121,7 @@ onUnmounted(() => {
               : 'DEPLOY // 选择模式出发'
           }}
         </button>
+        </template>
       </section>
 
       <!-- Right: Tabbed Panel (仓库 / 好友组队 / 干员招募) -->
@@ -833,23 +1140,36 @@ onUnmounted(() => {
         <div class="stash-grid-scroll">
           <div
             class="stash-grid"
+            data-drop-grid="stash"
             :style="{
               width: `${store.stashCols * stashCellPx}px`,
               height: `${store.stashRows * stashCellPx}px`,
               gridTemplateColumns: `repeat(${store.stashCols}, ${stashCellPx}px)`,
               gridTemplateRows: `repeat(${store.stashRows}, ${stashCellPx}px)`,
             }"
-            @dragover="onDragOverGrid($event, 'stash', store.stashCols, store.stashRows, stashCellPx)"
+            @dragover="onDragOverStash($event)"
             @dragleave="hoverGrid = null"
-            @drop.prevent="onDropGrid('stash')"
+            @drop.prevent="onDropStashFromShop($event)"
           >
             <div v-for="idx in store.stashCols * store.stashRows" :key="idx" class="grid-cell"></div>
 
             <div
-              v-if="activeDrag && hoverGrid?.container === 'stash'"
+              v-if="(activeDrag || shopDragDefId) && hoverGrid?.container === 'stash'"
               class="drop-preview"
-              :class="isGridPreviewValid('stash', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-              :style="previewRectStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, stashCellPx, activeDrag.rotated)"
+              :class="
+                shopDragDefId
+                  ? isShopPreviewValid(hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'
+                  : isGridPreviewValid('stash', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'
+              "
+              :style="
+                previewRectStyle(
+                  hoverGrid.x,
+                  hoverGrid.y,
+                  shopDragDefId || activeDrag!.defId,
+                  stashCellPx,
+                  shopDragDefId ? false : activeDrag!.rotated
+                )
+              "
             ></div>
 
             <div
@@ -862,10 +1182,11 @@ onUnmounted(() => {
               :title="`${getItemDef(item.defId).name} (🪙${getItemDef(item.defId).baseValue.toLocaleString()}) - 按 R 旋转`"
               @mouseenter="hoveredItem = { container: 'stash', uid: item.uid }"
               @mouseleave="hoveredItem = null"
-              @click="openItemDetail('stash', item)"
+              @click="handleStashClick(item)"
+              @pointerdown="onTouchItemDown($event, 'stash', item)"
               @dragstart="onDragStartGridItem($event, 'stash', item)"
               @dragend="clearDrag"
-              @dblclick="handleStashDblClick(item)"
+              @dblclick.stop="handleStashDblClick(item)"
             >
               <img
                 v-if="getItemDef(item.defId).icon"
@@ -888,21 +1209,6 @@ onUnmounted(() => {
                 ◆{{ item.weaponAffixes.length }}
               </span>
               <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
-              <button
-                v-if="isWeaponUpgradable(item.defId)"
-                class="g-mod"
-                title="武器改装升级"
-                @click.stop="upgradeTarget = { location: 'stash', uid: item.uid }"
-              >
-                🔧
-              </button>
-              <button
-                class="g-sell"
-                title="出售"
-                @click.stop="store.sellStashItem(item.uid)"
-              >
-                $
-              </button>
             </div>
           </div>
         </div>
@@ -944,7 +1250,7 @@ onUnmounted(() => {
       </section>
     </main>
 
-    <TraderModal v-if="shopOpen" @close="shopOpen = false" />
+    <TraderModal v-if="false" @close="shopOpen = false" />
     <QuestShowcaseModal v-if="questOpen" @close="questOpen = false" />
     <ModeSelectModal
       :open="modeSelectOpen"
@@ -967,6 +1273,20 @@ onUnmounted(() => {
       @open-editor="adminOpen = false; emit('open-editor')"
     />
     <SafeBoxUpgradeModal v-if="safeBoxModalOpen" @close="safeBoxModalOpen = false" />
+    <!-- 手机端触摸拖拽浮影 -->
+    <div
+      v-if="touchGhost"
+      class="touch-drag-ghost"
+      :style="{
+        left: `${touchGhost.x - touchGhost.w / 2}px`,
+        top: `${touchGhost.y - touchGhost.h / 2}px`,
+        width: `${touchGhost.w}px`,
+        height: `${touchGhost.h}px`,
+      }"
+    >
+      <img v-if="touchGhost.icon" :src="touchGhost.icon" class="pixel-art g-icon" />
+      <span v-else class="g-cat">{{ touchGhost.label }}</span>
+    </div>
   </div>
 </template>
 
@@ -1045,7 +1365,7 @@ onUnmounted(() => {
 .currency-box .muted { color: #8c9bae; font-size: 12px; font-variant-numeric: tabular-nums; }
 .hideout-two-col {
   display: grid;
-  grid-template-columns: 400px minmax(0, 1fr);
+  grid-template-columns: 490px minmax(0, 1fr);
   gap: 12px;
   flex: 1;
   min-height: 0;
@@ -1150,7 +1470,7 @@ onUnmounted(() => {
 .stage-body {
   flex: 1;
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) 92px;
+  grid-template-columns: 108px minmax(0, 1fr) 108px;
   gap: 6px;
   align-items: stretch;
 }
@@ -1301,7 +1621,10 @@ onUnmounted(() => {
 .slot-title { font-size: 9px; color: #7e8a98; text-align: left; }
 .slot-name { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .unequip-btn { background: #2d3642; color: #dce2e8; border: none; border-radius: 3px; padding: 2px 5px; font-size: 10px; cursor: pointer; }
-.carry-split { display: flex; gap: 8px; align-items: flex-start; }
+.carry-split { display: flex; gap: 8px; align-items: stretch; }
+.pocket-panel { border-color: rgba(255, 149, 41, 0.55); display: flex; flex-direction: column; }
+.pocket-panel .bag-grid-wrap,
+.safe-box-panel .bag-grid-wrap { flex: 1; display: flex; align-items: center; justify-content: center; }
 .flex-1 { flex: 1; }
 .bag-section {
   background: rgba(12, 15, 20, 0.92);
@@ -1546,7 +1869,7 @@ onUnmounted(() => {
     padding-bottom: 6px;
   }
   .hideout-two-col {
-    grid-template-columns: 366px minmax(0, 1fr);
+    grid-template-columns: 430px minmax(0, 1fr);
     gap: 10px;
   }
   .operator-stage.unified-stage {
@@ -1804,5 +2127,17 @@ onUnmounted(() => {
   border-radius: 50%;
   background: #ff4d4f;
   box-shadow: 0 0 6px #ff4d4f;
+}
+.touch-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 22, 30, 0.88);
+  border: 2px solid #f3c64f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  opacity: 0.92;
 }
 </style>

@@ -1,0 +1,146 @@
+{
+  "name": "蛛母",
+  "frameWidth": 192,
+  "frameHeight": 160,
+  "frameCount": 4,
+  "origin": [
+    0.5,
+    0.93125
+  ],
+  "facing": "right",
+  "visibleIdleHeight": 115,
+  "animations": {
+    "idle": {
+      "texture": "spider_mother_idle",
+      "start": 0,
+      "end": 3,
+      "frameRate": 5,
+      "repeat": -1
+    },
+    "walk": {
+      "texture": "spider_mother_walk",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": -1
+    },
+    "spit": {
+      "texture": "spider_mother_spit",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "spawn": {
+      "texture": "spider_mother_spawn",
+      "start": 0,
+      "end": 3,
+      "frameRate": 6,
+      "repeat": 0
+    },
+    "hurt": {
+      "texture": "spider_mother_hurt",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "broken": {
+      "texture": "spider_mother_broken",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "brokenIdle": {
+      "texture": "spider_mother_broken_idle",
+      "start": 0,
+      "end": 3,
+      "frameRate": 5,
+      "repeat": -1
+    },
+    "brokenWalk": {
+      "texture": "spider_mother_broken_walk",
+      "start": 0,
+      "end": 3,
+      "frameRate": 9,
+      "repeat": -1
+    },
+    "brokenSpit": {
+      "texture": "spider_mother_broken_spit",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "crawl": {
+      "texture": "spider_mother_crawl",
+      "start": 0,
+      "end": 3,
+      "frameRate": 5,
+      "repeat": -1
+    },
+    "crawlSpit": {
+      "texture": "spider_mother_crawl_spit",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    },
+    "death": {
+      "texture": "spider_mother_death",
+      "start": 0,
+      "end": 3,
+      "frameRate": 8,
+      "repeat": 0
+    }
+  },
+  "status": "动作素材初版，战斗逻辑待接入",
+  "spawnFrame": 2,
+  "brokenFrame": 1,
+  "crawlSpitFrame": 1,
+  "deathBurstFrame": 1,
+  "stages": {
+    "stage1": [
+      "idle",
+      "walk",
+      "spit",
+      "spawn",
+      "hurt"
+    ],
+    "stage2_broken": [
+      "broken",
+      "brokenIdle",
+      "brokenWalk",
+      "brokenSpit",
+      "spawn",
+      "hurt"
+    ],
+    "stage3_crawl": [
+      "crawl",
+      "crawlSpit",
+      "hurt",
+      "death"
+    ]
+  },
+  "summonRef": {
+    "texture": "web_spider_idle",
+    "frameWidth": 128,
+    "frameHeight": 112,
+    "note": "小蜘蛛直接复用织网蛛素材缩放"
+  },
+  "behaviorIntent": {
+    "idle": "伏地缓慢待机，腹部丝茧内卵囊呼吸明暗",
+    "walk": "八足交替缓慢爬行，腹部卵囊晃动",
+    "spit": "蓄力→口器喷出扇形蛛网→网面铺宽→收势（阶段1远程封走位）",
+    "spawn": "尾部挤出卵囊并落地（第3帧卵囊落地，spawnFrame=2）",
+    "hurt": "受击后缩、身体一沉随即回弹",
+    "broken": "半血破腹过场：丝茧裂纹渗光→猛然撕裂爆开露出卵囊弱点→丝膜外翻→压低前倾进入狂暴（brokenFrame=1 爆开帧）",
+    "brokenIdle": "破腹后狂暴待机：外露卵囊搏动明暗、身体喘息起伏、螯肢开合",
+    "brokenWalk": "破腹后急促爬行追逐，步幅大、外露卵囊晃动",
+    "brokenSpit": "破腹狂暴后扇形喷网：蓄力后仰→喷出小扇形白网→网面铺开→收势前倾",
+    "crawl": "残血断腿拖腹爬行：仅前腿扣地拉扯，后腿折起拖地，卵囊贴地颠簸",
+    "crawlSpit": "残血呕吐式短距喷网：喉部亮光→口器吐出带绿液蛛网团→散落身前→脱力趴回（crawlSpitFrame=1）",
+    "death": "死亡：剧烈抽搐侧翻→卵囊与产卵口炸裂卵液爆溅（deathBurstFrame=1）→八腿蜷缩僵直侧倒→翻倒不动"
+  }
+}

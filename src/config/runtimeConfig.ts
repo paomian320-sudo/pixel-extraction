@@ -8,13 +8,17 @@ import {
   ENEMY_AFFIX_CONFIG,
   ENEMY_TIER_MULTIPLIERS,
   HEAVY_GUNNER_CONFIG,
+  JUMP_SPIDER_CONFIG,
   MILITIA_ENEMY_CONFIG,
+  PYRO_ENEMY_CONFIG,
   RAIDER_CHIEF_CONFIG,
   RANGED_ENEMY_CONFIG,
   SHIELD_ENEMY_CONFIG,
   SMUGGLER_ENEMY_CONFIG,
   SNIPER_ENEMY_CONFIG,
   WASTELAND_HOUND_CONFIG,
+  WEB_SPIDER_CONFIG,
+  ZOMBIE_ENEMY_CONFIG,
 } from '@/config/enemyConfig';
 import {
   CONTAINER_LOOT_CONFIG,
@@ -50,6 +54,10 @@ export interface RuntimeConfigBundle {
   sniperEnemy: typeof SNIPER_ENEMY_CONFIG;
   shieldEnemy: typeof SHIELD_ENEMY_CONFIG;
   raiderChief: typeof RAIDER_CHIEF_CONFIG;
+  zombieEnemy: typeof ZOMBIE_ENEMY_CONFIG;
+  pyroEnemy: typeof PYRO_ENEMY_CONFIG;
+  webSpider: typeof WEB_SPIDER_CONFIG;
+  jumpSpider: typeof JUMP_SPIDER_CONFIG;
   dazhuang: typeof RAID_COMBAT_CONFIG.dazhuang;
   wastelandHound: typeof WASTELAND_HOUND_CONFIG;
   acidSacBeast: typeof ACID_SAC_BEAST_CONFIG;
@@ -125,6 +133,10 @@ export function snapshotLiveConfig(): RuntimeConfigBundle {
     sniperEnemy: SNIPER_ENEMY_CONFIG,
     shieldEnemy: SHIELD_ENEMY_CONFIG,
     raiderChief: RAIDER_CHIEF_CONFIG,
+    zombieEnemy: ZOMBIE_ENEMY_CONFIG,
+    pyroEnemy: PYRO_ENEMY_CONFIG,
+    webSpider: WEB_SPIDER_CONFIG,
+    jumpSpider: JUMP_SPIDER_CONFIG,
     dazhuang: RAID_COMBAT_CONFIG.dazhuang,
     wastelandHound: WASTELAND_HOUND_CONFIG,
     acidSacBeast: ACID_SAC_BEAST_CONFIG,
@@ -172,6 +184,10 @@ export function applyRuntimeConfigBundle(bundle: Partial<RuntimeConfigBundle>): 
   if (bundle.sniperEnemy) patchInPlace(SNIPER_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.sniperEnemy);
   if (bundle.shieldEnemy) patchInPlace(SHIELD_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.shieldEnemy);
   if (bundle.raiderChief) patchInPlace(RAIDER_CHIEF_CONFIG as unknown as Record<string, unknown>, bundle.raiderChief);
+  if (bundle.zombieEnemy) patchInPlace(ZOMBIE_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.zombieEnemy);
+  if (bundle.pyroEnemy) patchInPlace(PYRO_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.pyroEnemy);
+  if (bundle.webSpider) patchInPlace(WEB_SPIDER_CONFIG as unknown as Record<string, unknown>, bundle.webSpider);
+  if (bundle.jumpSpider) patchInPlace(JUMP_SPIDER_CONFIG as unknown as Record<string, unknown>, bundle.jumpSpider);
   if (bundle.dazhuang) patchInPlace(RAID_COMBAT_CONFIG.dazhuang as unknown as Record<string, unknown>, bundle.dazhuang);
   if (bundle.wastelandHound) patchInPlace(WASTELAND_HOUND_CONFIG as unknown as Record<string, unknown>, bundle.wastelandHound);
   if (bundle.acidSacBeast) patchInPlace(ACID_SAC_BEAST_CONFIG as unknown as Record<string, unknown>, bundle.acidSacBeast);

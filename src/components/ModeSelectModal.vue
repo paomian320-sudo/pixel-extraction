@@ -82,7 +82,7 @@ function selectCatastrophe(): void {
           <label class="map-picker">
             <span>行动关卡</span>
             <select v-model="selectedMapId" :disabled="inSquad" @change="mapError = ''">
-              <option value="">内置关卡 · 废弃工厂</option>
+              <option value="">内置关卡 · 最后一班货运</option>
               <option v-for="map in catastropheMaps" :key="map.id" :value="map.id">{{ map.name }}</option>
             </select>
           </label>
