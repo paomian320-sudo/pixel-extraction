@@ -336,25 +336,6 @@ export interface PaletteSpawnDef {
 }
 
 export const MAP_TILE_PALETTE: PaletteTileDef[] = [
-  { key: 'tile_wasteland_dirt', label: '废土泥地', src: '/assets/map/tiles/tile_wasteland_dirt.png' },
-  { key: 'tile_wasteland_dirt_dry', label: '干裂泥地', src: '/assets/map/tiles/tile_wasteland_dirt_dry.png' },
-  { key: 'tile_wasteland_grass', label: '荒草地', src: '/assets/map/tiles/tile_wasteland_grass.png' },
-  { key: 'tile_desert_cracked', label: '干裂荒漠土', src: '/assets/map/tiles/tile_desert_cracked.png' },
-  { key: 'tile_scorched_earth', label: '焦黑烧灼地', src: '/assets/map/tiles/tile_scorched_earth.png' },
-  { key: 'tile_broken_tile', label: '破损白灰瓷砖', src: '/assets/map/tiles/tile_broken_tile.png' },
-  { key: 'tile_dirt_grass', label: '草泥过渡', src: '/assets/map/tiles/tile_dirt_grass.png' },
-  { key: 'tile_dirt_gravel', label: '碎石土路', src: '/assets/map/tiles/tile_dirt_gravel.png' },
-  { key: 'tile_concrete_cracked', label: '开裂水泥', src: '/assets/map/tiles/tile_concrete_cracked.png' },
-  { key: 'tile_concrete_weathered', label: '风化水泥', src: '/assets/map/tiles/tile_concrete_weathered.png' },
-  { key: 'tile_concrete_dark', label: '深色水泥', src: '/assets/map/tiles/tile_concrete_dark.png' },
-  { key: 'tile_warehouse_floor', label: '仓库地板', src: '/assets/map/tiles/tile_warehouse_floor.png' },
-  { key: 'tile_warehouse_hazard', label: '警示条纹', src: '/assets/map/tiles/tile_warehouse_hazard.png' },
-  { key: 'tile_office_floor', label: '办公地砖', src: '/assets/map/tiles/tile_office_floor.png' },
-  { key: 'tile_metal_grate', label: '金属格栅', src: '/assets/map/tiles/tile_metal_grate.png' },
-  { key: 'tile_asphalt', label: '柏油路面', src: '/assets/map/tiles/tile_asphalt.png' },
-  { key: 'tile_asphalt_line_h', label: '横标线', src: '/assets/map/tiles/tile_asphalt_line_h.png' },
-  { key: 'tile_asphalt_line_v', label: '竖标线', src: '/assets/map/tiles/tile_asphalt_line_v.png' },
-  { key: 'tile_asphalt_crosswalk', label: '斑马线', src: '/assets/map/tiles/tile_asphalt_crosswalk.png' },
   ...MODERN_EXTERIORS_GROUND_TILES,
 ];
 
@@ -406,7 +387,7 @@ export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [
 export function createEmptyMapDocument(mode: MapDocMode, name?: string): MapDocument {
   const cols = mode === 'prefab' ? 22 : 50;
   const rows = mode === 'prefab' ? 16 : 36;
-  const tileSize = 64;
+  const tileSize = 32;
   return {
     version: 1,
     id: `${mode}_${Date.now().toString(36)}`,

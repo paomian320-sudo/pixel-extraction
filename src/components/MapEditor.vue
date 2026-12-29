@@ -273,7 +273,7 @@ const brushSize = ref<1 | 3 | 5>(1);
 const wallSubMode = ref<WallSubMode>('room');
 const roomAutoDoor = ref(true);
 
-const selectedTile = ref('tile_wasteland_dirt');
+const selectedTile = ref('me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1');
 const groundRotDeg = ref<0 | 90 | 180 | 270>(0);
 const selectedTileEncoded = computed(() =>
   groundRotDeg.value ? `${selectedTile.value}@${groundRotDeg.value}` : selectedTile.value
@@ -999,7 +999,7 @@ function switchMode(mode: MapDocMode): void {
 
 function loadDefaultCatastrophe(): void {
   const current = doc.value;
-  const defaultGround = current.mode === 'prefab' ? 'tile_concrete_cracked' : 'tile_wasteland_dirt';
+  const defaultGround = current.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
   const hasContent = current.spawns.length > 0 || current.props.length > 0 || current.containers.length > 0
     || current.doors.length > 0 || current.walls.length > 0 || (current.colliders?.length ?? 0) > 0
     || current.wallGrid?.some((cell) => cell !== 0) || !!current.catastrophe
@@ -1135,7 +1135,7 @@ function applyResize(): void {
   pushHistory();
   const newCols = Math.max(8, Math.min(120, Math.round(editCols.value)));
   const newRows = Math.max(8, Math.min(90, Math.round(editRows.value)));
-  const fill = doc.value.mode === 'prefab' ? 'tile_concrete_cracked' : 'tile_wasteland_dirt';
+  const fill = doc.value.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
   const oldWalls = ensureWallGrid(doc.value);
   const nextGround = new Array<string>(newCols * newRows).fill(fill);
   const nextWalls = new Array<number>(newCols * newRows).fill(0);
@@ -1295,7 +1295,7 @@ function eraseAt(wx: number, wy: number): void {
   if (canEraseWall && wg[idx] > 0) {
     wg[idx] = 0;
   } else if (canEraseGround) {
-    doc.value.ground[idx] = 'tile_wasteland_dirt';
+    doc.value.ground[idx] = 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
   } else {
     return;
   }
@@ -1910,7 +1910,7 @@ function onWheel(e: WheelEvent): void {
 function clearCurrentLayer(): void {
   pushHistory();
   if (activeTool.value === 'ground') {
-    const fill = doc.value.mode === 'prefab' ? 'tile_concrete_cracked' : 'tile_wasteland_dirt';
+    const fill = doc.value.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
     doc.value.ground.fill(fill);
   } else if (activeTool.value === 'walls') {
     doc.value.wallGrid = new Array<number>(doc.value.cols * doc.value.rows).fill(0);

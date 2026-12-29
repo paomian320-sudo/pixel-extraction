@@ -890,10 +890,10 @@ export class RaidScene extends Phaser.Scene {
     // 1. Ground tiles (AoE2 式层级边缘自动混合，按 16x16 区块烘焙到 CanvasTexture，兼容移动端并大幅减少 Draw Call)
     const getGroundKey = (nx: number, ny: number): string | undefined => {
       if (nx < 0 || ny < 0 || nx >= doc.cols || ny >= doc.rows) return undefined;
-      return doc.ground[ny * doc.cols + nx] || 'tile_wasteland_dirt';
+      return doc.ground[ny * doc.cols + nx] || 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
     };
     const getTileSource = (tKey: string): CanvasImageSource | null => {
-      const k = this.textures.exists(tKey) ? tKey : 'tile_wasteland_dirt';
+      const k = this.textures.exists(tKey) ? tKey : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
       return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
     };
     const isMobileBake = this.scale.width < 920 || this.scale.height < 540 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
@@ -917,7 +917,7 @@ export class RaidScene extends Phaser.Scene {
           cctx.translate(-cc * ts, -cr * ts);
           for (let r = cr; r < cr + ch; r++) {
             for (let c = cc; c < cc + cw; c++) {
-              const rawKey = getGroundKey(c, r) ?? 'tile_wasteland_dirt';
+              const rawKey = getGroundKey(c, r) ?? 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
               const { baseKey, rotDeg } = parseTileKey(rawKey);
               const img = getTileSource(baseKey);
               if (img) {
@@ -1749,7 +1749,7 @@ export class RaidScene extends Phaser.Scene {
     const ts = 64;
     const cols = Math.ceil(WORLD_W / ts);
     const rows = Math.ceil(WORLD_H / ts);
-    const ground = new Array<string>(cols * rows).fill('tile_wasteland_dirt');
+    const ground = new Array<string>(cols * rows).fill('me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1');
 
     // Deterministic PRNG so terrain stays consistent across teammates in multiplayer
     let seed = 0x51a7c3d9;
@@ -1762,12 +1762,12 @@ export class RaidScene extends Phaser.Scene {
 
     // Organic elliptical wasteland patches (dry dirt, cracked desert, grass, gravel, scorched earth)
     const patchDefs: { key: string; count: number; rxMin: number; rxMax: number; ryMin: number; ryMax: number }[] = [
-      { key: 'tile_wasteland_dirt_dry', count: 26, rxMin: 4, rxMax: 9, ryMin: 3, ryMax: 7 },
-      { key: 'tile_desert_cracked', count: 16, rxMin: 3, rxMax: 8, ryMin: 3, ryMax: 6 },
-      { key: 'tile_dirt_grass', count: 22, rxMin: 3, rxMax: 8, ryMin: 2, ryMax: 6 },
-      { key: 'tile_wasteland_grass', count: 16, rxMin: 2, rxMax: 6, ryMin: 2, ryMax: 5 },
-      { key: 'tile_dirt_gravel', count: 18, rxMin: 3, rxMax: 7, ryMin: 2, ryMax: 5 },
-      { key: 'tile_scorched_earth', count: 8, rxMin: 2, rxMax: 4, ryMin: 2, ryMax: 3 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_2_1', count: 26, rxMin: 4, rxMax: 9, ryMin: 3, ryMax: 7 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_3_1', count: 16, rxMin: 3, rxMax: 8, ryMin: 3, ryMax: 6 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_4_1', count: 22, rxMin: 3, rxMax: 8, ryMin: 2, ryMax: 6 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1', count: 16, rxMin: 2, rxMax: 6, ryMin: 2, ryMax: 5 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Props_Dirt_1', count: 18, rxMin: 3, rxMax: 7, ryMin: 2, ryMax: 5 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Props_Dirt_1', count: 8, rxMin: 2, rxMax: 4, ryMin: 2, ryMax: 3 },
     ];
     for (const def of patchDefs) {
       for (let i = 0; i < def.count; i++) {
@@ -1801,7 +1801,7 @@ export class RaidScene extends Phaser.Scene {
       const y1 = Math.min(rows - 1, Math.floor((zone.y + 150) / ts));
       for (let gy = y0; gy <= y1; gy++) {
         for (let gx = x0; gx <= x1; gx++) {
-          ground[gy * cols + gx] = 'tile_concrete_cracked';
+          ground[gy * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1';
         }
       }
     }
@@ -1811,8 +1811,8 @@ export class RaidScene extends Phaser.Scene {
       const rowTop = Math.max(0, Math.round((ry - 64) / ts));
       const rowBot = Math.min(rows - 1, rowTop + 1);
       for (let gx = 0; gx < cols; gx++) {
-        ground[rowTop * cols + gx] = 'tile_asphalt';
-        ground[rowBot * cols + gx] = 'tile_asphalt';
+        ground[rowTop * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
+        ground[rowBot * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
       }
       this.reserveRect(WORLD_W / 2, ry, WORLD_W, 200);
     }
@@ -1820,8 +1820,8 @@ export class RaidScene extends Phaser.Scene {
       const colLeft = Math.max(0, Math.round((rx - 64) / ts));
       const colRight = Math.min(cols - 1, colLeft + 1);
       for (let gy = 0; gy < rows; gy++) {
-        ground[gy * cols + colLeft] = 'tile_asphalt';
-        ground[gy * cols + colRight] = 'tile_asphalt';
+        ground[gy * cols + colLeft] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
+        ground[gy * cols + colRight] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
       }
       this.reserveRect(rx, WORLD_H / 2, 200, WORLD_H);
     }
@@ -1829,10 +1829,10 @@ export class RaidScene extends Phaser.Scene {
     // Bake entire terrain into 16x16 CanvasTexture chunks using AoE2 blend edges + macro variation
     const getGroundKey = (nx: number, ny: number): string | undefined => {
       if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) return undefined;
-      return ground[ny * cols + nx] || 'tile_wasteland_dirt';
+      return ground[ny * cols + nx] || 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
     };
     const getTileSource = (tKey: string): CanvasImageSource | null => {
-      const k = this.textures.exists(tKey) ? tKey : 'tile_wasteland_dirt';
+      const k = this.textures.exists(tKey) ? tKey : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
       return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
     };
     const isMobileWild = this.scale.width < 920 || this.scale.height < 540 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
@@ -1855,7 +1855,7 @@ export class RaidScene extends Phaser.Scene {
         cctx.translate(-cc * ts, -cr * ts);
         for (let r = cr; r < cr + ch; r++) {
           for (let c = cc; c < cc + cw; c++) {
-            const rawKey = getGroundKey(c, r) ?? 'tile_wasteland_dirt';
+            const rawKey = getGroundKey(c, r) ?? 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
             const { baseKey, rotDeg } = parseTileKey(rawKey);
             const img = getTileSource(baseKey);
             if (img) {
@@ -1875,17 +1875,10 @@ export class RaidScene extends Phaser.Scene {
     }
 
     // Road lane markings & crosswalks overlay
-    for (const ry of [this.roadY1, this.roadY2]) {
-      this.add.tileSprite(WORLD_W / 2, ry, WORLD_W, 64, 'tile_asphalt_line_h').setDepth(-95);
-      for (const cx of [960, this.roadX1 - 224, 3200, this.roadX2 + 224, 5440]) {
-        this.add.image(cx, ry - 32, 'tile_asphalt_crosswalk').setDepth(-94);
-        this.add.image(cx, ry + 32, 'tile_asphalt_crosswalk').setDepth(-94);
-      }
+    for (const ry of [this.roadY1, this.roadY2]) {      for (const cx of [960, this.roadX1 - 224, 3200, this.roadX2 + 224, 5440]) {      }
     }
-    for (const rx of [this.roadX1, this.roadX2]) {
-      this.add.tileSprite(rx, WORLD_H / 2, 64, WORLD_H, 'tile_asphalt_line_v').setDepth(-95);
-      for (const ry of [this.roadY1, this.roadY2]) {
-        this.add.tileSprite(rx, ry, 128, 128, 'tile_asphalt').setDepth(-94);
+    for (const rx of [this.roadX1, this.roadX2]) {      for (const ry of [this.roadY1, this.roadY2]) {
+        this.add.tileSprite(rx, ry, 128, 128, 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1').setDepth(-94);
       }
     }
 

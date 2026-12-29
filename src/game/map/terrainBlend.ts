@@ -36,11 +36,13 @@ export const TERRAIN_LAYER_META: Record<string, TerrainLayerMeta> = {
 
 const DEFAULT_META: TerrainLayerMeta = { priority: 0, edgeStyle: 'soft' };
 
+const DEFAULT_ME_GROUND = 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+
 export function parseTileKey(raw: string | undefined): { baseKey: string; rotDeg: number } {
-  if (!raw) return { baseKey: 'tile_wasteland_dirt', rotDeg: 0 };
+  if (!raw) return { baseKey: DEFAULT_ME_GROUND, rotDeg: 0 };
   const idx = raw.indexOf('@');
   if (idx === -1) return { baseKey: raw, rotDeg: 0 };
-  const baseKey = raw.slice(0, idx) || 'tile_wasteland_dirt';
+  const baseKey = raw.slice(0, idx) || DEFAULT_ME_GROUND;
   const deg = Number(raw.slice(idx + 1));
   const rotDeg = deg === 90 || deg === 180 || deg === 270 ? deg : 0;
   return { baseKey, rotDeg };
@@ -340,6 +342,8 @@ export function drawTileBlendEdges(
   getImg: (tileKey: string) => CanvasImageSource | null
 ): void {
   const selfBase = parseTileKey(selfKey).baseKey;
+  // Modern Exteriors 图块为原生 32×32 锐利像素砖，不套用旧版废土软边模糊混合
+  if (selfBase.startsWith('me__')) return;
   const selfMeta = getTerrainMeta(selfBase);
   const variant = ((gx * 73 + gy * 139) & 0x7fffffff) % 4;
 

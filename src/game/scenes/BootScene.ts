@@ -1,3 +1,4 @@
+import { MODERN_EXTERIORS_GROUND_TILES } from '@/data/modernExteriors';
 import Phaser from 'phaser';
 import { ITEM_CATALOG } from '@/data/items';
 
@@ -223,36 +224,9 @@ export class BootScene extends Phaser.Scene {
     this.load.image('weapon_m24', '/assets/weapons/weapon_m24.png');
     this.load.image('weapon_knife', '/assets/weapons/weapon_knife.png');
 
-    // Wasteland Map Tiles
-    const mapTiles = [
-      'tile_concrete_cracked',
-      'tile_asphalt',
-      'tile_asphalt_line_v',
-      'tile_asphalt_line_h',
-      'tile_asphalt_crosswalk',
-      'tile_desert_cracked',
-      'tile_scorched_earth',
-      'tile_broken_tile',
-      'tile_dirt_gravel',
-      'tile_dirt_concrete_edge',
-      'tile_wasteland_grass',
-      'tile_warehouse_floor',
-      'tile_warehouse_hazard',
-      'tile_office_floor',
-      'tile_metal_grate',
-      'tile_decal_oil',
-      'tile_decal_puddle',
-      'tile_decal_manhole',
-      'tile_decal_rubble',
-      'tile_wasteland_dirt',
-      'tile_wasteland_dirt_dry',
-      'tile_concrete_dark',
-      'tile_concrete_weathered',
-      'tile_dirt_grass',
-      'tile_curb_dirt',
-    ];
-    for (const key of mapTiles) {
-      this.load.image(key, `/assets/map/tiles/${key}.png`);
+    // Modern Exteriors base ground tiles (old tiles removed)
+    for (const tile of MODERN_EXTERIORS_GROUND_TILES) {
+      this.load.image(tile.key, tile.src);
     }
 
     // Old wasteland props removed (replaced by lazy-loaded Modern Exteriors assets).
