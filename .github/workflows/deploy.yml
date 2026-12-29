@@ -28,6 +28,8 @@ jobs:
         run: npm ci
 
       - name: Build production frontend
+        env:
+          VITE_ENABLE_DEV_TOOLS: 'true'
         run: npx vite build
 
       - name: Pack deployment bundle

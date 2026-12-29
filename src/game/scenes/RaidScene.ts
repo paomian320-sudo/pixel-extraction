@@ -896,6 +896,8 @@ export class RaidScene extends Phaser.Scene {
       const k = this.textures.exists(tKey) ? tKey : 'tile_wasteland_dirt';
       return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
     };
+    const isMobileBake = this.scale.width < 920 || this.scale.height < 540 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const bakeScale = isMobileBake ? 0.5 : 1;
     const bakeCustomGroundChunks = () => {
       const chunkTiles = 16;
       for (let cr = 0; cr < doc.rows; cr += chunkTiles) {
@@ -904,11 +906,14 @@ export class RaidScene extends Phaser.Scene {
           const ch = Math.min(chunkTiles, doc.rows - cr);
           const texKey = `__ground_chunk_${cr}_${cc}`;
           if (this.textures.exists(texKey)) this.textures.remove(texKey);
-          const canvasTex = this.textures.createCanvas(texKey, cw * ts, ch * ts);
+          const bw = Math.max(1, Math.round(cw * ts * bakeScale));
+          const bh = Math.max(1, Math.round(ch * ts * bakeScale));
+          const canvasTex = this.textures.createCanvas(texKey, bw, bh);
           if (!canvasTex) continue;
           const cctx = canvasTex.getContext();
           cctx.imageSmoothingEnabled = false;
           cctx.save();
+          cctx.scale(bakeScale, bakeScale);
           cctx.translate(-cc * ts, -cr * ts);
           for (let r = cr; r < cr + ch; r++) {
             for (let c = cc; c < cc + cw; c++) {
@@ -925,7 +930,10 @@ export class RaidScene extends Phaser.Scene {
           drawMacroVariation(cctx, cc * ts, cr * ts, cw * ts, ch * ts);
           cctx.restore();
           canvasTex.refresh();
-          this.add.image(cc * ts + (cw * ts) / 2, cr * ts + (ch * ts) / 2, texKey).setDepth(-100);
+          this.add
+            .image(cc * ts + (cw * ts) / 2, cr * ts + (ch * ts) / 2, texKey)
+            .setDisplaySize(cw * ts, ch * ts)
+            .setDepth(-100);
         }
       }
     };
@@ -1827,6 +1835,8 @@ export class RaidScene extends Phaser.Scene {
       const k = this.textures.exists(tKey) ? tKey : 'tile_wasteland_dirt';
       return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
     };
+    const isMobileWild = this.scale.width < 920 || this.scale.height < 540 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const wildBakeScale = isMobileWild ? 0.5 : 1;
     const chunkTiles = 16;
     for (let cr = 0; cr < rows; cr += chunkTiles) {
       for (let cc = 0; cc < cols; cc += chunkTiles) {
@@ -1834,11 +1844,14 @@ export class RaidScene extends Phaser.Scene {
         const ch = Math.min(chunkTiles, rows - cr);
         const texKey = `__wild_chunk_${cr}_${cc}`;
         if (this.textures.exists(texKey)) this.textures.remove(texKey);
-        const canvasTex = this.textures.createCanvas(texKey, cw * ts, ch * ts);
+        const bw = Math.max(1, Math.round(cw * ts * wildBakeScale));
+        const bh = Math.max(1, Math.round(ch * ts * wildBakeScale));
+        const canvasTex = this.textures.createCanvas(texKey, bw, bh);
         if (!canvasTex) continue;
         const cctx = canvasTex.getContext();
         cctx.imageSmoothingEnabled = false;
         cctx.save();
+        cctx.scale(wildBakeScale, wildBakeScale);
         cctx.translate(-cc * ts, -cr * ts);
         for (let r = cr; r < cr + ch; r++) {
           for (let c = cc; c < cc + cw; c++) {
@@ -1854,7 +1867,10 @@ export class RaidScene extends Phaser.Scene {
         drawMacroVariation(cctx, cc * ts, cr * ts, cw * ts, ch * ts);
         cctx.restore();
         canvasTex.refresh();
-        this.add.image(cc * ts + (cw * ts) / 2, cr * ts + (ch * ts) / 2, texKey).setDepth(-100);
+        this.add
+          .image(cc * ts + (cw * ts) / 2, cr * ts + (ch * ts) / 2, texKey)
+          .setDisplaySize(cw * ts, ch * ts)
+          .setDepth(-100);
       }
     }
 

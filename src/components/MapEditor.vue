@@ -96,7 +96,7 @@ import {
   saveMapToStorage,
 } from '@/game/map/tiledAdapter';
 
-type GroundSubMode = 'brush' | 'rect' | 'fill';
+type GroundSubMode = 'brush' | 'rect' | 'fill' | 'street';
 type WallSubMode = 'line' | 'box' | 'room';
 
 const emit = defineEmits<{
@@ -234,6 +234,41 @@ function redo(): void {
 // Tool state
 const activeTool = ref<EditorToolLayer>('ground');
 const groundSubMode = ref<GroundSubMode>('brush');
+const streetRoadWidth = ref<2 | 4 | 6>(4);
+const streetAddProps = ref(true);
+const propWireMode = ref(false);
+
+const ME_ASPHALT_KEYS = [
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1.png'),
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_2.png'),
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_3.png'),
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_5.png'),
+];
+const ME_SIDEWALK_KEY = makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Sidewalk_1_1.png');
+const ME_WIRE_H_KEY = makeModernExteriorsKey('military', '23_MIlitary_Base_32x32_Barbed_Wire_1_Horizontal.png');
+const ME_WIRE_V_KEY = makeModernExteriorsKey('military', '23_MIlitary_Base_32x32_Barbed_Wire_1_Vertical.png');
+const ME_STREET_PROP_KEYS = [
+  makeModernExteriorsKey('city_props', 'ME_Singles_City_Props_32x32_Dumpster_1.png'),
+  makeModernExteriorsKey('city_props', 'ME_Singles_City_Props_32x32_Bench_1.png'),
+  makeModernExteriorsKey('city_props', 'ME_Singles_City_Props_32x32_Hydrant_1.png'),
+  makeModernExteriorsKey('worksite', 'ME_Singles_Worksite_32x32_Cone_1.png'),
+];
+
+function computeStreetSpan(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  roadW: number
+): { horiz: boolean; min: number; max: number; center: number; roadStart: number; roadEnd: number; swTop: number; swBot: number } {
+  const horiz = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
+  const min = horiz ? Math.min(x0, x1) : Math.min(y0, y1);
+  const max = horiz ? Math.max(x0, x1) : Math.max(y0, y1);
+  const center = horiz ? y0 : x0;
+  const roadStart = center - Math.floor(roadW / 2);
+  const roadEnd = roadStart + roadW - 1;
+  return { horiz, min, max, center, roadStart, roadEnd, swTop: roadStart - 1, swBot: roadEnd + 1 };
+}
 const brushSize = ref<1 | 3 | 5>(1);
 const wallSubMode = ref<WallSubMode>('room');
 const roomAutoDoor = ref(true);
@@ -1468,6 +1503,81 @@ function commitDragShape(): void {
     for (const c of cells) {
       doc.value.ground[c.gy * cols + c.gx] = selectedTileEncoded.value;
     }
+  } else if (activeTool.value === 'ground' && groundSubMode.value === 'street') {
+    pushHistory();
+    const rows = doc.value.rows;
+    const sp = computeStreetSpan(
+      dragStartCell.gx,
+      dragStartCell.gy,
+      dragCurrentCell.gx,
+      dragCurrentCell.gy,
+      streetRoadWidth.value
+    );
+    const setTile = (gx: number, gy: number, key: string) => {
+      if (gx >= 0 && gy >= 0 && gx < cols && gy < rows) {
+        doc.value.ground[gy * cols + gx] = key;
+      }
+    };
+    for (let t = sp.min; t <= sp.max; t++) {
+      for (let off = sp.roadStart; off <= sp.roadEnd; off++) {
+        const gx = sp.horiz ? t : off;
+        const gy = sp.horiz ? off : t;
+        const hash = Math.abs((gx * 73856093) ^ (gy * 19349663));
+        setTile(gx, gy, ME_ASPHALT_KEYS[hash % ME_ASPHALT_KEYS.length]);
+      }
+      if (sp.horiz) {
+        setTile(t, sp.swTop, ME_SIDEWALK_KEY);
+        setTile(t, sp.swBot, ME_SIDEWALK_KEY);
+      } else {
+        setTile(sp.swTop, t, ME_SIDEWALK_KEY);
+        setTile(sp.swBot, t, ME_SIDEWALK_KEY);
+      }
+      // 可选：每 7 格在人行道点缀街边物件
+      if (streetAddProps.value && (t - sp.min) % 7 === 3) {
+        const side = ((t - sp.min) % 14 === 3) ? sp.swTop : sp.swBot;
+        const pgx = sp.horiz ? t : side;
+        const pgy = sp.horiz ? side : t;
+        if (pgx >= 0 && pgy >= 0 && pgx < cols && pgy < rows) {
+          const pKey = ME_STREET_PROP_KEYS[((t - sp.min) / 7 | 0) % ME_STREET_PROP_KEYS.length];
+          const def = resolveAnyPropDef(pKey);
+          if (def) {
+            doc.value.props.push({
+              id: `p_${Date.now()}_${t}_${side}`,
+              key: pKey,
+              x: pgx * ts + ts / 2,
+              y: pgy * ts + ts / 2,
+              hitboxW: def.hitboxW,
+              hitboxH: def.hitboxH,
+              isLowCover: def.isLowCover,
+              isGround: def.isGround,
+            });
+          }
+        }
+      }
+    }
+    notify(`已拉出${sp.horiz ? '横向' : '竖向'}街道（路面 ${streetRoadWidth.value} 格 + 两侧人行道）`);
+  } else if (activeTool.value === 'props' && propWireMode.value) {
+    pushHistory();
+    const horiz = Math.abs(dragCurrentCell.gx - dragStartCell.gx) >= Math.abs(dragCurrentCell.gy - dragStartCell.gy);
+    const min = horiz ? Math.min(dragStartCell.gx, dragCurrentCell.gx) : Math.min(dragStartCell.gy, dragCurrentCell.gy);
+    const max = horiz ? Math.max(dragStartCell.gx, dragCurrentCell.gx) : Math.max(dragStartCell.gy, dragCurrentCell.gy);
+    const fixed = horiz ? dragStartCell.gy : dragStartCell.gx;
+    const key = horiz ? ME_WIRE_H_KEY : ME_WIRE_V_KEY;
+    for (let t = min; t <= max; t++) {
+      const gx = horiz ? t : fixed;
+      const gy = horiz ? fixed : t;
+      doc.value.props.push({
+        id: `wire_${Date.now()}_${t}`,
+        key,
+        x: gx * ts + ts / 2,
+        y: gy * ts + ts / 2,
+        hitboxW: horiz ? 32 : 16,
+        hitboxH: horiz ? 16 : 32,
+        isLowCover: true,
+        isGround: false,
+      });
+    }
+    notify(`已铺设 ${max - min + 1} 段${horiz ? '横向' : '竖向'}铁丝网`);
   } else if (activeTool.value === 'walls') {
     pushHistory();
     const wt = selectedWallType.value;
@@ -1606,9 +1716,10 @@ function onPointerDown(e: MouseEvent): void {
     return;
   }
 
-  // Drag shapes (rect floor, wall line, wall box, room tool)
+  // Drag shapes (rect floor, street brush, barbed wire line, wall line, wall box, room tool)
   if (
-    (activeTool.value === 'ground' && groundSubMode.value === 'rect') ||
+    (activeTool.value === 'ground' && (groundSubMode.value === 'rect' || groundSubMode.value === 'street')) ||
+    (activeTool.value === 'props' && propWireMode.value) ||
     activeTool.value === 'walls'
   ) {
     isDrawing.value = true;
@@ -2536,6 +2647,31 @@ function draw(): void {
       const w = (Math.abs(dragCurrentCell.gx - dragStartCell.gx) + 1) * ts;
       const h = (Math.abs(dragCurrentCell.gy - dragStartCell.gy) + 1) * ts;
       ctx.strokeRect(minX, minY, w, h);
+    } else if (activeTool.value === 'ground' && groundSubMode.value === 'street') {
+      const sp = computeStreetSpan(dragStartCell.gx, dragStartCell.gy, dragCurrentCell.gx, dragCurrentCell.gy, streetRoadWidth.value);
+      for (let t = sp.min; t <= sp.max; t++) {
+        ctx.fillStyle = 'rgba(51, 65, 85, 0.65)';
+        for (let off = sp.roadStart; off <= sp.roadEnd; off++) {
+          ctx.fillRect((sp.horiz ? t : off) * ts, (sp.horiz ? off : t) * ts, ts, ts);
+        }
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
+        ctx.fillRect((sp.horiz ? t : sp.swTop) * ts, (sp.horiz ? sp.swTop : t) * ts, ts, ts);
+        ctx.fillRect((sp.horiz ? t : sp.swBot) * ts, (sp.horiz ? sp.swBot : t) * ts, ts, ts);
+      }
+    } else if (activeTool.value === 'props' && propWireMode.value) {
+      const horiz = Math.abs(dragCurrentCell.gx - dragStartCell.gx) >= Math.abs(dragCurrentCell.gy - dragStartCell.gy);
+      const min = horiz ? Math.min(dragStartCell.gx, dragCurrentCell.gx) : Math.min(dragStartCell.gy, dragCurrentCell.gy);
+      const max = horiz ? Math.max(dragStartCell.gx, dragCurrentCell.gx) : Math.max(dragStartCell.gy, dragCurrentCell.gy);
+      const fixed = horiz ? dragStartCell.gy : dragStartCell.gx;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      for (let t = min; t <= max; t++) {
+        const gx = horiz ? t : fixed;
+        const gy = horiz ? fixed : t;
+        ctx.fillRect(gx * ts, gy * ts, ts, ts);
+        ctx.strokeRect(gx * ts, gy * ts, ts, ts);
+      }
     } else if (activeTool.value === 'walls') {
       const previewGrid = [...wg];
       const wt = selectedWallType.value;
@@ -2828,6 +2964,7 @@ onUnmounted(() => {
             <button :class="{ active: groundSubMode === 'brush' }" @click="groundSubMode = 'brush'">笔刷</button>
             <button :class="{ active: groundSubMode === 'rect' }" @click="groundSubMode = 'rect'">拉矩形</button>
             <button :class="{ active: groundSubMode === 'fill' }" @click="groundSubMode = 'fill'">油漆桶</button>
+            <button :class="{ active: groundSubMode === 'street' }" @click="groundSubMode = 'street'">拉街道</button>
             <button title="快捷键 R 旋转地砖 90°" @click="rotateGroundTile">↻ {{ groundRotDeg }}°</button>
           </div>
           <div v-if="groundSubMode === 'brush'" class="submode-row">
@@ -2835,6 +2972,15 @@ onUnmounted(() => {
             <button :class="{ active: brushSize === 1 }" @click="brushSize = 1">1×1</button>
             <button :class="{ active: brushSize === 3 }" @click="brushSize = 3">3×3</button>
             <button :class="{ active: brushSize === 5 }" @click="brushSize = 5">5×5</button>
+          </div>
+          <div v-else-if="groundSubMode === 'street'" class="submode-row">
+            <span class="sub-lbl">路宽</span>
+            <button :class="{ active: streetRoadWidth === 2 }" @click="streetRoadWidth = 2">2格</button>
+            <button :class="{ active: streetRoadWidth === 4 }" @click="streetRoadWidth = 4">4格</button>
+            <button :class="{ active: streetRoadWidth === 6 }" @click="streetRoadWidth = 6">6格</button>
+            <label class="chk-mini" style="margin-left: 4px">
+              <input v-model="streetAddProps" type="checkbox" /> 街景
+            </label>
           </div>
         </div>
 
@@ -2889,9 +3035,10 @@ onUnmounted(() => {
               placeholder="搜索中文或英文（如 铁丝网 / 坦克 / car）"
             />
             <div class="submode-row me-mode-row">
-              <button :class="{ active: mePlacementMode === 'cover' }" @click="mePlacementMode = 'cover'">实体掩体</button>
-              <button :class="{ active: mePlacementMode === 'low' }" @click="mePlacementMode = 'low'">低矮掩体</button>
-              <button :class="{ active: mePlacementMode === 'ground' }" @click="mePlacementMode = 'ground'">地面装饰</button>
+              <button :class="{ active: !propWireMode && mePlacementMode === 'cover' }" @click="propWireMode = false; mePlacementMode = 'cover'">实体掩体</button>
+              <button :class="{ active: !propWireMode && mePlacementMode === 'low' }" @click="propWireMode = false; mePlacementMode = 'low'">低矮掩体</button>
+              <button :class="{ active: !propWireMode && mePlacementMode === 'ground' }" @click="propWireMode = false; mePlacementMode = 'ground'">地面装饰</button>
+              <button :class="{ active: propWireMode }" @click="propWireMode = !propWireMode">拉铁丝网</button>
             </div>
           </div>
         </div>
