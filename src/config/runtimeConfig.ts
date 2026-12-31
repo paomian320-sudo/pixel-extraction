@@ -9,6 +9,7 @@ import {
   ENEMY_TIER_MULTIPLIERS,
   HEAVY_GUNNER_CONFIG,
   JUMP_SPIDER_CONFIG,
+  LPC_ZOMBIE_CONFIG,
   MILITIA_ENEMY_CONFIG,
   PYRO_ENEMY_CONFIG,
   RAIDER_CHIEF_CONFIG,
@@ -55,6 +56,7 @@ export interface RuntimeConfigBundle {
   shieldEnemy: typeof SHIELD_ENEMY_CONFIG;
   raiderChief: typeof RAIDER_CHIEF_CONFIG;
   zombieEnemy: typeof ZOMBIE_ENEMY_CONFIG;
+  lpcZombie: typeof LPC_ZOMBIE_CONFIG;
   pyroEnemy: typeof PYRO_ENEMY_CONFIG;
   webSpider: typeof WEB_SPIDER_CONFIG;
   jumpSpider: typeof JUMP_SPIDER_CONFIG;
@@ -134,6 +136,7 @@ export function snapshotLiveConfig(): RuntimeConfigBundle {
     shieldEnemy: SHIELD_ENEMY_CONFIG,
     raiderChief: RAIDER_CHIEF_CONFIG,
     zombieEnemy: ZOMBIE_ENEMY_CONFIG,
+    lpcZombie: LPC_ZOMBIE_CONFIG,
     pyroEnemy: PYRO_ENEMY_CONFIG,
     webSpider: WEB_SPIDER_CONFIG,
     jumpSpider: JUMP_SPIDER_CONFIG,
@@ -185,6 +188,7 @@ export function applyRuntimeConfigBundle(bundle: Partial<RuntimeConfigBundle>): 
   if (bundle.shieldEnemy) patchInPlace(SHIELD_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.shieldEnemy);
   if (bundle.raiderChief) patchInPlace(RAIDER_CHIEF_CONFIG as unknown as Record<string, unknown>, bundle.raiderChief);
   if (bundle.zombieEnemy) patchInPlace(ZOMBIE_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.zombieEnemy);
+  if (bundle.lpcZombie) patchInPlace(LPC_ZOMBIE_CONFIG as unknown as Record<string, unknown>, bundle.lpcZombie);
   if (bundle.pyroEnemy) patchInPlace(PYRO_ENEMY_CONFIG as unknown as Record<string, unknown>, bundle.pyroEnemy);
   if (bundle.webSpider) patchInPlace(WEB_SPIDER_CONFIG as unknown as Record<string, unknown>, bundle.webSpider);
   if (bundle.jumpSpider) patchInPlace(JUMP_SPIDER_CONFIG as unknown as Record<string, unknown>, bundle.jumpSpider);

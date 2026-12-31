@@ -46,7 +46,7 @@ export const ECONOMY_AND_STORAGE_CONFIG = {
     head: null,
     body: null,
     weapon: 'weapon_pistol',
-    backpack: 'bag_tactical',
+    backpack: 'bag_olive',
   } as EquipmentLoadout,
 };
 

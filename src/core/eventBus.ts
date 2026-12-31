@@ -116,6 +116,24 @@ export interface GameEvents {
     operatorId: string;
   };
   'hideout:wardrobe-updated': WardrobeSelection;
+  'hideout:world-labels': {
+    id: string;
+    text: string;
+    x: number;
+    y: number;
+    kind: 'prompt' | 'station';
+    active?: boolean;
+    alpha?: number;
+  }[];
+  'raid:world-labels': {
+    id: string;
+    text: string;
+    x: number;
+    y: number;
+    color: string;
+    kind: 'enemy' | 'prompt';
+  }[];
+  'hideout:toast': string;
   'hideout:range-hud': {
     weaponName: string;
     usingKnife: boolean;

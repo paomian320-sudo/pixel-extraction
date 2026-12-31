@@ -252,9 +252,10 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
   gap: 6px;
 }
 .sq-section {
-  background: rgba(9, 12, 16, 0.9);
-  border: 1px solid rgba(175, 192, 212, 0.18);
-  padding: 8px 10px;
+  background: #161d25;
+  border: 1px solid #26313d;
+  border-radius: 8px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -277,7 +278,7 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
 .sec-head h3 {
   margin: 0;
   font-size: 13px;
-  color: #ff9f40;
+  color: #f3c64f;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -286,9 +287,10 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
   font-family: monospace;
   font-size: 11px;
   padding: 1px 6px;
-  background: rgba(243, 198, 79, 0.15);
-  border: 1px solid rgba(243, 198, 79, 0.45);
-  color: #f3c64f;
+  border-radius: 4px;
+  background: #1e2c3a;
+  border: 1px solid #4f88c6;
+  color: #7eb8f5;
 }
 .online-list {
   overflow-y: auto;
@@ -300,9 +302,10 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 8px;
-  background: rgba(16, 22, 29, 0.92);
-  border: 1px solid #263240;
+  padding: 6px 10px;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 6px;
 }
 .p-info {
   display: flex;

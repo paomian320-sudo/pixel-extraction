@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>暗黑奇幻怪物图鉴 · 攻击方式与个性设计（Bestiary Vol. 1）</title>
+  <style>
+    :root {
+      --bg: #0c1117;
+      --card: #141b24;
+      --card-2: #19222e;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #e6eef5;
+      --muted: #8ea0b3;
+      --accent: #ff9f40;
+      --green: #38e29d;
+      --blue: #5cb8ff;
+      --purple: #b78aff;
+      --red: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1440px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; color: var(--accent); }
+    .sub { margin: 0; font-size: 13px; color: var(--muted); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 18px;
+      padding: 10px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      position: sticky;
+      top: 10px;
+      z-index: 20;
+    }
+    .tool-group { display: flex; align-items: center; gap: 6px; padding-right: 10px; border-right: 1px solid var(--border); }
+    .tool-group:last-child { border-right: none; padding-right: 0; }
+    .tool-lbl { font-size: 12px; color: var(--muted); }
+    button {
+      background: #1d2734;
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: #fff; }
+    button.active {
+      background: rgba(255, 159, 64, 0.18);
+      border-color: var(--accent);
+      color: #ffd099;
+      font-weight: 700;
+    }
+    button.primary {
+      background: rgba(56, 226, 157, 0.16);
+      border-color: rgba(56, 226, 157, 0.55);
+      color: #6df0b8;
+      font-weight: 700;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(390px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card.boss { border-color: rgba(255, 107, 107, 0.45); background: linear-gradient(180deg, #1b171e, #141b24); }
+    .card.elite { border-color: rgba(183, 138, 255, 0.4); }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .name-cn { font-size: 17px; font-weight: 800; color: #fff; }
+    .name-en { font-size: 12px; color: var(--muted); font-family: monospace; }
+    .badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .b-normal { background: rgba(92, 184, 255, 0.14); color: var(--blue); border-color: rgba(92, 184, 255, 0.35); }
+    .b-ranged { background: rgba(56, 226, 157, 0.14); color: var(--green); border-color: rgba(56, 226, 157, 0.35); }
+    .b-elite { background: rgba(183, 138, 255, 0.16); color: var(--purple); border-color: rgba(183, 138, 255, 0.45); }
+    .b-boss { background: rgba(255, 107, 107, 0.18); color: var(--red); border-color: rgba(255, 107, 107, 0.5); }
+
+    .stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background:
+        linear-gradient(45deg, rgba(255,255,255,0.03) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(255,255,255,0.03) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.03) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.03) 75%),
+        #0f151d;
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 10px;
+      position: relative;
+      min-height: 170px;
+    }
+    canvas.sprite-cv {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    .active-indicator {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      font-size: 10px;
+      font-family: monospace;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.55);
+      color: var(--muted);
+    }
+    .active-indicator.hit {
+      background: rgba(255, 107, 107, 0.85);
+      color: #fff;
+      font-weight: 700;
+    }
+    .anim-btns {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-top: 6px;
+    }
+    .anim-btns button { padding: 3px 8px; font-size: 11px; }
+
+    .section {
+      background: var(--card-2);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+    }
+    .sec-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--accent);
+      margin-bottom: 4px;
+      letter-spacing: 0.4px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      font-size: 11.5px;
+      text-align: center;
+    }
+    .stat-box {
+      background: rgba(0,0,0,0.28);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 6px;
+      padding: 5px 4px;
+    }
+    .stat-box .lbl { color: var(--muted); font-size: 10px; display: block; }
+    .stat-box .val { color: #fff; font-family: monospace; font-weight: 700; }
+    .meta-tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+    .tag {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      padding: 2px 7px;
+      border-radius: 5px;
+      color: #c7d5e3;
+    }
+    textarea.note {
+      width: 100%;
+      min-height: 46px;
+      resize: vertical;
+      background: #0d131a;
+      color: #e6eef5;
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    textarea.note:focus { outline: none; border-color: var(--accent); }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #173329;
+      border: 1px solid var(--green);
+      color: #8af5c8;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>暗黑奇幻怪物图鉴 // Bestiary Vol. 1 评估与设计草案</h1>
+        <p class="sub">
+          素材包：<code>Crowware-Dark-Fantasy-Bestiary-Vol1-v1.0</code>（10 种敌人 + 2 个 Boss · <code>80×64</code> 像素格 · 锚点 <code>(32, 54)</code> · 免费可商用免署名）。
+          点击下方动作按钮可预览真实帧动画与攻击判定帧；在卡片底部填写修改意见后可一键复制给我。
+        </p>
+      </div>
+      <div class="meta-tags">
+        <span class="tag">源路径：E:\shucaibao\Crowware-Dark-Fantasy-Bestiary-Vol1</span>
+        <span class="tag">共 12 只 / 60 套动画</span>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="tool-group">
+        <span class="tool-lbl">全局动作：</span>
+        <button data-global-anim="Idle">待机 Idle</button>
+        <button data-global-anim="Move">移动 Move</button>
+        <button data-global-anim="Attack" class="active">攻击 Attack</button>
+        <button data-global-anim="Hurt">受击 Hurt</button>
+        <button data-global-anim="Death">死亡 Death</button>
+      </div>
+      <div class="tool-group">
+        <span class="tool-lbl">筛选：</span>
+        <button data-filter="all" class="active">全部 (12)</button>
+        <button data-filter="normal">普通近战</button>
+        <button data-filter="ranged">远程/游走</button>
+        <button data-filter="elite">精英</button>
+        <button data-filter="boss">Boss</button>
+      </div>
+      <div class="tool-group">
+        <span class="tool-lbl">预览：</span>
+        <button id="toggleFlip">⇄ 镜像朝左</button>
+        <button id="togglePivot" class="active">⌖ 锚点/判定帧</button>
+        <button id="togglePause">⏸ 暂停</button>
+      </div>
+      <div class="tool-group">
+        <button id="copyNotesBtn" class="primary">📋 复制全部修改意见</button>
+      </div>
+    </div>
+
+    <div id="grid" class="grid"></div>
+  </div>
+  <div id="toast" class="toast">已复制全部修改意见到剪贴板！</div>
+
+  <script>
+    const DESIGN = {
+      'Skeleton Warrior': {
+        cn: '骷髅战士',
+        role: 'normal',
+        roleLabel: '普通近战',
+        attackCn: '曜钢斜劈（Sunsteel cleave）',
+        attackDesc: '起手举剑蓄力（帧 0–3）→ 向前跨步并挥出金色弧形剑气（帧 4–5 为判定帧），伤害范围中近距扇形。',
+        trait: '【正面盾牌格挡】正面受枪击时有 10% 几率完全格挡，让该发子弹无效（盾牌溅出火星并弹出「格挡」提示）；鼓励玩家绕侧翼或连续火力压制。',
+        maps: '古堡遗迹 / 墓园 / 地下暗道',
+        hp: 95, dmg: 18, speed: '中 (1.0×)', cd: '1.6s',
+        drop: '锈蚀盾片 · 旧金币 · 骨粉'
+      },
+      'Skeleton Archer': {
+        cn: '骷髅弓箭手',
+        role: 'ranged',
+        roleLabel: '远程游走',
+        attackCn: '引弦齐射（Draw and loose）',
+        attackDesc: '拉弓蓄力期间出现短促提示 → 帧 4–5 射出高速骨箭（游戏内需补箭矢弹道与命中特效）。',
+        trait: '【保持射程 + 后撤】玩家靠近至 140px 内会主动后退拉距；如果玩家躲在掩体后，会小幅横移寻找射击线，但射速慢、血薄。',
+        maps: '古堡城墙 / 林地边缘 / 墓园',
+        hp: 60, dmg: 16, speed: '中偏快', cd: '2.2s',
+        drop: '骨箭 · 破损长弓 · 旧金币'
+      },
+      'Swamp Slime': {
+        cn: '沼泽史莱姆',
+        role: 'ranged',
+        roleLabel: '远程消耗',
+        attackCn: '孢子喷吐（Spore spit）',
+        attackDesc: '压缩蓄力后（帧 3–5）吐出一团带抛物线/慢速飘行的毒液孢子球，命中造成小范围毒雾。',
+        trait: '【死亡爆裂毒池】被击杀后在原地留下持续 3 秒的浅层减速酸池（不秒杀，但逼玩家走位），子弹打上去会有弹性晃动反馈。',
+        maps: '沼泽林地 / 下水道 / 潮湿洞窟',
+        hp: 75, dmg: 12, speed: '慢 (0.7×)', cd: '2.4s',
+        drop: '黏液凝胶 · 变异孢子'
+      },
+      'Giant Spider': {
+        cn: '巨型森林蛛',
+        role: 'normal',
+        roleLabel: '高速突袭',
+        attackCn: '毒牙突咬（Fang strike）',
+        attackDesc: '压低前足后猛扑短距离撕咬（帧 4–5 判定），命中附带短暂毒素掉血（DOT）。',
+        trait: '【伏击 + 绕背】平时贴近树荫/墙角静止伏击，进入视野后以“走-停-扑”的节奏斜向切入；怕火焰/霰弹击退，受击容易被打断。',
+        maps: '深林外围 / 废墟洞穴 / 沼泽',
+        hp: 65, dmg: 15, speed: '快 (1.35×)', cd: '1.3s',
+        drop: '毒腺 · 坚韧蛛丝'
+      },
+      'Ice Wraith': {
+        cn: '冰霜怨灵',
+        role: 'ranged',
+        roleLabel: '浮空法师',
+        attackCn: '寒霜魔弹（Rime bolt）',
+        attackDesc: '抬手聚能 → 帧 4–6 发射冰蓝色霜弹，命中附加 1.5 秒移速降低（-30%）。',
+        trait: '【无视低矮地形】悬浮移动不受泥水/碎石减速影响，且自带微弱冷光；低血量时会短暂向后闪烁拉开一段距离。',
+        maps: '雪夜林地 / 古代冰窖 / 墓园',
+        hp: 80, dmg: 14, speed: '中 (漂浮)', cd: '2.5s',
+        drop: '霜魂结晶 · 幽蓝布片'
+      },
+      'Forest Wolf': {
+        cn: '林地野狼',
+        role: 'normal',
+        roleLabel: '集群突袭',
+        attackCn: '迅捷撕咬（Bite）',
+        attackDesc: '低头弓身前冲一口咬击（帧 3–5 判定），单次伤害不高但动作干脆、前摇短。',
+        trait: '【群体嚎叫联动】常 2–3 只结伴刷出；一只发现玩家后会短暂警戒，拉动附近同类一起包夹，击杀头狼其余会短暂畏缩。',
+        maps: '林地外围 / 废营地周边 / 荒野',
+        hp: 70, dmg: 14, speed: '极快 (1.45×)', cd: '1.2s',
+        drop: '狼皮 · 兽牙 · 肉块'
+      },
+      'Corrupted Stag': {
+        cn: '腐蚀之鹿',
+        role: 'elite',
+        roleLabel: '精英冲锋',
+        attackCn: '腐角冲撞（Antler rush）',
+        attackDesc: '原地刨蹄蓄力（帧 0–3 明显预警）→ 帧 4–5 沿直线高速顶撞，击退并造成高额撞击伤害。',
+        trait: '【直线霸体冲锋 + 撞墙晕眩】蓄力时会在地面拉出红色提示带；如果玩家闪开让它撞到空气墙/树干，会原地眩晕 1.8 秒露出破绽！',
+        maps: '幽暗森林 / 腐化祭坛 / 郊野',
+        hp: 220, dmg: 32, speed: '中 / 冲锋极快', cd: '3.4s',
+        drop: '腐化鹿角 · 高纯度菌核'
+      },
+      'Bandit': {
+        cn: '荒野土匪',
+        role: 'normal',
+        roleLabel: '人形近战',
+        attackCn: '短刃突刺/挥砍（Cut）',
+        attackDesc: '侧身滑步后快速挥刀（帧 3–5 判定），收招利落，攻击节奏接近人类敌人。',
+        trait: '【残血逃跑】血量低于 25% 时会试图转身逃向远处（打死固定掉金币和随机杂物，很有撤离味）。',
+        maps: '森林营地 / 废车场 / 破旧村落',
+        hp: 85, dmg: 16, speed: '中偏快', cd: '1.4s',
+        drop: '零散金币 · 绷带 · 破旧刀具'
+      },
+      'Goblin Spearman': {
+        cn: '哥布林矛兵',
+        role: 'normal',
+        roleLabel: '长距近战',
+        attackCn: '长矛戳刺（Spear thrust）',
+        attackDesc: '压低身形后沿直线远距离突刺（帧 4–5 判定），攻击距离比普通近战怪更长一截。',
+        trait: '【胆小但爱补刀】单挑时会试探性地“戳一下退一步”；身边有 2 个以上队友（如骷髅/土匪）时胆子变大，转为连续逼近刺击。',
+        maps: '洞穴入口 / 林地哨站 / 营地外围',
+        hp: 65, dmg: 15, speed: '快 (1.2×)', cd: '1.5s',
+        drop: '粗糙矛尖 · 碎布 · 零钱'
+      },
+      'Bog Zombie': {
+        cn: '沼泽丧尸',
+        role: 'normal',
+        roleLabel: '肉盾慢速',
+        attackCn: '腐爪抓挠（Claw）',
+        attackDesc: '拖步逼近后挥出沉重腐爪（帧 4–5 判定），单次命中带轻微硬直。',
+        trait: '【高血量 + 难以击退】移速慢但抗打，几乎不受轻武器击退；适合用来卡窄路逼玩家消耗弹药或绕开（与现有现代丧尸可做区分）。',
+        maps: '沼泽地 / 墓园 / 地下暗渠',
+        hp: 135, dmg: 20, speed: '慢 (0.65×)', cd: '1.9s',
+        drop: '腐败布料 · 旧金属件'
+      },
+      'Barrow Knight': {
+        cn: '荒冢骑士',
+        role: 'boss',
+        roleLabel: '小Boss / 重装精英',
+        attackCn: '大剑重劈（Greatsword）',
+        attackDesc: '双手高举重剑蓄力（帧 0–2 清晰前摇）→ 帧 3–5 砸地重劈，大扇形高伤 + 震屏与碎石特效。',
+        trait: '【霸体压制 + 弱点在背后】正面护甲极厚（普通弹大幅减伤），但每次重劈后有约 1 秒收剑僵直，绕背爆输出或用高穿甲弹克制。',
+        maps: '古墓深处 / 遗迹大厅 / 撤离点守卫',
+        hp: 420, dmg: 42, speed: '慢稳', cd: '2.8s',
+        drop: '荒冢纹章 · 高阶护甲片 · 大量金币'
+      },
+      'The Rotting King': {
+        cn: '腐朽之王',
+        role: 'boss',
+        roleLabel: '区域 Boss',
+        attackCn: '根须地刺（Root spikes）',
+        attackDesc: '法杖敲地（帧 0–2 预警）→ 帧 3–6 从地面接连破土窜出带毒藤蔓地刺，可设计为追踪玩家脚下的连环地刺波！',
+        trait: '【双阶段王战】HP > 50%：中距地刺扇形推进 + 缓慢逼近；HP ≤ 50%（二阶段）：王冠/法杖发光狂暴，地刺频率加快，并周期性召唤 1–2 只沼泽史莱姆或腐化小怪。',
+        maps: '林地秘境深处 / 腐朽王座（撤离前关底）',
+        hp: 760, dmg: 35, speed: '慢稳', cd: '2.6s（二阶段 1.9s）',
+        drop: '腐朽王冠（稀有收藏） · 核心材料 · 大量金币'
+      }
+    };
+
+    const STORAGE_KEY = 'bestiary_vol1_notes_v1';
+    const notes = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    let globalAnim = 'Attack';
+    let filterRole = 'all';
+    let flipLeft = false;
+    let showPivot = true;
+    let paused = false;
+    const SCALE = 2.4;
+
+    const animStates = []; // per card animation state
+
+    async function init() {
+      const res = await fetch('./bestiary-preview/Frames.json');
+      const data = await res.json();
+      const grid = document.getElementById('grid');
+
+      for (const entry of data) {
+        const d = DESIGN[entry.name] || {};
+        const card = document.createElement('article');
+        card.className = 'card' + (d.role === 'boss' ? ' boss' : d.role === 'elite' ? ' elite' : '');
+        card.dataset.role = d.role || 'normal';
+
+        const badgeClass =
+          d.role === 'boss' ? 'b-boss' :
+          d.role === 'elite' ? 'b-elite' :
+          d.role === 'ranged' ? 'b-ranged' : 'b-normal';
+
+        card.innerHTML = `
+          <div class="card-head">
+            <div>
+              <div class="title-row">
+                <span class="name-cn">${d.cn || entry.name}</span>
+                <span class="name-en">${entry.name}</span>
+              </div>
+              <div style="font-size:11px;color:#8ea0b3;margin-top:2px;">推荐地图：${d.maps || '-'}</div>
+            </div>
+            <span class="badge ${badgeClass}">${d.roleLabel || '怪物'}</span>
+          </div>
+
+          <div class="stage">
+            <span class="active-indicator">帧 0/8</span>
+            <canvas class="sprite-cv" width="${Math.round(80 * SCALE)}" height="${Math.round(64 * SCALE)}"></canvas>
+            <div class="anim-btns">
+              ${['Idle','Move','Attack','Hurt','Death'].map(a =>
+                `<button data-anim="${a}" class="${a === globalAnim ? 'active' : ''}">${a}</button>`
+              ).join('')}
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="sec-title">⚔ 攻击方式 · ${d.attackCn || entry.attack}</div>
+            <div>${d.attackDesc || ''}</div>
+          </div>
+
+          <div class="section">
+            <div class="sec-title">✦ 特殊个性 / AI 行为设计</div>
+            <div>${d.trait || ''}</div>
+          </div>
+
+          <div class="stats">
+            <div class="stat-box"><span class="lbl">参考血量</span><span class="val">${d.hp}</span></div>
+            <div class="stat-box"><span class="lbl">单次伤害</span><span class="val">${d.dmg}</span></div>
+            <div class="stat-box"><span class="lbl">移速</span><span class="val">${d.speed}</span></div>
+            <div class="stat-box"><span class="lbl">攻击冷却</span><span class="val">${d.cd}</span></div>
+          </div>
+
+          <div class="meta-tags">
+            <span class="tag">掉落建议：${d.drop || '-'}</span>
+          </div>
+
+          <div>
+            <textarea class="note" data-name="${entry.name}" placeholder="写下你对这只怪的修改意见（例如：要保留/删掉/改血量/换技能/放哪张图）...">${notes[entry.name] || ''}</textarea>
+          </div>
+        `;
+        grid.appendChild(card);
+
+        const cv = card.querySelector('canvas');
+        const ctx = cv.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        const ind = card.querySelector('.active-indicator');
+        const img = new Image();
+        img.src = `./bestiary-preview/${entry.file}`;
+
+        const st = {
+          entry,
+          card,
+          cv,
+          ctx,
+          ind,
+          img,
+          loaded: false,
+          anim: globalAnim,
+          frameIdx: 0,
+          elapsed: 0
+        };
+        img.onload = () => { st.loaded = true; drawState(st); };
+        animStates.push(st);
+
+        card.querySelectorAll('.anim-btns button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            st.anim = btn.dataset.anim;
+            st.frameIdx = 0;
+            st.elapsed = 0;
+            card.querySelectorAll('.anim-btns button').forEach(b => b.classList.toggle('active', b === btn));
+            drawState(st);
+          });
+        });
+
+        card.querySelector('textarea.note').addEventListener('input', (e) => {
+          notes[entry.name] = e.target.value;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+        });
+      }
+
+      document.querySelectorAll('[data-global-anim]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          globalAnim = btn.dataset.globalAnim;
+          document.querySelectorAll('[data-global-anim]').forEach(b => b.classList.toggle('active', b === btn));
+          for (const st of animStates) {
+            st.anim = globalAnim;
+            st.frameIdx = 0;
+            st.elapsed = 0;
+            st.card.querySelectorAll('.anim-btns button').forEach(b => b.classList.toggle('active', b.dataset.anim === globalAnim));
+            drawState(st);
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-filter]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          filterRole = btn.dataset.filter;
+          document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('active', b === btn));
+          for (const st of animStates) {
+            st.card.style.display = (filterRole === 'all' || st.card.dataset.role === filterRole) ? '' : 'none';
+          }
+        });
+      });
+
+      document.getElementById('toggleFlip').addEventListener('click', (e) => {
+        flipLeft = !flipLeft;
+        e.currentTarget.classList.toggle('active', flipLeft);
+        animStates.forEach(drawState);
+      });
+      document.getElementById('togglePivot').addEventListener('click', (e) => {
+        showPivot = !showPivot;
+        e.currentTarget.classList.toggle('active', showPivot);
+        animStates.forEach(drawState);
+      });
+      document.getElementById('togglePause').addEventListener('click', (e) => {
+        paused = !paused;
+        e.currentTarget.classList.toggle('active', paused);
+        e.currentTarget.textContent = paused ? '▶ 继续' : '⏸ 暂停';
+      });
+      document.getElementById('copyNotesBtn').addEventListener('click', async () => {
+        const lines = ['【Bestiary Vol. 1 怪物修改意见】'];
+        let count = 0;
+        for (const st of animStates) {
+          const val = (notes[st.entry.name] || '').trim();
+          if (val) {
+            lines.push(`- ${DESIGN[st.entry.name]?.cn || st.entry.name} (${st.entry.name}): ${val}`);
+            count++;
+          }
+        }
+        if (count === 0) lines.push('（暂无填写具体意见）');
+        await navigator.clipboard.writeText(lines.join('\n'));
+        const toast = document.getElementById('toast');
+        toast.style.display = 'block';
+        setTimeout(() => { toast.style.display = 'none'; }, 2200);
+      });
+
+      let last = performance.now();
+      function loop(now) {
+        const dt = Math.min(100, now - last);
+        last = now;
+        if (!paused) {
+          for (const st of animStates) {
+            if (!st.loaded || st.card.style.display === 'none') continue;
+            const tag = st.entry.tags.find(t => t.name === st.anim) || st.entry.tags[0];
+            const dur = tag.ms[st.frameIdx] || 120;
+            st.elapsed += dt;
+            if (st.elapsed >= dur) {
+              st.elapsed -= dur;
+              st.frameIdx = (st.frameIdx + 1) % tag.count;
+              drawState(st);
+            }
+          }
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+
+    function drawState(st) {
+      if (!st.loaded) return;
+      const { ctx, cv, entry } = st;
+      const tag = entry.tags.find(t => t.name === st.anim) || entry.tags[0];
+      const row = Math.floor(tag.first / entry.columns);
+      const col = st.frameIdx;
+      const sx = col * 80;
+      const sy = row * 64;
+
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.imageSmoothingEnabled = false;
+      ctx.save();
+      if (flipLeft) {
+        const px = entry.pivot[0] * SCALE;
+        ctx.translate(px * 2, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(st.img, sx, sy, 80, 64, 0, 0, cv.width, cv.height);
+      ctx.restore();
+
+      const isActiveHit = Array.isArray(tag.active) && tag.active.includes(st.frameIdx);
+      if (showPivot) {
+        const px = entry.pivot[0] * SCALE;
+        const py = entry.pivot[1] * SCALE;
+        ctx.strokeStyle = isActiveHit ? 'rgba(255, 90, 90, 0.95)' : 'rgba(56, 226, 157, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px - 8, py); ctx.lineTo(px + 8, py);
+        ctx.moveTo(px, py - 8); ctx.lineTo(px, py + 8);
+        ctx.stroke();
+      }
+      st.ind.textContent = isActiveHit
+        ? `⚡ 判定帧 ${st.frameIdx + 1}/${tag.count}`
+        : `${st.anim} ${st.frameIdx + 1}/${tag.count}`;
+      st.ind.classList.toggle('hit', isActiveHit);
+    }
+
+    init();
+  </script>
+</body>
+</html>

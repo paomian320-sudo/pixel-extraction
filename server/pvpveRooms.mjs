@@ -148,6 +148,7 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
     room.members.delete(userId);
     if (room.members.size === 0) {
       rooms.delete(room.code);
+      broadcastOnlineList();
       return;
     }
     if (wasHost) {
@@ -211,6 +212,10 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         return;
       }
       if (!msg || typeof msg.type !== 'string') return;
+      if (msg.type === 'ping') {
+        send(ws, 'pong');
+        return;
+      }
       const client = clients.get(user.id);
       if (!client || client.ws !== ws) return;
 
@@ -225,6 +230,11 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         const targetClient = clients.get(targetId);
         if (!targetClient || targetId === user.id) {
           send(ws, 'room:error', { error: '对方当前不在线' });
+          return;
+        }
+        const targetRoom = targetClient.roomCode ? rooms.get(targetClient.roomCode) : null;
+        if (targetRoom && targetRoom.status === 'playing') {
+          send(ws, 'room:error', { error: '对方正在战局中，无法邀请' });
           return;
         }
         let room = client.roomCode ? rooms.get(client.roomCode) : null;
@@ -355,6 +365,7 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         rooms.set(code, room);
         client.roomCode = code;
         send(ws, 'room:joined', { room: serializeRoom(room) });
+        broadcastOnlineList();
         return;
       }
 
@@ -459,6 +470,7 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
           m.maxHp = 100;
         });
         broadcastRoom(room, 'room:started', { room: serializeRoom(room) });
+        broadcastOnlineList();
         return;
       }
 
@@ -742,11 +754,27 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         });
         const anyActive = Array.from(room.members.values()).some((m) => m.alive && !m.extracted);
         if (!anyActive) {
+          for (const m of room.members.values()) {
+            const mc = clients.get(m.userId);
+            if (mc && mc.roomCode === room.code) {
+              mc.roomCode = null;
+            }
+          }
           rooms.delete(room.code);
+          broadcastOnlineList();
         } else {
           migrateHostIfNeeded(room, user.id);
         }
         return;
+      }
+    });
+
+    ws.on('error', () => {
+      const cur = clients.get(user.id);
+      if (cur && cur.ws === ws) {
+        leaveCurrentRoom(user.id);
+        clients.delete(user.id);
+        broadcastOnlineList();
       }
     });
 

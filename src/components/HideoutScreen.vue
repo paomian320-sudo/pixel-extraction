@@ -4,6 +4,7 @@ import ModeSelectModal from '@/components/ModeSelectModal.vue';
 import TraderModal from '@/components/TraderModal.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
+import ItemDetailCard from '@/components/ItemDetailCard.vue';
 import WeaponUpgradeModal from '@/components/WeaponUpgradeModal.vue';
 import OperatorRecruitModal from '@/components/OperatorRecruitModal.vue';
 
@@ -20,7 +21,7 @@ import {
   useGameStore,
 } from '@/core/gameStore';
 import { getItemDef } from '@/data/items';
-import { RAID_COMBAT_CONFIG } from '@/config/gameConfig';
+import { RARITY_CONFIG, RAID_COMBAT_CONFIG } from '@/config/gameConfig';
 import { AFFIX_TIER_META, getHighestAffixTier } from '@/data/weaponAffixes';
 import type { EquipSlot, InventoryItem } from '@/data/types';
 import type { MapDocument } from '@/data/mapCatalog';
@@ -43,7 +44,7 @@ const leftColPx = computed(() => {
 });
 const carryCellPx = computed(() => {
   const totalCols = Math.max(7, store.pocketCols + store.safeCols);
-  const sideReserve = props.gearOnly ? 44 : 54;
+  const sideReserve = props.gearOnly ? 68 : 54;
   const byWidth = Math.floor((leftColPx.value - sideReserve) / totalCols);
   // 同时根据屏幕高度自适应缩小口袋/安全箱/背包格子，保证整列一屏放得下无需滚动
   const hasBag = Boolean(store.loadout.backpack) && store.bagRows > 0;
@@ -71,12 +72,137 @@ const store = useGameStore();
 const shopOpen = ref(false);
 const showcaseOpen = ref(false);
 const modeSelectOpen = ref(false);
-const rightTab = ref<'stash' | 'squad' | 'recruit'>('stash');
+const rightTab = ref<'stash' | 'safebox' | 'squad' | 'recruit'>('stash');
 const squadNotice = ref('');
 const configOpen = ref(false);
 const adminOpen = ref(false);
 const safeBoxModalOpen = ref(false);
+const detailTarget = ref<{ location: GridContainerKind | 'equipped'; uid: string } | null>(null);
 const upgradeTarget = ref<{ location: GridContainerKind | 'equipped'; uid: string } | null>(null);
+const itemTooltip = ref<{ defId: string; quantity: number; x: number; y: number } | null>(null);
+const contextMenu = ref<{
+  location: GridContainerKind | 'equipped';
+  uid: string;
+  defId: string;
+  quantity: number;
+  x: number;
+  y: number;
+} | null>(null);
+
+const tooltipDef = computed(() => (itemTooltip.value ? getItemDef(itemTooltip.value.defId) : null));
+const tooltipMeta = computed(() => {
+  const def = tooltipDef.value;
+  if (!def) return null;
+  const r = RARITY_CONFIG[def.rarity];
+  const qty = itemTooltip.value?.quantity ?? 1;
+  let stat = '';
+  if (def.healAmount) stat = `+${def.healAmount} HP`;
+  else if (def.armorLevel) stat = `${def.armorLevel}级护甲`;
+  else if (def.category === 'weapon' && def.weaponStats) stat = `伤害 ${def.weaponStats.damage}`;
+  else if (def.ammoLevel) stat = `${def.ammoLevel}级穿甲`;
+  return {
+    name: def.name,
+    color: r.color,
+    qty,
+    stat,
+    value: (def.baseValue * qty).toLocaleString(),
+  };
+});
+
+const tooltipStyle = computed(() => {
+  const t = itemTooltip.value;
+  if (!t) return {};
+  const vw = vpSize.value.w || 1280;
+  const vh = vpSize.value.h || 720;
+  const x = Math.min(vw - 184, t.x + 14);
+  const y = Math.min(vh - 76, t.y + 14);
+  return { left: `${Math.max(8, x)}px`, top: `${Math.max(8, y)}px` };
+});
+
+const contextDef = computed(() => (contextMenu.value ? getItemDef(contextMenu.value.defId) : null));
+const contextCanUpgrade = computed(() => {
+  const def = contextDef.value;
+  return Boolean(def && def.category === 'weapon' && def.id !== 'weapon_knife' && def.weaponStats?.ballisticsKey);
+});
+const contextStyle = computed(() => {
+  const m = contextMenu.value;
+  if (!m) return {};
+  const vw = vpSize.value.w || 1280;
+  const vh = vpSize.value.h || 720;
+  const x = Math.min(vw - 160, m.x + 6);
+  const y = Math.min(vh - 220, m.y + 6);
+  return { left: `${Math.max(8, x)}px`, top: `${Math.max(8, y)}px` };
+});
+
+function showItemTooltip(e: MouseEvent, defId: string, quantity = 1): void {
+  if (contextMenu.value) return;
+  itemTooltip.value = { defId, quantity, x: e.clientX, y: e.clientY };
+}
+function moveItemTooltip(e: MouseEvent): void {
+  if (!itemTooltip.value) return;
+  itemTooltip.value.x = e.clientX;
+  itemTooltip.value.y = e.clientY;
+}
+function hideItemTooltip(): void {
+  itemTooltip.value = null;
+}
+
+function openContextMenu(
+  e: MouseEvent,
+  location: GridContainerKind | 'equipped',
+  uid: string,
+  defId: string,
+  quantity = 1
+): void {
+  hideItemTooltip();
+  contextMenu.value = { location, uid, defId, quantity, x: e.clientX, y: e.clientY };
+}
+function closeContextMenu(): void {
+  contextMenu.value = null;
+}
+
+function ctxOpenDetail(): void {
+  if (!contextMenu.value) return;
+  detailTarget.value = { location: contextMenu.value.location, uid: contextMenu.value.uid };
+  closeContextMenu();
+}
+function ctxOpenUpgrade(): void {
+  if (!contextMenu.value) return;
+  upgradeTarget.value = { location: contextMenu.value.location, uid: contextMenu.value.uid };
+  detailTarget.value = null;
+  closeContextMenu();
+}
+function ctxEquip(): void {
+  const m = contextMenu.value;
+  if (!m || m.location === 'equipped' || !contextDef.value?.equipSlot) return;
+  store.equipItemFromContainer(m.location, m.uid, contextDef.value.equipSlot);
+  closeContextMenu();
+}
+function ctxUnequip(): void {
+  const m = contextMenu.value;
+  if (!m || m.location !== 'equipped') return;
+  store.unequipSlot(m.uid as EquipSlot, 'stash');
+  closeContextMenu();
+}
+function ctxTransfer(to: GridContainerKind): void {
+  const m = contextMenu.value;
+  if (!m || m.location === 'equipped') return;
+  store.quickTransferItem(m.location, to, m.uid);
+  closeContextMenu();
+}
+function ctxSell(): void {
+  const m = contextMenu.value;
+  if (!m || m.location === 'equipped') return;
+  store.sellContainerItem(m.location, m.uid);
+  closeContextMenu();
+}
+function ctxDrop(): void {
+  const m = contextMenu.value;
+  if (!m) return;
+  if (m.location === 'equipped') store.dropEquippedSlot(m.uid as EquipSlot, true);
+  else store.dropBackpackItem(m.uid, true);
+  closeContextMenu();
+}
 
 function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
   modeSelectOpen.value = false;
@@ -90,7 +216,14 @@ function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
 }
 
 function openItemDetail(location: GridContainerKind, item: InventoryItem): void {
-  upgradeTarget.value = { location, uid: item.uid };
+  closeContextMenu();
+  hideItemTooltip();
+  detailTarget.value = { location, uid: item.uid };
+}
+function openEquippedDetail(slot: EquipSlot): void {
+  closeContextMenu();
+  hideItemTooltip();
+  detailTarget.value = { location: 'equipped', uid: slot };
 }
 
 const equippedWeapon = computed(() =>
@@ -839,8 +972,12 @@ onUnmounted(() => {
                 }"
                 :draggable="Boolean(equippedHead)"
                 :title="equippedHead ? '单击查看详情 · 双击卸下' : '拖入头盔装备'"
-                @click.stop="equippedHead && (upgradeTarget = { location: 'equipped', uid: 'head' })"
+                @click.stop="equippedHead && openEquippedDetail('head')"
                 @dblclick.stop="equippedHead && store.unequipSlot('head')"
+                @mouseenter="equippedHead && showItemTooltip($event, equippedHead.id, 1)"
+                @mousemove="moveItemTooltip($event)"
+                @mouseleave="hideItemTooltip"
+                @contextmenu.prevent.stop="equippedHead && openContextMenu($event, 'equipped', 'head', equippedHead.id, 1)"
                 @dragstart="onDragStartSlot($event, 'head', store.loadout.head)"
                 @dragend="clearDrag"
                 @dragover.prevent.stop="hoverSlot = 'head'"
@@ -875,8 +1012,12 @@ onUnmounted(() => {
                 }"
                 :draggable="Boolean(equippedBag)"
                 :title="equippedBag ? '单击查看详情 · 双击卸下' : '拖入背包装备'"
-                @click.stop="equippedBag && (upgradeTarget = { location: 'equipped', uid: 'backpack' })"
+                @click.stop="equippedBag && openEquippedDetail('backpack')"
                 @dblclick.stop="equippedBag && store.unequipSlot('backpack')"
+                @mouseenter="equippedBag && showItemTooltip($event, equippedBag.id, 1)"
+                @mousemove="moveItemTooltip($event)"
+                @mouseleave="hideItemTooltip"
+                @contextmenu.prevent.stop="equippedBag && openContextMenu($event, 'equipped', 'backpack', equippedBag.id, 1)"
                 @dragstart="onDragStartSlot($event, 'backpack', store.loadout.backpack)"
                 @dragend="clearDrag"
                 @dragover.prevent.stop="hoverSlot = 'backpack'"
@@ -923,10 +1064,11 @@ onUnmounted(() => {
                   class="doll-layer doll-head pixel-art"
                 />
                 <img
-                  :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
+                  v-if="equippedWeapon?.icon"
+                  :src="equippedWeapon.icon"
                   class="doll-weapon pixel-art"
-                  :class="{ 'is-knife': !equippedWeapon }"
-                  :style="equippedWeapon ? dollWeaponStyle : undefined"
+                  :class="{ 'is-knife': equippedWeapon.id === 'weapon_knife' }"
+                  :style="equippedWeapon.id === 'weapon_knife' ? undefined : dollWeaponStyle"
                 />
               </div>
               <span class="stage-op-tag">{{ store.activeOperatorDef.name }}</span>
@@ -942,8 +1084,12 @@ onUnmounted(() => {
                 }"
                 :draggable="Boolean(equippedBody)"
                 :title="equippedBody ? '单击查看详情 · 双击卸下' : '拖入护甲装备'"
-                @click.stop="equippedBody && (upgradeTarget = { location: 'equipped', uid: 'body' })"
+                @click.stop="equippedBody && openEquippedDetail('body')"
                 @dblclick.stop="equippedBody && store.unequipSlot('body')"
+                @mouseenter="equippedBody && showItemTooltip($event, equippedBody.id, 1)"
+                @mousemove="moveItemTooltip($event)"
+                @mouseleave="hideItemTooltip"
+                @contextmenu.prevent.stop="equippedBody && openContextMenu($event, 'equipped', 'body', equippedBody.id, 1)"
                 @dragstart="onDragStartSlot($event, 'body', store.loadout.body)"
                 @dragend="clearDrag"
                 @dragover.prevent.stop="hoverSlot = 'body'"
@@ -978,8 +1124,12 @@ onUnmounted(() => {
                 }"
                 :draggable="Boolean(equippedWeapon)"
                 :title="equippedWeapon ? '单击查看详情 · 双击卸下' : '拖入武器装备'"
-                @click.stop="equippedWeapon && (upgradeTarget = { location: 'equipped', uid: 'weapon' })"
+                @click.stop="equippedWeapon && openEquippedDetail('weapon')"
                 @dblclick.stop="equippedWeapon && store.unequipSlot('weapon')"
+                @mouseenter="equippedWeapon && showItemTooltip($event, equippedWeapon.id, 1)"
+                @mousemove="moveItemTooltip($event)"
+                @mouseleave="hideItemTooltip"
+                @contextmenu.prevent.stop="equippedWeapon && openContextMenu($event, 'equipped', 'weapon', equippedWeapon.id, 1)"
                 @dragstart="onDragStartSlot($event, 'weapon', store.loadout.weapon)"
                 @dragend="clearDrag"
                 @dragover.prevent.stop="hoverSlot = 'weapon'"
@@ -991,12 +1141,14 @@ onUnmounted(() => {
                 </div>
                 <div class="slot-icon-box pd-icon">
                   <img
-                    :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
+                    v-if="equippedWeapon?.icon"
+                    :src="equippedWeapon.icon"
                     class="pixel-art slot-img"
                   />
+                  <span v-else class="slot-empty">+</span>
                 </div>
                 <div class="slot-name pd-name" :class="{ empty: !equippedWeapon }">
-                  {{ equippedWeapon ? equippedWeapon.name : '战术匕首' }}
+                  {{ equippedWeapon ? equippedWeapon.shortName : '未装备' }}
                   <span
                     v-if="equippedWeapon && getUpgradePoints(store.loadout.weaponUpgrade) > 0"
                     class="slot-mod-tag"
@@ -1050,11 +1202,13 @@ onUnmounted(() => {
                   :class="`rarity-${getItemDef(item.defId).rarity}`"
                   :style="gridItemStyle(item, carryCellPx)"
                   draggable="true"
-                  @mouseenter="hoveredItem = { container: 'pocket', uid: item.uid }"
-                  @mouseleave="hoveredItem = null"
+                  @mouseenter="hoveredItem = { container: 'pocket', uid: item.uid }; showItemTooltip($event, item.defId, item.quantity)"
+                  @mousemove="moveItemTooltip($event)"
+                  @mouseleave="hoveredItem = null; hideItemTooltip()"
+                  @contextmenu.prevent.stop="openContextMenu($event, 'pocket', item.uid, item.defId, item.quantity)"
                   @click="Date.now() >= suppressNextClickUntil && openItemDetail('pocket', item)"
                   @pointerdown="onTouchItemDown($event, 'pocket', item)"
-                  @dragstart="onDragStartGridItem($event, 'pocket', item)"
+                  @dragstart="hideItemTooltip(); closeContextMenu(); onDragStartGridItem($event, 'pocket', item)"
                   @dragend="clearDrag"
                 >
                   <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
@@ -1100,11 +1254,13 @@ onUnmounted(() => {
                   :class="`rarity-${getItemDef(item.defId).rarity}`"
                   :style="gridItemStyle(item, carryCellPx)"
                   draggable="true"
-                  @mouseenter="hoveredItem = { container: 'safe', uid: item.uid }"
-                  @mouseleave="hoveredItem = null"
+                  @mouseenter="hoveredItem = { container: 'safe', uid: item.uid }; showItemTooltip($event, item.defId, item.quantity)"
+                  @mousemove="moveItemTooltip($event)"
+                  @mouseleave="hoveredItem = null; hideItemTooltip()"
+                  @contextmenu.prevent.stop="openContextMenu($event, 'safe', item.uid, item.defId, item.quantity)"
                   @click="Date.now() >= suppressNextClickUntil && openItemDetail('safe', item)"
                   @pointerdown="onTouchItemDown($event, 'safe', item)"
-                  @dragstart="onDragStartGridItem($event, 'safe', item)"
+                  @dragstart="hideItemTooltip(); closeContextMenu(); onDragStartGridItem($event, 'safe', item)"
                   @dragend="clearDrag"
                 >
                   <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
@@ -1120,7 +1276,6 @@ onUnmounted(() => {
         <div v-if="equippedBag" class="bag-section">
           <div class="bag-head">
             <span>{{ equippedBag.shortName }} ({{ store.bagCols }}×{{ store.bagRows }})</span>
-            <span class="bag-val">携行 {{ store.backpackValue.toLocaleString() }}</span>
           </div>
           <div class="bag-grid-wrap">
             <div
@@ -1150,11 +1305,13 @@ onUnmounted(() => {
                 :class="`rarity-${getItemDef(item.defId).rarity}`"
                 :style="gridItemStyle(item, carryCellPx)"
                 draggable="true"
-                @mouseenter="hoveredItem = { container: 'bag', uid: item.uid }"
-                @mouseleave="hoveredItem = null"
+                @mouseenter="hoveredItem = { container: 'bag', uid: item.uid }; showItemTooltip($event, item.defId, item.quantity)"
+                @mousemove="moveItemTooltip($event)"
+                @mouseleave="hoveredItem = null; hideItemTooltip()"
+                @contextmenu.prevent.stop="openContextMenu($event, 'bag', item.uid, item.defId, item.quantity)"
                 @click="Date.now() >= suppressNextClickUntil && openItemDetail('bag', item)"
                 @pointerdown="onTouchItemDown($event, 'bag', item)"
-                @dragstart="onDragStartGridItem($event, 'bag', item)"
+                @dragstart="hideItemTooltip(); closeContextMenu(); onDragStartGridItem($event, 'bag', item)"
                 @dragend="clearDrag"
               >
                 <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
@@ -1232,12 +1389,13 @@ onUnmounted(() => {
               :class="`rarity-${getItemDef(item.defId).rarity}`"
               :style="gridItemStyle(item, stashCellPx)"
               draggable="true"
-              :title="`${getItemDef(item.defId).name} (${getItemDef(item.defId).baseValue.toLocaleString()}) - 按 R 旋转`"
-              @mouseenter="hoveredItem = { container: 'stash', uid: item.uid }"
-              @mouseleave="hoveredItem = null"
+              @mouseenter="hoveredItem = { container: 'stash', uid: item.uid }; showItemTooltip($event, item.defId, item.quantity)"
+              @mousemove="moveItemTooltip($event)"
+              @mouseleave="hoveredItem = null; hideItemTooltip()"
+              @contextmenu.prevent.stop="openContextMenu($event, 'stash', item.uid, item.defId, item.quantity)"
               @click="handleStashClick(item)"
               @pointerdown="onTouchItemDown($event, 'stash', item)"
-              @dragstart="onDragStartGridItem($event, 'stash', item)"
+              @dragstart="hideItemTooltip(); closeContextMenu(); onDragStartGridItem($event, 'stash', item)"
               @dragend="clearDrag"
               @dblclick.stop="handleStashDblClick(item)"
             >
@@ -1267,6 +1425,7 @@ onUnmounted(() => {
         </div>
         </template>
 
+        <SafeBoxUpgradeModal v-else-if="rightTab === 'safebox'" embedded />
         <SquadPanel v-else-if="rightTab === 'squad'" />
         <OperatorRecruitModal v-else embedded />
 
@@ -1279,6 +1438,14 @@ onUnmounted(() => {
             @click="rightTab = 'stash'"
           >
             仓库
+          </button>
+          <button
+            type="button"
+            class="r-tab-btn"
+            :class="{ active: rightTab === 'safebox' }"
+            @click="rightTab = 'safebox'"
+          >
+            安全箱扩容
           </button>
           <button
             type="button"
@@ -1297,7 +1464,7 @@ onUnmounted(() => {
             :class="{ active: rightTab === 'recruit' }"
             @click="rightTab = 'recruit'"
           >
-            异世界专精
+            魂核切换台
           </button>
         </nav>
       </section>
@@ -1310,12 +1477,69 @@ onUnmounted(() => {
       @close="modeSelectOpen = false"
       @select-tiled="onSelectTiled"
     />
+    <ItemDetailCard
+      v-if="detailTarget"
+      :location="detailTarget.location"
+      :uid="detailTarget.uid"
+      :dock-left="props.gearOnly"
+      @close="detailTarget = null"
+      @open-upgrade="upgradeTarget = detailTarget; detailTarget = null"
+    />
     <WeaponUpgradeModal
       v-if="upgradeTarget"
       :location="upgradeTarget.location"
       :uid="upgradeTarget.uid"
       @close="upgradeTarget = null"
     />
+
+    <!-- 悬停极简信息 Tooltip -->
+    <div v-if="tooltipMeta && !contextMenu" class="mini-item-tooltip" :style="tooltipStyle">
+      <div class="mit-name" :style="{ color: tooltipMeta.color }">
+        {{ tooltipMeta.name }}
+        <span v-if="tooltipMeta.qty > 1" class="mit-qty">x{{ tooltipMeta.qty }}</span>
+      </div>
+      <div class="mit-meta">
+        <span v-if="tooltipMeta.stat" class="mit-stat">{{ tooltipMeta.stat }}</span>
+        <span class="mit-val">{{ tooltipMeta.value }} G</span>
+      </div>
+    </div>
+
+    <!-- 右键轻量快捷菜单 -->
+    <div v-if="contextMenu && contextDef" class="ctx-backdrop" @click="closeContextMenu" @contextmenu.prevent="closeContextMenu">
+      <div class="ctx-menu" :style="contextStyle" @click.stop>
+        <div class="ctx-head" :style="{ color: RARITY_CONFIG[contextDef.rarity].color }">
+          {{ contextDef.name }}
+        </div>
+        <button type="button" class="ctx-item" @click="ctxOpenDetail">详情</button>
+        <button v-if="contextCanUpgrade" type="button" class="ctx-item accent" @click="ctxOpenUpgrade">
+          改装 / 词条
+        </button>
+        <template v-if="contextMenu.location === 'equipped'">
+          <button type="button" class="ctx-item" @click="ctxUnequip">卸下</button>
+          <button type="button" class="ctx-item danger" @click="ctxDrop">丢弃</button>
+        </template>
+        <template v-else>
+          <button v-if="contextDef.equipSlot" type="button" class="ctx-item" @click="ctxEquip">装备</button>
+          <button v-if="contextMenu.location !== 'safe'" type="button" class="ctx-item" @click="ctxTransfer('safe')">
+            放入安全箱
+          </button>
+          <button v-if="contextMenu.location !== 'stash'" type="button" class="ctx-item" @click="ctxTransfer('stash')">
+            放回仓库
+          </button>
+          <button type="button" class="ctx-item gold" @click="ctxSell">
+            出售 (+{{ (contextDef.baseValue * contextMenu.quantity).toLocaleString() }})
+          </button>
+          <button
+            v-if="contextMenu.location === 'pocket' || contextMenu.location === 'bag' || contextMenu.location === 'safe'"
+            type="button"
+            class="ctx-item danger"
+            @click="ctxDrop"
+          >
+            丢弃
+          </button>
+        </template>
+      </div>
+    </div>
     <component :is="ConfigSettingsModal" v-if="SHOW_DEV_TOOLS && auth.isAdmin && ConfigSettingsModal && configOpen" @close="configOpen = false" />
     <component
       :is="AdminPanelModal"
@@ -1410,17 +1634,123 @@ onUnmounted(() => {
 .hideout-shell.is-gear-only .pd-slot {
   padding: 4px;
   min-height: 62px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.hideout-shell.is-gear-only .slot-icon-box.pd-icon {
+  height: 46px;
+}
+.hideout-shell.is-gear-only .slot-icon-box.pd-icon .slot-img {
+  width: 38px;
+  height: 38px;
 }
 .hideout-shell.is-gear-only .paper-doll {
-  transform: scale(0.86);
+  transform: scale(0.84);
   transform-origin: center center;
+  animation: dollBreathGear 1.8s ease-in-out infinite;
+}
+@keyframes dollBreathGear {
+  0%, 100% { transform: scale(0.84) translateY(0); }
+  50% { transform: scale(0.84, 0.87) translateY(-1px); }
 }
 .hideout-shell.is-gear-only .carry-split {
   gap: 6px;
+  min-width: 0;
 }
 .hideout-shell.is-gear-only .bag-section {
   padding: 5px;
+  min-width: 0;
+  box-sizing: border-box;
 }
+.hideout-shell.is-gear-only .safe-box-panel {
+  flex-shrink: 0;
+}
+.idc-anchor-unused {}
+.mini-item-tooltip {
+  position: fixed;
+  z-index: 120;
+  pointer-events: none;
+  min-width: 112px;
+  max-width: 196px;
+  padding: 5px 8px;
+  background: rgba(10, 14, 20, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+}
+.mit-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mit-qty {
+  color: #cbd5e1;
+  font-size: 10px;
+  margin-left: 3px;
+}
+.mit-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 10px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.mit-stat {
+  color: #cbd5e1;
+}
+.mit-val {
+  color: #fbbf24;
+  font-weight: 700;
+}
+.ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: transparent;
+  pointer-events: auto;
+}
+.ctx-menu {
+  position: fixed;
+  width: 148px;
+  background: rgba(13, 17, 23, 0.97);
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.78);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ctx-head {
+  padding: 3px 6px 4px;
+  font-size: 11px;
+  font-weight: 800;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctx-item {
+  cursor: pointer;
+  text-align: left;
+  padding: 5px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: transparent;
+  border: 1px solid transparent;
+}
+.ctx-item:hover {
+  background: rgba(51, 65, 85, 0.72);
+  border-color: rgba(148, 163, 184, 0.25);
+}
+.ctx-item.accent { color: #fde68a; }
+.ctx-item.gold { color: #fde047; }
+.ctx-item.danger { color: #fca5a5; }
 .ground-drop-zone {
   position: fixed;
   inset: 0;
@@ -1668,19 +1998,21 @@ onUnmounted(() => {
   display: flex;
   gap: 2px;
 }
-.pd-icon {
+.slot-icon-box.pd-icon {
   width: 100%;
   height: 62px;
   margin: 0 auto;
+  box-sizing: border-box;
+  min-width: 0;
   background: rgba(6, 9, 13, 0.65);
   border-color: rgba(175, 192, 212, 0.14);
 }
-.pd-icon .slot-img {
-  width: 54px;
-  height: 54px;
+.slot-icon-box.pd-icon .slot-img {
+  width: 50px;
+  height: 50px;
   object-fit: contain;
 }
-.pd-icon .slot-empty {
+.slot-icon-box.pd-icon .slot-empty {
   font-size: 20px;
   font-weight: 300;
   color: #3f4b5a;
@@ -1728,13 +2060,13 @@ onUnmounted(() => {
   position: relative;
   width: 96px;
   height: 96px;
-  transform: scale(1.9);
+  transform: scale(1.42);
   animation: dollBreath 1.8s ease-in-out infinite;
   pointer-events: none;
 }
 @keyframes dollBreath {
-  0%, 100% { transform: scale(1.9) translateY(0); }
-  50% { transform: scale(1.9, 1.94) translateY(-1px); }
+  0%, 100% { transform: scale(1.42) translateY(0); }
+  50% { transform: scale(1.42, 1.46) translateY(-1px); }
 }
 .doll-bag { position: absolute; left: 12px; top: 28px; width: 42px; height: 42px; }
 .doll-base {
@@ -1748,7 +2080,7 @@ onUnmounted(() => {
 .doll-layer { position: absolute; inset: 0; width: 96px; height: 96px; }
 .doll-head { transform: scale(0.68, 0.72); transform-origin: 50% 14%; }
 .doll-weapon { position: absolute; left: 28px; top: 28px; width: 48px; height: 48px; transform: rotate(8deg); }
-.doll-weapon.is-knife { left: 48px; top: 40px; width: 24px; height: 24px; transform: rotate(-18deg); }
+.doll-weapon.is-knife { left: 56px; top: 52px; width: 24px; height: 24px; transform: rotate(-18deg); }
 .equip-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .slot-card {
   display: flex;

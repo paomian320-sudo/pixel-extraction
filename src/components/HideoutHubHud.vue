@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
-import HideoutScreen from '@/components/HideoutScreen.vue';
 import ModeSelectModal from '@/components/ModeSelectModal.vue';
 import OperatorRecruitModal from '@/components/OperatorRecruitModal.vue';
 import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
 import SquadPanel from '@/components/SquadPanel.vue';
 import MerchantMissions from './MerchantMissions.vue';
+import RunnerLoadingBar from '@/components/RunnerLoadingBar.vue';
+import StashGearModal from '@/components/StashGearModal.vue';
 import TraderModal from '@/components/TraderModal.vue';
 import WardrobeModal from '@/components/WardrobeModal.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
@@ -55,6 +56,17 @@ type StationModalId =
 const activeModal = ref<StationModalId>(null);
 const escMenuOpen = ref(false);
 const prompt = ref<{ stationId: string; label: string } | null>(null);
+const worldLabels = ref<{
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  kind: 'prompt' | 'station';
+  active?: boolean;
+  alpha?: number;
+}[]>([]);
+const toastMsg = ref('');
+let toastTimer: number | null = null;
 const rangeHud = ref({
   weaponName: '战术匕首',
   usingKnife: true,
@@ -367,6 +379,17 @@ onMounted(() => {
     eventBus.on('hideout:prompt', (p) => {
       prompt.value = p;
     }),
+    eventBus.on('hideout:world-labels', (labels) => {
+      worldLabels.value = labels;
+    }),
+    eventBus.on('hideout:toast', (msg) => {
+      toastMsg.value = msg;
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => {
+        toastMsg.value = '';
+        toastTimer = null;
+      }, 1900);
+    }),
     eventBus.on('hideout:open-station', ({ stationId }) => {
       openStation(stationId);
     }),
@@ -382,6 +405,7 @@ onUnmounted(() => {
   if (loadTickTimer !== null) window.clearInterval(loadTickTimer);
   if (loadDoneTimer !== null) window.clearTimeout(loadDoneTimer);
   if (loadFallbackTimer !== null) window.clearTimeout(loadFallbackTimer);
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
   for (const fn of unbindFns) fn();
 });
 </script>
@@ -426,13 +450,27 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <!-- 底部交互提示（仅靠近安全屋设施时显示） -->
-    <div v-if="prompt && !prompt.stationId.startsWith('pickup_') && !activeModal && !escMenuOpen" class="hub-prompt-wrap">
-      <button type="button" class="hub-prompt" @click="openStation(prompt.stationId)">
-        <span class="key-badge">E</span>
-        <span>{{ prompt.label }}</span>
-      </button>
+    <!-- 底部交互提示已合并到场景目标头顶的悬浮 [E] 标签中 -->
+
+    <!-- 高清 DOM 场景悬浮标签（与底部操作提示同款浏览器矢量字体，无背景色） -->
+    <div v-if="!activeModal && !escMenuOpen" class="world-labels-layer">
+      <div
+        v-for="lbl in worldLabels"
+        :key="lbl.id"
+        class="world-label"
+        :class="[`is-${lbl.kind}`, { 'is-active': lbl.active }]"
+        :style="{
+          left: `${lbl.x}px`,
+          top: `${lbl.y}px`,
+          opacity: lbl.alpha ?? 1,
+        }"
+      >
+        {{ lbl.text }}
+      </div>
     </div>
+
+    <!-- 顶部高清 DOM 轻提示 Toast -->
+    <div v-if="toastMsg" class="hub-toast">{{ toastMsg }}</div>
 
     <!-- 移动操作提示（极简一行） -->
     <div v-if="!activeModal && !escMenuOpen && !isTouchDevice" class="hub-hint">
@@ -444,9 +482,7 @@ onUnmounted(() => {
       <div class="hub-load-card">
         <span class="hub-load-kicker">INFINITE DUNGEON // 安全屋</span>
         <div class="hub-load-title">正在进入林地前哨</div>
-        <div class="hub-load-track">
-          <div class="hub-load-fill" :style="{ width: `${hideoutProgress}%` }"></div>
-        </div>
+        <RunnerLoadingBar :progress="hideoutProgress" goal="camp" />
         <div class="hub-load-meta">
           <span>{{ hideoutLoadStatus }}</span>
           <span>{{ hideoutProgress }}%</span>
@@ -576,14 +612,10 @@ onUnmounted(() => {
 
     <!-- 各交互设施弹窗（按 E 触发，独立 pointer-events: auto 层防止穿透到底层 canvas） -->
     <div v-if="activeModal" class="hub-modals">
-      <HideoutScreen
+      <StashGearModal
         v-if="activeModal === 'stash' || activeModal === 'gear'"
-        modal-mode
         :gear-only="activeModal === 'gear'"
-        @close-modal="closeAllModals"
-        @back-title="closeAllModals(); emit('back-title')"
-        @open-editor="closeAllModals(); emit('open-editor')"
-        @play-tiled="onSelectTiled"
+        @close="closeAllModals"
       />
       <MerchantMissions v-if="activeModal === 'trader'" @close="closeAllModals" @trade="activeModal='tradeShop'" />
       <TraderModal v-if="activeModal === 'tradeShop'" @close="closeAllModals" />
@@ -596,9 +628,9 @@ onUnmounted(() => {
       />
       <div v-if="activeModal === 'squad'" class="esc-backdrop" @click.self="closeAllModals">
         <div class="squad-modal-shell">
-          <div class="esc-header">
-            <span>SQUAD // 好友组队</span>
-            <button type="button" class="esc-close" @click="closeAllModals">✕</button>
+          <div class="esc-header squad-head">
+            <span class="squad-title">好友组队</span>
+            <button type="button" class="squad-close" @click="closeAllModals">✕ 关闭</button>
           </div>
           <SquadPanel @notice="(m) => (notice = m)" />
         </div>
@@ -753,22 +785,80 @@ onUnmounted(() => {
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: rgba(20, 27, 23, 0.95);
-  border: 2px solid #d9a441;
-  outline: 2px solid #101612;
-  color: #f4f7f1;
-  padding: 7px 14px;
-  font-size: 13px;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #ffffff;
+  padding: 2px 6px;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  font-size: 14px;
   font-weight: 800;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  box-shadow: none;
+  text-shadow:
+    -1px -1px 0 #0b0f14,
+     1px -1px 0 #0b0f14,
+    -1px  1px 0 #0b0f14,
+     1px  1px 0 #0b0f14,
+     0   -1px 0 #0b0f14,
+     0    1px 0 #0b0f14,
+    -1px  0   0 #0b0f14,
+     1px  0   0 #0b0f14,
+     0    2px 3px rgba(0, 0, 0, 0.55);
 }
 .key-badge {
-  background: linear-gradient(180deg, #e0aa43 0%, #c08624 100%);
-  color: #16140d;
-  padding: 1px 6px;
-  font-size: 12px;
+  background: transparent;
+  color: #ffffff;
+  padding: 0;
+  font-size: 14px;
   font-weight: 900;
+}
+.world-labels-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+.world-label {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: rgba(248, 250, 252, 0.96);
+  background: transparent;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.92),
+    0 0 3px rgba(0, 0, 0, 0.72);
+  letter-spacing: 0.01em;
+}
+.world-label.is-station.is-active {
+  color: #fef08a;
+}
+.world-label.is-prompt {
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.96),
+    0 0 4px rgba(0, 0, 0, 0.85);
+}
+.hub-toast {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  pointer-events: none;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #f8fafc;
+  background: rgba(15, 20, 26, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
 }
 .hub-hint {
   position: fixed;
@@ -800,12 +890,41 @@ onUnmounted(() => {
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
 }
 .squad-modal-shell {
-  width: min(760px, 94vw);
-  max-height: 88vh;
-  overflow: auto;
-  background: #131922;
-  border: 2px solid #334155;
-  padding-bottom: 12px;
+  width: min(740px, 95vw);
+  height: min(560px, calc(100dvh - 28px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #12171e;
+  border: 1px solid #354352;
+  border-radius: 10px;
+  padding: 12px 16px;
+  gap: 10px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
+}
+.squad-head {
+  background: transparent;
+  border-bottom: 1px solid #242e39;
+  padding: 0 0 10px;
+  flex-shrink: 0;
+}
+.squad-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #f3c64f;
+}
+.squad-close {
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid #384656;
+  background: #1e2630;
+  color: #d6e0ea;
+  font-size: 12px;
+  cursor: pointer;
+}
+.squad-close:hover {
+  border-color: #f3c64f;
+  color: #f3c64f;
 }
 .esc-header {
   display: flex;

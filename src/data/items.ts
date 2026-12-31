@@ -122,6 +122,33 @@ function makeWeaponItem(
  * ============================================================================
  */
 export const ITEM_CATALOG: Record<string, ItemDefinition> = {
+  // === 近战武器 ===
+  weapon_knife: {
+    id: 'weapon_knife',
+    name: '战术匕首',
+    shortName: '匕首',
+    category: 'weapon',
+    rarity: 'common',
+    gridW: 1,
+    gridH: 1,
+    weightKg: 0.4,
+    baseValue: 350,
+    maxStack: 1,
+    icon: '/assets/weapons/weapon_knife.png',
+    equipSlot: 'weapon',
+    rigVisual: { textureKey: 'weapon_knife', offsetX: 8, offsetY: 2, scale: 0.34 },
+    description: '近战战术匕首 · 可随时装备或卸下，无需弹药',
+    weaponStats: {
+      damage: 30,
+      fireRateMs: 420,
+      magSize: 0,
+      reloadMs: 0,
+      spreadDeg: 0,
+      bulletSpeed: 0,
+      range: 58,
+      ballisticsKey: '',
+    },
+  },
   // === 武器（PixelGuns 统一像素风，弹道属性由 gameConfig.ts 中的 WEAPON_BALLISTICS 驱动） ===
   weapon_pistol: makeWeaponItem(
     'weapon_pistol',
@@ -601,41 +628,56 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   },
 
   // === 背包 (Backpacks) ===
-  bag_tactical: {
-    id: 'bag_tactical',
-    name: '突击战术背包 (4×3)',
-    shortName: '突击背包',
+  bag_olive: {
+    id: 'bag_olive',
+    name: '轻型徒步包 (3×2)',
+    shortName: '徒步包',
     category: 'gear',
     rarity: 'uncommon',
-    gridW: 2,
-    gridH: 2,
-    weightKg: 1.1,
-    baseValue: 6500,
+    gridW: 1,
+    gridH: 1,
+    weightKg: 0.8,
+    baseValue: 800,
     maxStack: 1,
-    icon: '/assets/gear/bag_tactical.png',
+    icon: '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Backpack_1.png',
     equipSlot: 'backpack',
-    rigVisual: { textureKey: 'gear_bag_tactical', offsetX: -12, offsetY: 4, scale: 0.42 },
-    bagCols: 4,
-    bagRows: 3,
-    description: '轻便突击背包，提供 4×3（12格）战局携行空间。',
+    bagCols: 3,
+    bagRows: 2,
+    description: '轻便徒步包，提供 3×2（6格）战局携行空间。',
   },
-  bag_heavy: {
-    id: 'bag_heavy',
-    name: '大型野战背包 (5×4)',
-    shortName: '野战背包',
+  bag_blue: {
+    id: 'bag_blue',
+    name: '户外登山包 (3×3)',
+    shortName: '登山包',
     category: 'gear',
     rarity: 'rare',
-    gridW: 2,
-    gridH: 3,
+    gridW: 1,
+    gridH: 1,
     weightKg: 1.8,
-    baseValue: 16000,
+    baseValue: 1000,
     maxStack: 1,
-    icon: '/assets/gear/bag_heavy.png',
+    icon: '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Backpack_3.png',
     equipSlot: 'backpack',
-    rigVisual: { textureKey: 'gear_bag_heavy', offsetX: -14, offsetY: 4, scale: 0.46 },
-    bagCols: 5,
-    bagRows: 4,
-    description: '大容量野战背囊，提供 5×4（20格）超大搜刮空间。',
+    bagCols: 3,
+    bagRows: 3,
+    description: '耐磨户外登山包，提供 3×3（9格）战局携行空间。',
+  },
+  bag_red: {
+    id: 'bag_red',
+    name: '远征大容量包 (4×3)',
+    shortName: '远征包',
+    category: 'gear',
+    rarity: 'epic',
+    gridW: 1,
+    gridH: 1,
+    weightKg: 1.2,
+    baseValue: 1500,
+    maxStack: 1,
+    icon: '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Backpack_2.png',
+    equipSlot: 'backpack',
+    bagCols: 4,
+    bagRows: 3,
+    description: '大容量远征背囊，提供 4×3（12格）战局搜刮空间。',
   },
 
   // === 药品 (Medical) ===
@@ -798,6 +840,20 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     icon: '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Binoculars_1.png',
     description: '成色极佳的前哨观测望远镜，镜片清晰无划痕。',
   },
+  camp_brass_lantern: {
+    id: 'camp_brass_lantern',
+    name: '露营提灯',
+    shortName: '露营提灯',
+    category: 'valuable',
+    rarity: 'uncommon',
+    gridW: 1,
+    gridH: 1,
+    weightKg: 0.6,
+    baseValue: 680,
+    maxStack: 1,
+    icon: '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_4.png',
+    description: '营地门口的黄铜露营提灯，可随身提起照明，也可收入口袋或背包。',
+  },
   collectible_red_lantern: {
     id: 'collectible_red_lantern',
     name: '复古红提灯',
@@ -895,20 +951,6 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxStack: 1,
     icon: '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Fish_Bucket_1.png',
     description: '刚从溪边提回来的鱼桶，里面还扑腾着新鲜河鱼。',
-  },
-  collectible_camping_backpack: {
-    id: 'collectible_camping_backpack',
-    name: '户外登山包',
-    shortName: '登山包',
-    category: 'valuable',
-    rarity: 'rare',
-    gridW: 1,
-    gridH: 1,
-    weightKg: 1.2,
-    baseValue: 280,
-    maxStack: 1,
-    icon: '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Backpack_10.png',
-    description: '耐磨帆布材质的小型登山包，扣件全都完好。',
   },
   collectible_barbecue_grill: {
     id: 'collectible_barbecue_grill',
@@ -1523,13 +1565,20 @@ const LEGACY_AMMO_MAP: Record<string, string> = {
   ammo_lv6: 'ammo_rifle_lv5',
 };
 
+const LEGACY_BACKPACK_MAP: Record<string, string> = {
+  bag_tactical: 'bag_olive',
+  bag_heavy: 'bag_red',
+  collectible_camping_backpack: 'bag_blue',
+};
+
 export function getItemDef(defId: string): ItemDefinition {
-  const mappedId = LEGACY_AMMO_MAP[defId] ?? defId;
+  const mappedId = LEGACY_AMMO_MAP[defId] ?? LEGACY_BACKPACK_MAP[defId] ?? defId;
   const def = ITEM_CATALOG[mappedId] ?? ITEM_CATALOG['ammo_pistol_lv1'];
   if (!def) {
     throw new Error(`Unknown item definition: ${defId}`);
   }
-  return def;
+  // 统一所有物品与装备占格为 1×1
+  return def.gridW === 1 && def.gridH === 1 ? def : { ...def, gridW: 1, gridH: 1 };
 }
 
 const DYNAMIC_PROPS_STORAGE_KEY = 'infinite_dungeon_dynamic_props_v1';

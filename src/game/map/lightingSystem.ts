@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { eventBus } from '@/core/eventBus';
 import {
   TIME_OF_DAY_PRESETS,
   getNextTimeOfDay,
@@ -278,6 +279,45 @@ export class LightingController {
     }
   }
 
+  /** 动态新增一盏光源（例如丢到地面的提灯） */
+  addLight(d: WorldLightDef): void {
+    if (d.id) this.removeLight(d.id);
+    const full: Required<Omit<WorldLightDef, 'id'>> = {
+      x: d.x,
+      y: d.y,
+      color: d.color ?? 0xffc460,
+      radius: d.radius ?? 118,
+      intensity: d.intensity ?? 0.9,
+      flicker: d.flicker ?? true,
+      indoor: d.indoor ?? false,
+      ember: d.ember ?? false,
+    };
+    const glow = this.scene.add
+      .image(full.x, full.y, this.glowKey)
+      .setTint(full.color)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDisplaySize(full.radius * 2.05, full.radius * 2.05)
+      .setAlpha(0)
+      .setDepth(9970);
+    this.lights.push({
+      id: d.id,
+      enabled: true,
+      def: full,
+      glow,
+      phase: full.x * 0.01,
+      moths: [],
+    });
+  }
+
+  /** 动态移除指定 ID 光源（例如收起丢弃的提灯） */
+  removeLight(id: string): void {
+    const idx = this.lights.findIndex((l) => l.id === id);
+    if (idx !== -1) {
+      this.lights[idx].glow.destroy();
+      this.lights.splice(idx, 1);
+    }
+  }
+
   notify(text: string): void {
     this.showToast(text);
   }
@@ -544,39 +584,8 @@ export class LightingController {
   }
 
   private showToast(text: string): void {
-    if (this.toastText) {
-      this.toastText.destroy();
-      this.toastText = undefined;
-    }
-    const vw = Math.max(1, this.scene.scale.width);
-    const vh = Math.max(1, this.scene.scale.height);
-    const zoom = this.scene.cameras.main.zoom || 1;
-    const cx = vw / 2;
-    const cy = vh / 2 - (vh / zoom) * 0.31;
-
-    this.toastText = this.scene.add
-      .text(cx, cy, text, {
-        fontFamily: 'monospace',
-        fontSize: `${Math.round(13 / Math.max(0.75, Math.min(1.25, zoom * 0.7)))}px`,
-        color: '#f5f1e6',
-        backgroundColor: '#141b17e6',
-        padding: { x: 10, y: 5 },
-      })
-      .setOrigin(0.5)
-      .setScrollFactor(0)
-      .setDepth(9997);
-
-    const ref = this.toastText;
-    this.scene.tweens.add({
-      targets: ref,
-      alpha: 0,
-      delay: 1400,
-      duration: 420,
-      onComplete: () => {
-        ref.destroy();
-        if (this.toastText === ref) this.toastText = undefined;
-      },
-    });
+    // 改走 HTML DOM 清晰矢量轻提示，彻底消除 pixelArt 采样模糊与大黑框
+    eventBus.emit('hideout:toast', text);
   }
 
   destroy(): void {

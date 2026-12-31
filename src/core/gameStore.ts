@@ -172,7 +172,7 @@ function createDefaultProfile(): SavedProfile {
         { uid: makeUid(), defId: 'weapon_shotgun', quantity: 1 },
         { uid: makeUid(), defId: 'helmet_tactical', quantity: 1 },
         { uid: makeUid(), defId: 'armor_kevlar', quantity: 1 },
-        { uid: makeUid(), defId: 'bag_heavy', quantity: 1 },
+        { uid: makeUid(), defId: 'bag_red', quantity: 1 },
         { uid: makeUid(), defId: 'ammo_rifle_lv3', quantity: 30 },
       ],
       ECONOMY_AND_STORAGE_CONFIG.stashCols,
@@ -428,7 +428,7 @@ export const useGameStore = defineStore('game', () => {
     ammoName: activeAmmoDef.value.shortName,
     stamina: 100,
     maxStamina: 100,
-    weaponName: activeWeaponId.value ? getItemDef(activeWeaponId.value).shortName : '战术匕首',
+    weaponName: activeWeaponId.value ? getItemDef(activeWeaponId.value).shortName : '空手',
     usingKnife: !activeWeaponId.value,
     ammoInMag: activeWeaponId.value
       ? getItemDef(activeWeaponId.value).weaponStats?.magSize ?? 15
@@ -1234,28 +1234,14 @@ function addItemToGrid(
     let movedToPockets: InventoryItem[] | null = null;
     let remainingBag: InventoryItem[] | null = null;
     if (slot === 'backpack') {
-      if (inRaid.value) {
-        const pocketCopy = pockets.value.map((i) => ({ ...i }));
-        for (const bi of raidBackpack.value) {
-          if (!addItemToGrid(pocketCopy, pocketCols.value, pocketRows.value, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
-            pushLog('请先清空或转移背包内物品再卸下背包', 'warn');
-            return false;
-          }
-        }
-        movedToPockets = pocketCopy;
-        remainingBag = [];
-        if (targetContainer === 'bag') targetContainer = 'pocket';
-      } else {
-        const stashCopy = stash.value.map((i) => ({ ...i }));
-        const remaining: InventoryItem[] = [];
-        for (const bi of raidBackpack.value) {
-          if (!addItemToGrid(stashCopy, stashCols.value, stashRows.value, bi.defId, bi.quantity, undefined, undefined, Boolean(bi.rotated), bi)) {
-            remaining.push(bi);
-          }
-        }
-        movedToStash = stashCopy;
-        remainingBag = remaining;
-        if (targetContainer === 'bag') targetContainer = 'stash';
+      if (raidBackpack.value.length > 0) {
+        const msg = '请先清空背包内物品再卸下背包';
+        pushLog(msg, 'warn');
+        eventBus.emit('hideout:toast', msg);
+        return false;
+      }
+      if (targetContainer === 'bag') {
+        targetContainer = inRaid.value ? 'pocket' : 'stash';
       }
     }
     const dstList =
@@ -1814,7 +1800,7 @@ function addItemToGrid(
       ammoName: activeAmmoDef.value.shortName,
       stamina: 100,
       maxStamina: 100,
-      weaponName: weaponDef ? weaponDef.shortName : '战术匕首',
+      weaponName: weaponDef ? weaponDef.shortName : '空手',
       usingKnife: !weaponDef,
       ammoInMag: effectiveMagSize,
       magSize: effectiveMagSize,
@@ -1837,7 +1823,7 @@ function addItemToGrid(
         ? '灾变行动开始，跟随任务提示推进，击杀敌人并拾取积分后可前往售卖机补给。'
         : weaponDef
         ? '已空降工业前哨战区，按 [1/2] 切枪刀，[4/5] 快捷打药，前往绿色撤离点！'
-        : '轻装入场（战术匕首），搜刮物资后前往绿色撤离点！',
+        : '空手入场，搜刮物资与武器后前往绿色撤离点！',
       'info'
     );
   }
@@ -2356,7 +2342,20 @@ function addItemToGrid(
     upgradeWeaponInstance,
     rerollWeaponAffixesInstance,
     buyItem,
-    collectToPocketOrStash: (defId: string, quantity = 1): 'pocket' | 'backpack' | 'safe' | 'full' => {
+    collectToPocketOrStash: (defId: string, quantity = 1): 'equipped' | 'pocket' | 'backpack' | 'safe' | 'full' => {
+      const def = getItemDef(defId);
+      // 可穿戴装备若对应槽位为空，优先直接穿到身上
+      if (def.equipSlot && !loadout.value[def.equipSlot]) {
+        const nextLoadout: EquipmentLoadout = { ...loadout.value, [def.equipSlot]: defId };
+        if (def.equipSlot === 'head' && def.armorLevel) {
+          nextLoadout.headArmor = createArmorState(def.armorLevel);
+        } else if (def.equipSlot === 'body' && def.armorLevel) {
+          nextLoadout.bodyArmor = createArmorState(def.armorLevel);
+        }
+        loadout.value = nextLoadout;
+        saveProfile();
+        return 'equipped';
+      }
       if (addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, defId, quantity)) {
         saveProfile();
         return 'pocket';

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { soundEngine } from '@/audio/soundEngine';
+import OperatorLoadoutPanel from '@/components/OperatorLoadoutPanel.vue';
 import { RARITY_CONFIG } from '@/config/gameConfig';
 import {
   getEffSize,
@@ -24,18 +25,8 @@ function syncVpSize(): void {
 const isCompactViewport = computed(() => vpSize.value.w <= 1180 || vpSize.value.h <= 780);
 const carryCellPx = computed(() => {
   const totalCols = Math.max(7, store.pocketCols + store.safeCols);
-  const colW = isCompactViewport.value
-    ? store.activeContainer
-      ? Math.floor(vpSize.value.w * 0.47)
-      : Math.min(390, Math.floor(vpSize.value.w * 0.9))
-    : 380;
-  const byWidth = Math.floor((colW - 38) / totalCols);
-  const hasBag = store.bagCols > 0 && store.bagRows > 0;
-  const totalRows = Math.max(store.pocketRows, store.safeRows) + (hasBag ? store.bagRows : 0);
-  const stageAndChrome = vpSize.value.h <= 740 ? (hasBag ? 260 : 230) : (hasBag ? 315 : 280);
-  const availGridH = Math.max(110, vpSize.value.h - stageAndChrome);
-  const byHeight = Math.floor(availGridH / Math.max(1, totalRows));
-  return Math.max(22, Math.min(40, byWidth, byHeight));
+  const byWidth = Math.floor((318 - 64) / totalCols);
+  return Math.max(22, Math.min(34, byWidth));
 });
 const containerCellPx = computed(() => {
   const colW = isCompactViewport.value ? Math.floor(vpSize.value.w * 0.47) : 368;
@@ -47,6 +38,16 @@ const containerCellPx = computed(() => {
 const store = useGameStore();
 const searchingUid = ref<string | null>(null);
 let revealTimer: number | null = null;
+
+const totalArmorCur = computed(() => Math.round(store.totalArmorBonus));
+const totalArmorMax = computed(() => Math.round(store.totalMaxArmorBonus));
+const curHp = computed(() => Math.round(store.hud.hp));
+const maxHp = computed(() => Math.max(1, Math.round(store.hud.maxHp)));
+const armorSegCount = computed(() => Math.max(1, Math.ceil(totalArmorMax.value / 25)));
+const hpSegCount = computed(() => Math.max(1, Math.ceil(maxHp.value / 25)));
+function segFillPct(cur: number, idx: number, segSize = 25): number {
+  return Math.max(0, Math.min(100, ((cur - (idx - 1) * segSize) / segSize) * 100));
+}
 
 const GEAR_OVERLAY_SRC: Record<string, string> = {
   rig_helmet_lv1: '/assets/gear/rig_helmet_lv1.png',
@@ -511,431 +512,50 @@ function previewStyle(
     @click.self="store.closeInventory()"
   >
     <div class="inv-shell" :class="{ 'has-container': Boolean(store.activeContainer) }">
-      <!-- Left: Hideout-style Operator Panel -->
+      <!-- Left: 复用公共角色整备面板（与安全屋 100% 一致） -->
       <section class="panel operator-panel">
-        <div class="panel-header">
-          <div class="head-title-group">
-            <h2>干员整备</h2>
-            <span class="weight-sub">{{ store.backpackWeight.toFixed(1) }} kg</span>
+        <header class="sg-like-head">
+          <h2 class="sg-like-title">角色整备</h2>
+          <div class="sg-like-right">
+            <span class="sg-like-gold">{{ store.roubles.toLocaleString() }} G</span>
+            <button v-if="!store.activeContainer" type="button" class="close-btn" @click="store.closeInventory()">✕ 关闭</button>
           </div>
-          <div class="head-actions">
-            <span class="armor-badge">
-              {{
-                store.maxArmorLevel > 0
-                  ? `Lv.${store.maxArmorLevel} 耐久 ${store.totalArmorBonus}/${store.totalMaxArmorBonus}`
-                  : '无护甲 0'
-              }}
-            </span>
-            <button v-if="!store.activeContainer" class="close-btn" @click="store.closeInventory()">
-              关闭 [TAB]
-            </button>
-          </div>
-        </div>
-
-        <!-- Paper Doll Stage -->
-        <div
-          class="operator-stage"
-          :class="{
-            'drop-ok': hoverCharacter && canDropOnCharacter,
-            'drop-bad': hoverCharacter && activeDrag && !canDropOnCharacter,
-          }"
-          @dragover.prevent="hoverCharacter = true"
-          @dragleave="hoverCharacter = false"
-          @drop.prevent.stop="onDropCharacter"
-        >
-          <div class="paper-doll">
-            <img
-              v-if="equippedBag?.rigVisual"
-              :src="GEAR_OVERLAY_SRC[equippedBag.rigVisual.textureKey]"
-              class="doll-bag pixel-art"
-            />
-            <div class="doll-base pixel-art"></div>
-            <img
-              v-if="equippedBody?.rigVisual"
-              :src="GEAR_OVERLAY_SRC[equippedBody.rigVisual.textureKey]"
-              class="doll-layer pixel-art"
-            />
-            <img
-              v-if="equippedHead?.rigVisual"
-              :src="GEAR_OVERLAY_SRC[equippedHead.rigVisual.textureKey]"
-              class="doll-layer doll-head pixel-art"
-            />
-            <img
-              :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
-              class="doll-weapon pixel-art"
-              :class="{ 'is-knife': !equippedWeapon }"
-              :style="equippedWeapon ? dollWeaponStyle : undefined"
-            />
-          </div>
-          <span v-if="hoverCharacter && canDropOnCharacter" class="stage-hint">松开即可穿戴装备</span>
-        </div>
-
-        <!-- 2x2 Equipment Slots -->
-        <div class="equip-slots">
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'head' && canDropOnSlot('head'),
-              'drop-bad': hoverSlot === 'head' && activeDrag && !canDropOnSlot('head'),
-            }"
-            :draggable="Boolean(equippedHead)"
-            @dragstart="onDragStartSlot($event, 'head', store.loadout.head)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'head'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('head')"
-          >
-            <div class="slot-icon-box">
-              <img v-if="equippedHead?.icon" :src="equippedHead.icon" class="pixel-art slot-img" />
-              <span v-else class="slot-empty">头部</span>
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">头盔</div>
-              <div class="slot-name">
-                {{ equippedHead ? equippedHead.shortName : '未装备' }}
-                <span v-if="store.loadout.headArmor" class="slot-dur">
-                  {{ store.loadout.headArmor.currentDurability }}/{{ store.loadout.headArmor.maxDurability }}
-                </span>
-              </div>
-            </div>
-            <div v-if="equippedHead" class="slot-actions">
-              <button class="unequip-btn" @click.stop="store.unequipSlot('head', 'pocket')">
-                卸下
-              </button>
-              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('head')">
-                丢弃
-              </button>
-            </div>
-          </div>
-
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'body' && canDropOnSlot('body'),
-              'drop-bad': hoverSlot === 'body' && activeDrag && !canDropOnSlot('body'),
-            }"
-            :draggable="Boolean(equippedBody)"
-            @dragstart="onDragStartSlot($event, 'body', store.loadout.body)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'body'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('body')"
-          >
-            <div class="slot-icon-box">
-              <img v-if="equippedBody?.icon" :src="equippedBody.icon" class="pixel-art slot-img" />
-              <span v-else class="slot-empty">躯干</span>
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">防弹衣</div>
-              <div class="slot-name">
-                {{ equippedBody ? equippedBody.shortName : '未装备' }}
-                <span v-if="store.loadout.bodyArmor" class="slot-dur">
-                  {{ store.loadout.bodyArmor.currentDurability }}/{{ store.loadout.bodyArmor.maxDurability }}
-                </span>
-              </div>
-            </div>
-            <div v-if="equippedBody" class="slot-actions">
-              <button class="unequip-btn" @click.stop="store.unequipSlot('body', 'pocket')">
-                卸下
-              </button>
-              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('body')">
-                丢弃
-              </button>
-            </div>
-          </div>
-
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'weapon' && canDropOnSlot('weapon'),
-              'drop-bad': hoverSlot === 'weapon' && activeDrag && !canDropOnSlot('weapon'),
-            }"
-            :draggable="Boolean(equippedWeapon)"
-            @dragstart="onDragStartSlot($event, 'weapon', store.loadout.weapon)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'weapon'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('weapon')"
-          >
-            <div class="slot-icon-box">
-              <img
-                :src="equippedWeapon?.icon ?? '/assets/weapons/weapon_knife.png'"
-                class="pixel-art slot-img"
-              />
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">主武器</div>
-              <div class="slot-name">
-                {{ equippedWeapon ? equippedWeapon.shortName : '战术匕首' }}
-                <span
-                  v-if="equippedWeapon && getUpgradePoints(store.loadout.weaponUpgrade) > 0"
-                  class="slot-mod-tag"
-                >
-                  +{{ getUpgradePoints(store.loadout.weaponUpgrade) }}
-                </span>
-              </div>
-            </div>
-            <div v-if="equippedWeapon" class="slot-actions">
-              <button class="unequip-btn" @click.stop="store.unequipSlot('weapon', 'pocket')">
-                卸下
-              </button>
-              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('weapon')">
-                丢弃
-              </button>
-            </div>
-          </div>
-
-          <div
-            class="slot-card"
-            :class="{
-              'drop-ok': hoverSlot === 'backpack' && canDropOnSlot('backpack'),
-              'drop-bad': hoverSlot === 'backpack' && activeDrag && !canDropOnSlot('backpack'),
-            }"
-            :draggable="Boolean(equippedBag)"
-            @dragstart="onDragStartSlot($event, 'backpack', store.loadout.backpack)"
-            @dragend="clearDrag"
-            @dragover.prevent="hoverSlot = 'backpack'"
-            @dragleave="hoverSlot = null"
-            @drop.prevent.stop="onDropSlot('backpack')"
-          >
-            <div class="slot-icon-box">
-              <img v-if="equippedBag?.icon" :src="equippedBag.icon" class="pixel-art slot-img" />
-              <span v-else class="slot-empty">背包</span>
-            </div>
-            <div class="slot-info">
-              <div class="slot-title">背包</div>
-              <div class="slot-name">{{ equippedBag ? equippedBag.shortName : '未装备' }}</div>
-            </div>
-            <div v-if="equippedBag" class="slot-actions">
-              <button class="unequip-btn" @click.stop="store.unequipSlot('backpack', 'pocket')">
-                卸下
-              </button>
-              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('backpack')">
-                丢弃
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Pockets (5x1) + Safe Box (2x2) -->
-        <div class="carry-split">
-          <div class="bag-section flex-1">
-            <div class="bag-head">
-              <span>随身口袋 ({{ store.pocketCols }}×{{ store.pocketRows }})</span>
-            </div>
-            <div class="bag-grid-wrap">
-              <div
-                class="bag-grid"
-                :style="{
-                  width: `${store.pocketCols * carryCellPx}px`,
-                  height: `${store.pocketRows * carryCellPx}px`,
-                  gridTemplateColumns: `repeat(${store.pocketCols}, ${carryCellPx}px)`,
-                  gridTemplateRows: `repeat(${store.pocketRows}, ${carryCellPx}px)`,
-                }"
-                @dragover="onDragOverTarget($event, 'pocket', store.pocketCols, store.pocketRows)"
-                @dragleave="hoverGrid = null"
-                @drop.prevent="onDropTarget('pocket')"
-              >
-                <div
-                  v-for="idx in store.pocketCols * store.pocketRows"
-                  :key="idx"
-                  class="bag-cell"
-                  @click="onTapEmptyCell('pocket', idx, store.pocketCols)"
-                ></div>
-                <div
-                  v-if="activeDrag && hoverGrid?.target === 'pocket'"
-                  class="drop-preview"
-                  :class="isPreviewValid('pocket', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-                  :style="previewStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, activeDrag.rotated)"
-                ></div>
-                <div
-                  v-for="item in store.pockets"
-                  :key="item.uid"
-                  class="grid-item"
-                  :class="[
-                    `rarity-${getItemDef(item.defId).rarity}`,
-                    { 'is-selected': selectedCarry?.uid === item.uid && selectedCarry?.target === 'pocket' },
-                  ]"
-                  :style="itemStyle(item, carryCellPx)"
-                  draggable="true"
-                  @dragstart="onDragStartItem($event, 'pocket', item)"
-                  @dragend="clearDrag"
-                  @mouseenter="hoveredItem = { container: 'pocket', uid: item.uid }; onHoverItem(item, $event)"
-                  @mousemove="onMoveItem(item, $event)"
-                  @mouseleave="hoveredItem = null; onLeaveItem()"
-                  @click.stop="selectCarryItem('pocket', item)"
-                  @dblclick="store.useBackpackItem(item.uid)"
-                >
-                  <img
-                    v-if="getItemDef(item.defId).icon"
-                    :src="getItemDef(item.defId).icon"
-                    class="pixel-art g-icon"
-                    :class="{ 'img-rot': item.rotated }"
-                  />
-                  <span v-else class="g-cat">{{ getItemDef(item.defId).shortName }}</span>
-                  <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
-                  <button class="g-drop" @click.stop="store.dropBackpackItem(item.uid)">×</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="bag-section safe-box-panel">
-            <div class="bag-head">
-              <span class="safe-lbl">安全箱 ({{ store.safeCols }}×{{ store.safeRows }})</span>
-            </div>
-            <div class="bag-grid-wrap">
-              <div
-                class="bag-grid safe-border"
-                :style="{
-                  width: `${store.safeCols * carryCellPx}px`,
-                  height: `${store.safeRows * carryCellPx}px`,
-                  gridTemplateColumns: `repeat(${store.safeCols}, ${carryCellPx}px)`,
-                  gridTemplateRows: `repeat(${store.safeRows}, ${carryCellPx}px)`,
-                }"
-                @dragover="onDragOverTarget($event, 'safe', store.safeCols, store.safeRows)"
-                @dragleave="hoverGrid = null"
-                @drop.prevent="onDropTarget('safe')"
-              >
-                <div
-                  v-for="idx in store.safeCols * store.safeRows"
-                  :key="idx"
-                  class="bag-cell"
-                  @click="onTapEmptyCell('safe', idx, store.safeCols)"
-                ></div>
-                <div
-                  v-if="activeDrag && hoverGrid?.target === 'safe'"
-                  class="drop-preview"
-                  :class="isPreviewValid('safe', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-                  :style="previewStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, activeDrag.rotated)"
-                ></div>
-                <div
-                  v-for="item in store.safeBox"
-                  :key="item.uid"
-                  class="grid-item"
-                  :class="[
-                    `rarity-${getItemDef(item.defId).rarity}`,
-                    { 'is-selected': selectedCarry?.uid === item.uid && selectedCarry?.target === 'safe' },
-                  ]"
-                  :style="itemStyle(item, carryCellPx)"
-                  draggable="true"
-                  @dragstart="onDragStartItem($event, 'safe', item)"
-                  @dragend="clearDrag"
-                  @mouseenter="hoveredItem = { container: 'safe', uid: item.uid }; onHoverItem(item, $event)"
-                  @mousemove="onMoveItem(item, $event)"
-                  @mouseleave="hoveredItem = null; onLeaveItem()"
-                  @click.stop="selectCarryItem('safe', item)"
-                  @dblclick="store.useBackpackItem(item.uid)"
-                >
-                  <img
-                    v-if="getItemDef(item.defId).icon"
-                    :src="getItemDef(item.defId).icon"
-                    class="pixel-art g-icon"
-                    :class="{ 'img-rot': item.rotated }"
-                  />
-                  <span v-else class="g-cat">{{ getItemDef(item.defId).shortName }}</span>
-                  <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
-                  <button class="g-drop" @click.stop="store.dropBackpackItem(item.uid)">×</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Equipped Backpack Grid -->
-        <div v-if="store.bagCols > 0" class="bag-section">
-          <div class="bag-head">
-            <span>{{ equippedBag?.shortName ?? '战术背包' }} ({{ store.bagCols }}×{{ store.bagRows }})</span>
-            <span class="bag-val">携行 {{ store.backpackValue.toLocaleString() }}</span>
-          </div>
-          <div class="bag-grid-wrap">
-            <div
-              class="bag-grid"
-              :style="{
-                width: `${store.bagCols * carryCellPx}px`,
-                height: `${store.bagRows * carryCellPx}px`,
-                gridTemplateColumns: `repeat(${store.bagCols}, ${carryCellPx}px)`,
-                gridTemplateRows: `repeat(${store.bagRows}, ${carryCellPx}px)`,
-              }"
-              @dragover="onDragOverTarget($event, 'bag', store.bagCols, store.bagRows)"
-              @dragleave="hoverGrid = null"
-              @drop.prevent="onDropTarget('bag')"
-            >
-              <div
-                v-for="idx in store.bagCols * store.bagRows"
-                :key="idx"
-                class="bag-cell"
-                @click="onTapEmptyCell('bag', idx, store.bagCols)"
-              ></div>
-              <div
-                v-if="activeDrag && hoverGrid?.target === 'bag'"
-                class="drop-preview"
-                :class="isPreviewValid('bag', hoverGrid.x, hoverGrid.y) ? 'valid' : 'invalid'"
-                :style="previewStyle(hoverGrid.x, hoverGrid.y, activeDrag.defId, activeDrag.rotated)"
-              ></div>
-              <div
-                v-for="item in store.raidBackpack"
-                :key="item.uid"
-                class="grid-item"
-                :class="[
-                  `rarity-${getItemDef(item.defId).rarity}`,
-                  { 'is-selected': selectedCarry?.uid === item.uid && selectedCarry?.target === 'bag' },
-                ]"
-                :style="itemStyle(item, carryCellPx)"
-                draggable="true"
-                @dragstart="onDragStartItem($event, 'bag', item)"
-                @dragend="clearDrag"
-                @mouseenter="hoveredItem = { container: 'bag', uid: item.uid }; onHoverItem(item, $event)"
-                @mousemove="onMoveItem(item, $event)"
-                @mouseleave="hoveredItem = null; onLeaveItem()"
-                @click.stop="selectCarryItem('bag', item)"
-                @dblclick="store.useBackpackItem(item.uid)"
-              >
-                <img
-                  v-if="getItemDef(item.defId).icon"
-                  :src="getItemDef(item.defId).icon"
-                  class="pixel-art g-icon"
-                  :class="{ 'img-rot': item.rotated }"
-                />
-                <span v-else class="g-cat">{{ getItemDef(item.defId).shortName }}</span>
-                <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
-                <button class="g-drop" @click.stop="store.dropBackpackItem(item.uid)">×</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="selectedCarry && selectedCarryItemObj && selectedCarryDef" class="touch-action-bar">
-          <span class="ta-name">{{ selectedCarryDef.shortName }}</span>
-          <div class="ta-btns">
-            <button v-if="selectedCarryCanUse" type="button" class="ta-btn primary" @click="onSelectedUse">
-              使用/装备
-            </button>
-            <button
-              v-if="selectedCarry.target !== 'safe'"
-              type="button"
-              class="ta-btn"
-              @click="onSelectedMove('safe')"
-            >
-              存安全箱
-            </button>
-            <button
-              v-if="selectedCarry.target === 'safe' && store.bagCols > 0"
-              type="button"
-              class="ta-btn"
-              @click="onSelectedMove('bag')"
-            >
-              移入背包
-            </button>
-            <button type="button" class="ta-btn" @click="onSelectedRotate">旋转</button>
-            <button type="button" class="ta-btn danger" @click="onSelectedDrop">丢弃</button>
-          </div>
-        </div>
-
-        <div class="hint-bar">点击物品可快捷操作 · 双击使用 · 按 [R] 旋转 · 高价值存安全箱</div>
+        </header>
+        <OperatorLoadoutPanel
+          :hp="curHp"
+          :max-hp="maxHp"
+          :armor="totalArmorCur"
+          :max-armor="totalArmorMax"
+          :carry-cell-px="carryCellPx"
+          :hover-slot="hoverSlot"
+          :hover-grid-target="hoverGrid?.target === 'container' ? null : (hoverGrid?.target ?? null)"
+          :drop-ok-slot="hoverSlot && canDropOnSlot(hoverSlot) ? hoverSlot : null"
+          :drop-bad-slot="hoverSlot && activeDrag && !canDropOnSlot(hoverSlot) ? hoverSlot : null"
+          :drop-ok-character="hoverCharacter && canDropOnCharacter"
+          :drop-bad-character="hoverCharacter && Boolean(activeDrag) && !canDropOnCharacter"
+          @slot-dblclick="(slot) => store.unequipSlot(slot, 'pocket')"
+          @slot-dragstart="(e, slot, defId) => onDragStartSlot(e, slot, defId)"
+          @slot-dragend="clearDrag"
+          @slot-dragover="(_e, slot) => { hoverSlot = slot; }"
+          @slot-dragleave="hoverSlot = null"
+          @slot-drop="(_e, slot) => onDropSlot(slot)"
+          @char-dragover="hoverCharacter = true"
+          @char-dragleave="hoverCharacter = false"
+          @char-drop="onDropCharacter"
+          @grid-dragover="(e, target) => target !== 'stash' && target !== 'container' && onDragOverTarget(e, target, target === 'pocket' ? store.pocketCols : target === 'safe' ? store.safeCols : store.bagCols, target === 'pocket' ? store.pocketRows : target === 'safe' ? store.safeRows : store.bagRows)"
+          @grid-dragleave="hoverGrid = null"
+          @grid-drop="(_e, target) => target !== 'stash' && target !== 'container' && onDropTarget(target)"
+          @item-click="(source, item) => source !== 'stash' && source !== 'container' && selectCarryItem(source, item)"
+          @item-dblclick="(_source, item) => store.useBackpackItem(item.uid)"
+          @item-dragstart="(e, source, item) => source !== 'stash' && source !== 'container' && onDragStartItem(e, source, item)"
+          @item-dragend="clearDrag"
+          @item-mouseenter="(e, item) => { hoveredItem = { container: 'pocket', uid: item.uid }; onHoverItem(item, e); }"
+          @item-mousemove="(e) => { if (tooltipItem) onHoverItem(tooltipItem, e); }"
+          @item-mouseleave="hoveredItem = null; onLeaveItem()"
+        />
       </section>
 
-      <!-- Right: 6x6 Loot Container (only shown when looting) -->
+            <!-- Right: 6x6 Loot Container (only shown when looting) -->
       <section v-if="store.activeContainer" class="panel container-panel">
         <div class="panel-header">
           <h2>{{ store.activeContainer.name }} (6×6)</h2>
@@ -1066,46 +686,96 @@ function previewStyle(
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  padding: clamp(6px, 1.5vh, 14px);
-  background: rgba(6, 8, 12, 0.78);
-  backdrop-filter: blur(4px);
+  padding: 14px;
+  background: transparent;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-start;
+  pointer-events: none;
   z-index: 40;
 }
 .inv-shell {
-  width: min(404px, 95vw);
-  max-height: calc(100dvh - 16px);
+  width: min(358px, 96vw);
+  max-height: calc(100dvh - 28px);
   display: grid;
   grid-template-columns: 1fr;
   gap: 10px;
-  color: #e4e8ec;
+  color: #e6edf5;
+  pointer-events: auto;
 }
 .inv-shell.has-container {
-  width: min(768px, 96vw);
-  grid-template-columns: minmax(0, 392px) minmax(0, 1fr);
+  width: min(740px, 96vw);
+  grid-template-columns: minmax(0, 358px) minmax(0, 1fr);
 }
 .panel {
-  max-height: calc(100dvh - 16px);
+  max-height: calc(100dvh - 28px);
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  background: rgba(11, 14, 19, 0.94);
-  border: 1px solid rgba(175, 192, 212, 0.22);
-  border-top: 2px solid #ff7a00;
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
-  padding: 10px 12px;
+  background: #12171e;
+  border: 1px solid #354352;
+  border-radius: 10px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.68);
+  gap: 10px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
 }
+.sg-like-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #242e39;
+  padding-bottom: 10px;
+  flex-shrink: 0;
+}
+.sg-like-title {
+  margin: 0;
+  font-size: 16px;
+  color: #f3c64f;
+  letter-spacing: 0.02em;
+}
+.sg-like-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sg-like-gold {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f3c64f;
+  font-variant-numeric: tabular-nums;
+}
+.div-vitals {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dv-row {
+  display: grid;
+  grid-template-columns: 28px 1fr 28px;
+  align-items: center;
+  gap: 6px;
+}
+.dv-lbl { font-size: 9px; font-weight: 800; font-family: monospace; }
+.dv-lbl.arm { color: #7eb8f5; }
+.dv-lbl.hp { color: #7ee3ad; }
+.dv-segs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.dv-seg { height: 8px; background: #1c2430; border: 1px solid #283340; border-radius: 2px; overflow: hidden; }
+.dv-seg-fill { height: 100%; }
+.dv-seg-fill.arm { background: #4f88c6; }
+.dv-seg-fill.hp { background: #5ef29d; }
+.dv-num { font-size: 10.5px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.dv-num.arm { color: #b7d7fa; }
+.dv-num.hp { color: #b6f5d2; }
 .panel-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  border-bottom: 1px solid #242e39;
+  padding-bottom: 8px;
 }
 .head-title-group {
   display: flex;
@@ -1114,13 +784,13 @@ function previewStyle(
 }
 .panel h2 {
   margin: 0;
-  font-size: 14px;
-  color: #e4e8ec;
+  font-size: 15px;
+  color: #f3c64f;
   white-space: nowrap;
 }
 .weight-sub {
   font-size: 11px;
-  color: #7d8794;
+  color: #8b98a6;
 }
 .head-actions {
   display: flex;
@@ -1130,33 +800,41 @@ function previewStyle(
 .armor-badge {
   font-size: 11px;
   font-weight: 700;
-  color: #4cc9f0;
-  background: rgba(76, 201, 240, 0.12);
-  border: 1px solid rgba(76, 201, 240, 0.42);
+  color: #7eb8f5;
+  background: #1e2c3a;
+  border: 1px solid #4f88c6;
+  border-radius: 4px;
   padding: 2px 8px;
   white-space: nowrap;
 }
 .close-btn {
-  background: rgba(22, 28, 36, 0.9);
-  color: #dce2e8;
-  border: 1px solid rgba(175, 192, 212, 0.24);
-  padding: 2px 8px;
-  font-size: 11px;
+  background: #1e2630;
+  color: #d6e0ea;
+  border: 1px solid #384656;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
 }
 .close-btn:hover {
-  border-color: #ff7a00;
-  color: #ff9529;
+  border-color: #f3c64f;
+  color: #f3c64f;
 }
 .operator-stage {
   position: relative;
-  height: 116px;
-  background: radial-gradient(circle, #1f1b17 0%, #0d1014 82%);
-  border: 1px solid rgba(255, 122, 0, 0.35);
+  width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  padding: 8px;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 8px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 6px;
 }
 .operator-stage.drop-ok {
   border-color: #39e5b6;
@@ -1200,6 +878,98 @@ function previewStyle(
 .doll-head { transform: scale(0.68, 0.72); transform-origin: 50% 14%; }
 .doll-weapon { position: absolute; left: 28px; top: 28px; width: 48px; height: 48px; transform: rotate(8deg); }
 .doll-weapon.is-knife { left: 48px; top: 40px; width: 24px; height: 24px; transform: rotate(-18deg); }
+.stage-body {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
+  gap: 5px;
+  align-items: stretch;
+}
+.pd-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+}
+.pd-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  min-width: 0;
+  box-sizing: border-box;
+  background: #171e26;
+  border: 1px solid #28323f;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pd-slot:hover { border-color: #f3c64f; background: #1e2c3a; }
+.pd-slot.drop-ok { border-color: #5ef29d; background: rgba(94, 242, 157, 0.14); }
+.pd-slot.drop-bad { border-color: #ff4d4f; background: rgba(255, 77, 79, 0.14); }
+.pd-slot-title { font-size: 9px; font-weight: 700; color: #93a1b0; }
+.pd-icon {
+  width: 100%;
+  height: 46px;
+  box-sizing: border-box;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pd-slot-img { width: 38px; height: 38px; object-fit: contain; pointer-events: none; }
+.pd-slot-empty { font-size: 18px; color: #475569; }
+.pd-name {
+  font-size: 9.5px;
+  text-align: center;
+  color: #e6edf5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pd-name.empty { color: #6b7280; }
+.stage-doll-center {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.paper-doll {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  transform: none;
+  animation: none;
+  pointer-events: none;
+}
+.doll-base {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+.stage-op-tag {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: 700;
+  color: #f3c64f;
+  background: #171e26;
+  border: 1px solid rgba(243, 198, 79, 0.45);
+  border-radius: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+.pocket-panel,
+.safe-box-panel {
+  border-color: rgba(243, 198, 79, 0.45) !important;
+  border-radius: 6px !important;
+}
+.safe-lbl { color: #f3c64f; }
 .equip-slots {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1209,19 +979,22 @@ function previewStyle(
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(14, 18, 24, 0.9);
-  border: 1px solid rgba(175, 192, 212, 0.2);
-  padding: 5px 6px;
+  background: #161d25;
+  border: 1px solid #26313d;
+  border-radius: 6px;
+  padding: 6px 7px;
   cursor: grab;
   transition: border-color 0.12s, background 0.12s;
 }
-.slot-card.drop-ok { border-color: #39e5b6; background: rgba(57, 229, 182, 0.14); }
-.slot-card.drop-bad { border-color: #ff3b30; background: rgba(255, 59, 48, 0.14); }
+.slot-card:hover { border-color: #4f88c6; }
+.slot-card.drop-ok { border-color: #5ef29d; background: rgba(94, 242, 157, 0.12); }
+.slot-card.drop-bad { border-color: #ff4d4f; background: rgba(255, 77, 79, 0.12); }
 .slot-icon-box {
-  width: 28px;
-  height: 28px;
-  background: #0a0d11;
-  border: 1px solid rgba(175, 192, 212, 0.16);
+  width: 30px;
+  height: 30px;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1537,10 +1310,11 @@ function previewStyle(
 
 @media (max-height: 820px) {
   .operator-stage {
-    height: 84px;
+    height: auto;
+    padding: 6px;
   }
   .paper-doll {
-    transform: scale(0.92);
+    transform: none;
   }
   @keyframes dollBreath {
     0%, 100% { transform: scale(0.92) translateY(0); }

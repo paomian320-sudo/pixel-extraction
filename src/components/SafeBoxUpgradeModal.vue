@@ -10,6 +10,7 @@ import {
   type SafeBoxLevel,
 } from '@/data/safeBoxUpgrade';
 
+const props = defineProps<{ embedded?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const store = useGameStore();
 const feedbackMsg = ref('');
@@ -37,14 +38,18 @@ function handleUpgrade(): void {
 </script>
 
 <template>
-  <div class="sb-backdrop" @mousedown.stop @click.self="emit('close')">
-    <div class="sb-modal">
+  <div
+    :class="props.embedded ? 'sb-embedded-root' : 'sb-backdrop'"
+    @mousedown.stop
+    @click.self="!props.embedded && emit('close')"
+  >
+    <div class="sb-modal" :class="{ embedded: props.embedded }">
       <header class="sb-header">
         <div>
-          <h2>安全箱扩容中心</h2>
+          <h2>隐匿安全箱扩容</h2>
           <p>安全箱内物品阵亡不掉落 · 缴纳金币与仓库收藏品即可永久扩容</p>
         </div>
-        <button class="sb-close" @click="emit('close')">✕ 关闭</button>
+        <button v-if="!props.embedded" class="sb-close" @click="emit('close')">✕ 关闭</button>
       </header>
 
       <div class="sb-tiers-strip">
@@ -156,6 +161,7 @@ function handleUpgrade(): void {
 }
 .sb-modal {
   width: min(680px, 95vw);
+  height: min(560px, calc(100dvh - 32px));
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
   background: #12171e;
@@ -167,6 +173,26 @@ function handleUpgrade(): void {
   flex-direction: column;
   gap: 10px;
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
+}
+.sb-embedded-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sb-modal.embedded {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 2px;
 }
 .sb-header {
   display: flex;

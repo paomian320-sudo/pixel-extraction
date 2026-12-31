@@ -207,13 +207,9 @@ export class CharacterRig extends Phaser.GameObjects.Container {
           .setVisible(true);
       }
     } else {
-      // Bare-handed fallback: Tactical Knife
-      this.weaponHandReach = 7;
-      this.weaponSprite
-        .setTexture('weapon_knife')
-        .setScale(this.isLimezu ? 0.28 : 0.26)
-        .setOrigin(0.28, 0.52)
-        .setVisible(true);
+      // Bare-handed: no phantom weapon rendered
+      this.weaponHandReach = 4;
+      this.weaponSprite.setVisible(false);
     }
   }
 

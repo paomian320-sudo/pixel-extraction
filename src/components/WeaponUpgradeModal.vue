@@ -45,6 +45,7 @@ import {
 const props = defineProps<{
   location: GridContainerKind | 'equipped';
   uid: string;
+  besideGear?: boolean;
 }>();
 
 const emit = defineEmits<{ close: [] }>();
@@ -607,7 +608,7 @@ const statRows = computed<StatBarRow[]>(() => {
 </script>
 
 <template>
-  <div class="modal-backdrop" @click.self="emit('close')">
+  <div class="modal-backdrop" :class="{ 'is-beside-gear': props.besideGear }" @click.self="emit('close')">
     <div v-if="itemDef && itemInstance" class="upgrade-modal">
       <div class="quad-grid">
         <!-- 左上：物品展示 -->
@@ -634,7 +635,7 @@ const statRows = computed<StatBarRow[]>(() => {
         <section class="quad-box box-actions">
           <div class="actions-head">
             <span class="box-tag">操作面板</span>
-            <span class="rouble-pill">{{ store.roubles.toLocaleString() }}</span>
+            <button type="button" class="wu-close-btn" @click="emit('close')">✕ 关闭</button>
           </div>
           <div class="action-buttons">
             <button
@@ -981,56 +982,88 @@ const statRows = computed<StatBarRow[]>(() => {
   position: fixed;
   inset: 0;
   padding: clamp(8px, 1.5vh, 16px);
-  background: rgba(6, 8, 12, 0.84);
+  background: rgba(6, 9, 13, 0.82);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 60;
+  z-index: 100;
+}
+.modal-backdrop.is-beside-gear {
+  background: transparent;
+  backdrop-filter: none;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 14px 14px 14px min(384px, 44vw);
+  pointer-events: none;
 }
 .upgrade-modal {
-  width: min(900px, 96vw);
-  max-height: calc(100dvh - 16px);
+  width: min(680px, 95vw);
+  height: min(560px, calc(100dvh - 28px));
+  max-height: calc(100dvh - 28px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: rgba(11, 14, 19, 0.95);
-  border: 1px solid rgba(175, 192, 212, 0.24);
-  border-top: 2px solid #ff7a00;
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  background: #12171e;
+  border: 1px solid #354352;
+  border-radius: 10px;
   padding: 12px 14px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
-  color: #e8eef5;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
+  color: #e6edf5;
+  pointer-events: auto;
 }
 .quad-grid {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto auto;
-  gap: 10px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
 }
 .quad-box {
-  background: rgba(16, 20, 27, 0.92);
-  border: 1px solid rgba(175, 192, 212, 0.18);
-  padding: 10px 12px;
+  background: #161d25;
+  border: 1px solid #26313d;
+  border-radius: 8px;
+  padding: 9px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  min-height: 0;
+}
+.quad-box:nth-child(n + 3) {
+  overflow-y: auto;
 }
 .box-tag {
-  font-family: monospace;
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #ff9529;
+  letter-spacing: 0.04em;
+  color: #f3c64f;
+}
+.actions-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wu-close-btn {
+  padding: 3px 9px;
+  border-radius: 5px;
+  border: 1px solid #384656;
+  background: #1e2630;
+  color: #d6e0ea;
+  font-size: 11px;
+  cursor: pointer;
+}
+.wu-close-btn:hover {
+  border-color: #f3c64f;
+  color: #f3c64f;
 }
 .weapon-stage {
-  height: 88px;
-  background: radial-gradient(circle at center, #221b14 0%, #0d1015 80%);
-  border: 1px solid rgba(255, 122, 0, 0.35);
+  height: 76px;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;

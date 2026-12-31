@@ -150,6 +150,18 @@ onUnmounted(() => {
     <div class="camp-tint"></div>
     <div class="camp-vignette"></div>
 
+    <!-- 左上角简洁资产胶囊（已登录显示） -->
+    <div v-if="auth.isLoggedIn" class="asset-bar">
+      <div class="asset-pill">
+        <span class="asset-lbl">金币</span>
+        <span class="asset-val gold">{{ store.roubles.toLocaleString() }}</span>
+      </div>
+      <div class="asset-pill">
+        <span class="asset-lbl">仓库资产</span>
+        <span class="asset-val">{{ store.stashValue.toLocaleString() }}</span>
+      </div>
+    </div>
+
     <!-- 右上角低调账号 / 管理菜单（已登录显示） -->
     <div v-if="auth.isLoggedIn" class="corner-bar">
       <button type="button" class="corner-pill" @click="showMenu = !showMenu">
@@ -158,6 +170,9 @@ onUnmounted(() => {
         <span class="caret">▾</span>
       </button>
       <div v-if="showMenu" class="corner-menu" @mouseleave="confirmReset = false">
+        <button type="button" @click="showMenu = false; showControls = !showControls">
+          操作指南
+        </button>
         <button v-if="auth.isAdmin" type="button" @click="showMenu = false; showAdminModal = true">
           管理员后台
         </button>
@@ -184,22 +199,32 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 唯一居中的像素风卡片（未登录 = 登录框，已登录 = 出发卡） -->
-    <div class="camp-card" :class="{ 'is-login': !auth.isLoggedIn }">
-      <div v-if="store.miaNotice && auth.isLoggedIn" class="mia-banner">
-        <span>{{ store.miaNotice }}</span>
-        <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
-      </div>
-
-      <div class="card-head">
-        <div class="title-block">
-          <span class="eyebrow">INFINITE DUNGEON // 穿越 · 搜刮 · 撤离</span>
+    <!-- 标题悬浮在动态营地背景上方，下方为紧凑通透的主卡片 -->
+    <div class="title-stage">
+      <header class="floating-hero">
+        <div class="hero-copy">
+          <span class="eyebrow">穿越 · 搜刮 · 撤离</span>
           <h1 class="game-title">无限地牢</h1>
         </div>
         <div class="op-portrait">
           <img :src="activeStandSrc" alt="干员" class="op-img pixel-art" />
         </div>
+      </header>
+
+      <!-- 状态 C：已登录 -> 无弹窗，直接悬浮「进入安全屋」主按钮 -->
+      <div v-if="auth.authChecked && auth.isLoggedIn" class="floating-cta">
+        <div v-if="store.miaNotice" class="mia-banner">
+          <span>{{ store.miaNotice }}</span>
+          <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
+        </div>
+
+        <button type="button" class="hero-enter-btn" @click="handleEnterHideout">
+          进入安全屋
+        </button>
       </div>
+
+      <!-- 状态 A / B：未登录或检测中 -> 保留紧凑登录卡片 -->
+      <div v-else class="camp-card" :class="{ 'is-login': !auth.isLoggedIn }">
 
       <!-- 状态 A：未登录 -> 精简登录/注册表单（不再叠加第二个弹窗） -->
       <template v-if="auth.authChecked && !auth.isLoggedIn">
@@ -273,30 +298,17 @@ onUnmounted(() => {
       <div v-else-if="!auth.authChecked" class="checking-box">
         正在连接前哨营地...
       </div>
+      </div>
+    </div>
 
-      <!-- 状态 C：已登录 -> 清爽出发卡片 -->
-      <template v-else>
-        <div class="profile-stats">
-          <div class="p-stat">
-            <span class="p-lbl">金币</span>
-            <span class="p-val gold">{{ store.roubles.toLocaleString() }}</span>
-          </div>
-          <div class="p-stat">
-            <span class="p-lbl">仓库资产</span>
-            <span class="p-val">{{ store.stashValue.toLocaleString() }}</span>
-          </div>
+    <!-- 从右上角账号菜单打开的操作指南浮层 -->
+    <div v-if="showControls && auth.isLoggedIn" class="controls-modal-backdrop" @click.self="showControls = false">
+      <div class="controls-modal">
+        <div class="cm-head">
+          <h3>操作指南</h3>
+          <button type="button" class="cm-close" @click="showControls = false">✕ 关闭</button>
         </div>
-
-        <div class="actions-row">
-          <button type="button" class="primary-btn enter-btn" @click="handleEnterHideout">
-            进入安全屋
-          </button>
-          <button type="button" class="sec-btn" @click="showControls = !showControls">
-            {{ showControls ? '收起说明' : '操作指南' }}
-          </button>
-        </div>
-
-        <div v-if="showControls" class="controls-drawer">
+        <div class="controls-drawer">
           <div class="ctrl-item"><kbd>WASD</kbd> <span>移动</span></div>
           <div class="ctrl-item"><kbd>Shift</kbd> <span>冲刺</span></div>
           <div class="ctrl-item"><kbd>左键</kbd> <span>开火 / 近战</span></div>
@@ -306,7 +318,7 @@ onUnmounted(() => {
           <div class="ctrl-item"><kbd>Tab</kbd> <span>随身背包</span></div>
           <div class="ctrl-item"><kbd>F8</kbd> <span>切换时段滤镜</span></div>
         </div>
-      </template>
+      </div>
     </div>
 
     <component
@@ -327,15 +339,17 @@ onUnmounted(() => {
 <style scoped>
 .title-shell {
   position: relative;
-  height: 100dvh;
-  max-height: 100dvh;
+  min-height: 100dvh;
+  box-sizing: border-box;
   background: #1a241d;
   color: #edf2eb;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-  overflow: hidden;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   transition: opacity 0.22s ease;
 }
 .title-shell.is-entering {
@@ -438,22 +452,164 @@ onUnmounted(() => {
   color: #fca5a5;
 }
 
-/* 居中像素风主卡片（林地军绿 + 暖琥珀） */
-.camp-card {
+/* 标题悬浮 + 通透主卡片垂直编组 */
+.title-stage {
   position: relative;
   z-index: 5;
-  width: min(460px, 94vw);
-  background: rgba(20, 27, 23, 0.9);
-  border: 2px solid #596f55;
-  outline: 2px solid #101612;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(217, 164, 65, 0.25);
-  padding: 22px 24px 20px;
+  width: min(440px, 94vw);
+  margin: auto 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  align-items: center;
+  gap: 14px;
+}
+.floating-hero {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 2px 4px;
+}
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+/* 居中像素风主卡片（更通透，留出营地篝火画面） */
+.camp-card {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(16, 22, 18, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(134, 162, 128, 0.42);
+  border-top: 2px solid #d9a441;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(246, 211, 123, 0.22);
+  padding: 18px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
 }
 .camp-card.is-login {
-  width: min(400px, 94vw);
+  width: min(376px, 100%);
+}
+
+.asset-bar {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.asset-pill {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  background: rgba(18, 23, 30, 0.78);
+  backdrop-filter: blur(6px);
+  border: 1px solid #354352;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.asset-lbl {
+  font-size: 11px;
+  color: #8b98a6;
+}
+.asset-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: #e6edf5;
+  font-variant-numeric: tabular-nums;
+}
+.asset-val.gold {
+  color: #f3c64f;
+}
+
+.floating-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+.hero-enter-btn {
+  min-width: 210px;
+  padding: 13px 34px;
+  background: #f3c64f;
+  color: #12171e;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(243, 198, 79, 0.35);
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.hero-enter-btn:hover {
+  background: #ffd66b;
+  transform: translateY(-2px);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65), 0 0 18px rgba(243, 198, 79, 0.35);
+}
+.hero-enter-btn:active {
+  transform: translateY(0);
+}
+
+.controls-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(6, 9, 13, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.controls-modal {
+  width: min(440px, 92vw);
+  background: #12171e;
+  border: 1px solid #354352;
+  border-radius: 10px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
+  color: #e6edf5;
+}
+.cm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #242e39;
+  padding-bottom: 8px;
+}
+.cm-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #f3c64f;
+}
+.cm-close {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid #384656;
+  background: #1e2630;
+  color: #d6e0ea;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cm-close:hover {
+  border-color: #f3c64f;
+  color: #f3c64f;
 }
 
 .mia-banner {
@@ -492,24 +648,29 @@ onUnmounted(() => {
 .eyebrow {
   font-family: monospace;
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: #d9a441;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #f6c453;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
 }
 .game-title {
   margin: 0;
-  font-size: 32px;
-  line-height: 1.1;
+  font-size: 38px;
+  line-height: 1.08;
   font-weight: 900;
-  letter-spacing: 0.06em;
-  color: #f4f7f1;
-  text-shadow: 0 3px 0 #101612;
+  letter-spacing: 0.08em;
+  color: #f8faf6;
+  text-shadow:
+    0 3px 0 #101612,
+    0 6px 20px rgba(0, 0, 0, 0.78);
 }
 .op-portrait {
-  width: 68px;
-  height: 68px;
-  background: rgba(34, 46, 38, 0.85);
-  border: 2px solid #495d47;
+  width: 60px;
+  height: 60px;
+  background: rgba(16, 22, 18, 0.62);
+  backdrop-filter: blur(4px);
+  border: 1.5px solid rgba(217, 164, 65, 0.55);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -527,22 +688,31 @@ onUnmounted(() => {
 }
 
 .tab-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid rgba(134, 162, 128, 0.28);
+  padding: 0 2px;
 }
 .tab-btn {
-  padding: 7px 10px;
-  background: #141c17;
-  border: 2px solid #3d4f3b;
+  position: relative;
+  padding: 4px 2px 7px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
   color: #9eb09a;
   font-size: 13px;
   font-weight: 700;
+  letter-spacing: 0.04em;
   cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.tab-btn:hover {
+  color: #e2ede0;
 }
 .tab-btn.active {
-  background: rgba(217, 164, 65, 0.18);
-  border-color: #d9a441;
+  background: transparent;
+  border-bottom-color: #f6c453;
   color: #fef3c7;
 }
 
@@ -578,17 +748,25 @@ onUnmounted(() => {
 }
 
 .primary-btn {
+  position: relative;
   width: 100%;
-  padding: 12px 16px;
-  background: linear-gradient(180deg, #e0aa43 0%, #c08624 100%);
-  border: 2px solid #f6d37b;
+  padding: 11px 16px;
+  background: linear-gradient(180deg, #ecc058 0%, #c98c24 100%);
+  border: 1px solid #fae094;
   color: #16140d;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   cursor: pointer;
-  box-shadow: 0 3px 0 #5b3f10;
-  transition: transform 0.1s ease, filter 0.15s ease;
+  box-shadow: 0 3px 0 #5b3f10, 0 8px 22px rgba(217, 164, 65, 0.28);
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.1s ease;
+}
+.primary-btn::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  pointer-events: none;
 }
 .primary-btn:hover:not(:disabled) {
   filter: brightness(1.06);
@@ -701,5 +879,59 @@ onUnmounted(() => {
   font-family: monospace;
   font-size: 11px;
   font-weight: 700;
+}
+
+/* 手机横屏 / 矮屏 / 软键盘弹出适配：压缩头部与间距并允许滚动，保证注册提交按钮始终可见可点 */
+@media (max-height: 560px), (max-width: 480px) {
+  .title-shell {
+    padding: max(8px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    align-items: flex-start;
+  }
+  .title-stage {
+    gap: 8px;
+  }
+  .floating-hero {
+    gap: 10px;
+  }
+  .camp-card {
+    padding: 12px 14px;
+    gap: 9px;
+  }
+  .game-title {
+    font-size: 26px;
+  }
+  .eyebrow {
+    font-size: 9px;
+  }
+  .op-portrait {
+    width: 44px;
+    height: 44px;
+  }
+  .op-img {
+    width: 36px;
+    height: 36px;
+  }
+  .tab-btn {
+    padding: 3px 2px 5px;
+    font-size: 12px;
+  }
+  .auth-form {
+    gap: 7px;
+  }
+  .field {
+    gap: 2px;
+    font-size: 11px;
+  }
+  .field input {
+    padding: 7px 9px;
+    font-size: 16px;
+  }
+  .primary-btn {
+    padding: 9px 12px;
+    font-size: 14px;
+  }
+  .quick-bar {
+    padding-top: 6px;
+  }
 }
 </style>

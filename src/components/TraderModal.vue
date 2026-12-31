@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { WEAPON_BALLISTICS } from '@/config/gameConfig';
-import { useGameStore } from '@/core/gameStore';
+import { RARITY_CONFIG, RAID_COMBAT_CONFIG, WEAPON_BALLISTICS } from '@/config/gameConfig';
+import { useGameStore, getEffSize } from '@/core/gameStore';
 import { getAmmoTierDef } from '@/data/ammo';
 import { getArmorRepairFloor } from '@/data/armor';
-import { ITEM_CATALOG } from '@/data/items';
-import type { AmmoCaliber, ItemCategory, ItemDefinition } from '@/data/types';
+import { ITEM_CATALOG, getItemDef } from '@/data/items';
+import type { AmmoCaliber, EquipSlot, InventoryItem, ItemCategory, ItemDefinition } from '@/data/types';
 
 const props = defineProps<{
   embedded?: boolean;
@@ -27,7 +27,10 @@ function onShopItemDragStart(e: DragEvent, defId: string): void {
 }
 
 type ShopTab = 'weapon' | 'gear' | 'repair' | 'med' | 'ammo' | 'all';
+type RightTab = 'gear' | 'stash';
+
 const activeTab = ref<ShopTab>('weapon');
+const rightTab = ref<RightTab>('gear');
 
 const TABS: { key: ShopTab; label: string }[] = [
   { key: 'weapon', label: '枪械武器' },
@@ -46,8 +49,25 @@ const CALIBER_LABEL: Record<AmmoCaliber, string> = {
   sniper: '狙击枪子弹',
 };
 
+const GEAR_OVERLAY_SRC: Record<string, string> = {
+  gear_bag_tactical: '/assets/gear/bag_tactical.png',
+  gear_bag_heavy: '/assets/gear/bag_heavy.png',
+  gear_helmet_lv1: '/assets/gear/helmet_lv1.png',
+  gear_helmet_lv2: '/assets/gear/helmet_lv2.png',
+  gear_helmet_tactical: '/assets/gear/helmet_tactical.png',
+  gear_helmet_lv4: '/assets/gear/helmet_lv4.png',
+  gear_helmet_nvg: '/assets/gear/helmet_nvg.png',
+  gear_helmet_lv6: '/assets/gear/helmet_lv6.png',
+  gear_armor_lv1: '/assets/gear/armor_lv1.png',
+  gear_armor_lv2: '/assets/gear/armor_lv2.png',
+  gear_armor_kevlar: '/assets/gear/armor_kevlar.png',
+  gear_armor_lv4: '/assets/gear/armor_lv4.png',
+  gear_armor_heavy: '/assets/gear/armor_heavy.png',
+  gear_armor_lv6: '/assets/gear/armor_lv6.png',
+};
+
 const SHOP_ORDER = [
-  // Weapons (15)
+  'weapon_knife',
   'weapon_pistol',
   'weapon_glock',
   'weapon_revolver',
@@ -63,34 +83,29 @@ const SHOP_ORDER = [
   'weapon_m79',
   'weapon_dmr',
   'weapon_sniper',
-  // Helmets Lv.1 - Lv.6
   'helmet_lv1',
   'helmet_lv2',
   'helmet_tactical',
   'helmet_lv4',
   'helmet_nvg',
   'helmet_lv6',
-  // Body Armor Lv.1 - Lv.6
   'armor_lv1',
   'armor_lv2',
   'armor_kevlar',
   'armor_lv4',
   'armor_heavy',
   'armor_lv6',
-  // Backpacks
-  'bag_tactical',
-  'bag_heavy',
-  // Repair Kits Lv.1 - Lv.6
+  'bag_olive',
+  'bag_blue',
+  'bag_red',
   'repair_lv1',
   'repair_lv2',
   'repair_lv3',
   'repair_lv4',
   'repair_lv5',
   'repair_lv6',
-  // Medical
   'med_bandage',
   'med_ifak',
-  // 5 Caliber Ammo Sets
   'ammo_pistol_lv1',
   'ammo_pistol_lv2',
   'ammo_pistol_lv3',
@@ -136,6 +151,90 @@ const selectedBallistics = computed(() => {
   const key = selectedDef.value?.weaponStats?.ballisticsKey;
   return key ? WEAPON_BALLISTICS[key] : null;
 });
+
+const equippedHead = computed(() => (store.loadout.head ? getItemDef(store.loadout.head) : null));
+const equippedBody = computed(() => (store.loadout.body ? getItemDef(store.loadout.body) : null));
+const equippedBag = computed(() => (store.loadout.backpack ? getItemDef(store.loadout.backpack) : null));
+const equippedWeapon = computed(() => (store.loadout.weapon ? getItemDef(store.loadout.weapon) : null));
+
+const totalArmor = computed(() => {
+  const h = store.loadout.headArmor?.currentDurability ?? 0;
+  const b = store.loadout.bodyArmor?.currentDurability ?? 0;
+  return Math.round(h + b);
+});
+const maxArmor = computed(() => {
+  const h = store.loadout.headArmor?.maxDurability ?? 0;
+  const b = store.loadout.bodyArmor?.maxDurability ?? 0;
+  return Math.round(h + b);
+});
+const maxHp = computed(() => RAID_COMBAT_CONFIG.playerMaxHp);
+const armorSegCount = computed(() => Math.max(1, Math.ceil(maxArmor.value / 25)));
+const hpSegCount = computed(() => Math.max(1, Math.ceil(maxHp.value / 25)));
+function segFillPct(cur: number, idx: number, segSize = 25): number {
+  return Math.max(0, Math.min(100, ((cur - (idx - 1) * segSize) / segSize) * 100));
+}
+const armorTierLabel = computed(() => {
+  const hl = equippedHead.value?.armorLevel ?? 0;
+  const bl = equippedBody.value?.armorLevel ?? 0;
+  const best = Math.max(hl, bl);
+  return best > 0 ? `Lv.${best} 护甲` : '无护甲';
+});
+
+const dollWeaponStyle = computed(() => {
+  const def = equippedWeapon.value;
+  if (!def?.rigVisual) return {};
+  const scale = def.rigVisual.scale ?? 0.42;
+  const size = Math.round(96 * scale);
+  const isCompact = scale <= 0.3;
+  const offsetX = isCompact ? 20 : 6;
+  const offsetY = isCompact ? 2 : 5;
+  return {
+    left: `${Math.round(48 - size / 2 + offsetX)}px`,
+    top: `${Math.round(48 - size / 2 + offsetY)}px`,
+    width: `${size}px`,
+    height: `${size}px`,
+  };
+});
+
+const carryCellPx = 33;
+const stashCellPx = 28;
+
+function gridItemStyle(item: InventoryItem, cellPx: number): Record<string, string> {
+  const { w, h } = getEffSize(item.defId, Boolean(item.rotated));
+  return {
+    left: `${(item.gridX ?? 0) * cellPx}px`,
+    top: `${(item.gridY ?? 0) * cellPx}px`,
+    width: `${w * cellPx}px`,
+    height: `${h * cellPx}px`,
+  };
+}
+
+const shopNotice = ref('');
+let noticeTimer: number | null = null;
+function showNotice(msg: string): void {
+  shopNotice.value = msg;
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => {
+    shopNotice.value = '';
+  }, 1800);
+}
+
+function handleBuy(def: ItemDefinition): void {
+  if (store.roubles < def.baseValue) return;
+  store.buyItem(def.id);
+  showNotice(`已购买 ${def.shortName}`);
+}
+
+function handleSellStashItem(item: InventoryItem): void {
+  const def = getItemDef(item.defId);
+  if (store.sellContainerItem('stash', item.uid)) {
+    showNotice(`已出售 ${def.shortName} (+${(def.baseValue * item.quantity).toLocaleString()})`);
+  }
+}
+
+function handleUnequip(slot: EquipSlot): void {
+  store.unequipSlot(slot, 'stash');
+}
 </script>
 
 <template>
@@ -145,240 +244,463 @@ const selectedBallistics = computed(() => {
         <div class="head-left">
           <span v-if="!props.embedded" class="tag">TRADING POST</span>
           <h2>{{ props.embedded ? '黑市商店' : '黑市交易行' }}</h2>
+          <span v-if="shopNotice" class="shop-notice">{{ shopNotice }}</span>
         </div>
         <div class="head-right">
-          <span v-if="!props.embedded" class="balance">{{ store.roubles.toLocaleString() }}</span>
+          <span v-if="!props.embedded" class="balance">{{ store.roubles.toLocaleString() }} G</span>
           <span v-else class="drag-tip">拖入售出 · 拖出购买</span>
-          <button class="close-btn" @click="emit('close')">{{ props.embedded ? '返回整备' : '关闭' }}</button>
+          <button class="close-btn" @click="emit('close')">{{ props.embedded ? '返回整备' : '✕ 关闭' }}</button>
         </div>
       </header>
 
-      <!-- Embedded mode: horizontal category tabs at TOP -->
-      <nav v-if="props.embedded" class="cat-top-tabs">
-        <button
-          v-for="tab in TABS"
-          :key="tab.key"
-          class="cat-top-btn"
-          :class="{ active: activeTab === tab.key }"
-          @click="activeTab = tab.key"
-        >
-          {{ tab.label }}
-        </button>
-      </nav>
-
-      <!-- Drop-to-sell visual overlay when dragging warehouse item over shop -->
       <div v-if="props.embedded && props.sellHover" class="sell-drop-banner">
         <span>松开即可快速售出</span>
       </div>
 
-      <!-- Fixed-height layout: 2-column in embedded mode (matches screenshot), 3-column in modal -->
-      <div class="shop-body" :class="{ 'is-embedded': props.embedded }">
-        <!-- Left: Category Navigation (modal mode only) -->
-        <aside v-if="!props.embedded" class="cat-sidebar">
-          <button
-            v-for="tab in TABS"
-            :key="tab.key"
-            class="cat-btn"
-            :class="{ active: activeTab === tab.key }"
-            @click="activeTab = tab.key"
-          >
-            {{ tab.label }}
-          </button>
-        </aside>
-
-        <!-- Center: Clean Item Cards (Name + Icon + Price only) -->
-        <section class="cards-pane">
-          <div class="cards-grid" :class="{ 'is-embedded': props.embedded }">
-            <div
-              v-for="def in filteredItems"
-              :key="def.id"
-              class="clean-card"
-              :class="[`rarity-${def.rarity}`, { selected: selectedDef?.id === def.id }]"
-              draggable="true"
-              title="点击查看详情 · 拖到右侧仓库快速购买"
-              @click="selectedId = def.id"
-              @dragstart="onShopItemDragStart($event, def.id)"
-              @dragend="emit('buy-drag-end')"
+      <!-- TWO MODULES: Left (Trading Post + Item Detail) | Right (Personal Gear <-> Stash) -->
+      <div class="shop-two-col" :class="{ 'is-embedded': props.embedded }">
+        <!-- MODULE 1 (LEFT): Trading Post (tabs + grid + item details) -->
+        <section class="market-module">
+          <nav class="cat-top-tabs">
+            <button
+              v-for="tab in TABS"
+              :key="tab.key"
+              class="cat-top-btn"
+              :class="{ active: activeTab === tab.key }"
+              @click="activeTab = tab.key"
             >
-              <div class="c-name">{{ def.name }}</div>
-              <div class="c-media">
-                <img v-if="def.icon" :src="def.icon" class="pixel-art c-icon" />
-                <div v-else class="c-badge">
-                  {{
-                    def.ammoLevel
-                      ? `${def.shortName}`
-                      : def.repairTier
-                        ? `Lv.${def.repairTier} 甲修`
-                        : def.shortName
-                  }}
+              {{ tab.label }}
+            </button>
+          </nav>
+
+          <div class="market-inner">
+            <div class="cards-pane">
+              <div class="cards-grid">
+                <div
+                  v-for="def in filteredItems"
+                  :key="def.id"
+                  class="clean-card"
+                  :class="[`rarity-${def.rarity}`, { selected: selectedDef?.id === def.id }]"
+                  draggable="true"
+                  title="单击查看详情 · 双击快速购买"
+                  @click="selectedId = def.id"
+                  @dblclick="handleBuy(def)"
+                  @dragstart="onShopItemDragStart($event, def.id)"
+                  @dragend="emit('buy-drag-end')"
+                >
+                  <div class="c-name">{{ def.name }}</div>
+                  <div class="c-media">
+                    <img v-if="def.icon" :src="def.icon" class="pixel-art c-icon" />
+                    <div v-else class="c-badge">{{ def.shortName }}</div>
+                  </div>
+                  <div class="c-price">{{ def.baseValue.toLocaleString() }}</div>
                 </div>
               </div>
-              <div class="c-price">{{ def.baseValue.toLocaleString() }}</div>
             </div>
+
+            <aside v-if="selectedDef" class="detail-pane">
+              <div class="d-title-row">
+                <h3 :style="{ color: RARITY_CONFIG[selectedDef.rarity].color }">{{ selectedDef.name }}</h3>
+                <span class="d-size">{{ selectedDef.gridW }}×{{ selectedDef.gridH }}格 · {{ selectedDef.weightKg }}kg</span>
+              </div>
+
+              <div class="d-preview">
+                <img v-if="selectedDef.icon" :src="selectedDef.icon" class="pixel-art d-img" />
+                <div v-else class="d-badge">{{ selectedDef.shortName }}</div>
+              </div>
+
+              <p class="d-desc">{{ selectedDef.description }}</p>
+
+              <div v-if="selectedBallistics" class="stats-block">
+                <div class="stat-bar-row">
+                  <div class="sb-top">
+                    <span>基础伤害</span>
+                    <strong>{{ selectedBallistics.pelletDamage ?? selectedBallistics.damage }}</strong>
+                  </div>
+                  <div class="sb-track">
+                    <div
+                      class="sb-fill"
+                      :style="{ width: `${Math.min(100, selectedBallistics.pelletDamage ?? selectedBallistics.damage)}%` }"
+                    ></div>
+                  </div>
+                </div>
+                <div class="stat-bar-row">
+                  <div class="sb-top">
+                    <span>优势射程</span>
+                    <strong>{{ selectedBallistics.maxRangeM }} 米</strong>
+                  </div>
+                  <div class="sb-track">
+                    <div
+                      class="sb-fill"
+                      :style="{ width: `${Math.min(100, (selectedBallistics.maxRangeM / 70) * 100)}%` }"
+                    ></div>
+                  </div>
+                </div>
+                <div class="stat-bar-row">
+                  <div class="sb-top">
+                    <span>腰射精度</span>
+                    <strong>{{ Math.round((1 - Math.min(0.9, selectedBallistics.hipSpread)) * 100) }}</strong>
+                  </div>
+                  <div class="sb-track">
+                    <div
+                      class="sb-fill"
+                      :style="{ width: `${Math.round((1 - Math.min(0.9, selectedBallistics.hipSpread)) * 100)}%` }"
+                    ></div>
+                  </div>
+                </div>
+                <div class="stat-bar-row">
+                  <div class="sb-top">
+                    <span>瞄射精度</span>
+                    <strong>{{ Math.round((1 - Math.min(0.9, selectedBallistics.aimSpread)) * 100) }}</strong>
+                  </div>
+                  <div class="sb-track">
+                    <div
+                      class="sb-fill"
+                      :style="{ width: `${Math.round((1 - Math.min(0.9, selectedBallistics.aimSpread)) * 100)}%` }"
+                    ></div>
+                  </div>
+                </div>
+                <div class="kv-list">
+                  <div class="kv-row"><span>射速</span><strong>{{ Math.round(60000 / selectedBallistics.fireIntervalMs) }} 发/分</strong></div>
+                  <div class="kv-row"><span>弹匣容量</span><strong>{{ selectedBallistics.infiniteAmmo ? '无限' : `${selectedBallistics.magSize} 发` }}</strong></div>
+                  <div class="kv-row"><span>开火模式</span><strong>{{ selectedBallistics.fireMode === 'auto' ? '全自动' : '半自动' }}</strong></div>
+                  <div class="kv-row"><span>弹道初速</span><strong>{{ selectedBallistics.bulletSpeedMps }} 米/秒</strong></div>
+                  <div class="kv-row"><span>移速惩罚</span><strong>-{{ Math.round(selectedBallistics.moveSpeedPenalty * 100) }}%</strong></div>
+                  <div class="kv-row"><span>适用口径</span><strong>{{ selectedDef.ammoCaliber ? CALIBER_LABEL[selectedDef.ammoCaliber] : '无需弹药' }}</strong></div>
+                </div>
+              </div>
+
+              <div v-else-if="selectedDef.armorLevel" class="kv-list">
+                <div class="kv-row"><span>防护等级</span><strong>Lv.{{ selectedDef.armorLevel }} 护甲</strong></div>
+                <div class="kv-row"><span>初始最大耐久</span><strong>{{ selectedDef.armorBonus }}</strong></div>
+                <div class="kv-row"><span>最低维修下限</span><strong>{{ getArmorRepairFloor(selectedDef.armorLevel) }} (30%)</strong></div>
+              </div>
+
+              <div v-else-if="selectedDef.ammoLevel" class="kv-list">
+                <div class="kv-row"><span>适用枪械</span><strong>{{ selectedDef.ammoCaliber ? CALIBER_LABEL[selectedDef.ammoCaliber] : '通用' }}</strong></div>
+                <div class="kv-row"><span>穿甲等级</span><strong>Lv.{{ selectedDef.ammoLevel }} 穿甲</strong></div>
+                <div class="kv-row"><span>伤害倍率</span><strong>×{{ getAmmoTierDef(selectedDef.ammoLevel).damageMultiplier }}</strong></div>
+              </div>
+
+              <div v-else class="kv-list">
+                <div v-if="selectedDef.repairTier" class="kv-row"><span>甲修等级</span><strong>Lv.{{ selectedDef.repairTier }}</strong></div>
+                <div v-if="selectedDef.repairStock" class="kv-row"><span>维修存量</span><strong>{{ selectedDef.repairStock }} 点</strong></div>
+                <div v-if="selectedDef.healAmount" class="kv-row"><span>生命恢复</span><strong>+{{ selectedDef.healAmount }} HP</strong></div>
+                <div v-if="selectedDef.bagCols" class="kv-row"><span>携行容量</span><strong>{{ selectedDef.bagCols }}×{{ selectedDef.bagRows }} 格</strong></div>
+                <div v-if="selectedDef.category === 'weapon' && selectedDef.weaponStats" class="kv-row">
+                  <span>近战伤害</span><strong>{{ selectedDef.weaponStats.damage }}</strong>
+                </div>
+              </div>
+
+              <button
+                class="buy-btn"
+                :disabled="store.roubles < selectedDef.baseValue"
+                @click="handleBuy(selectedDef)"
+              >
+                购买商品 · {{ selectedDef.baseValue.toLocaleString() }}
+              </button>
+            </aside>
           </div>
         </section>
 
-        <!-- Right: Detailed Stats & Purchase Panel -->
-        <aside v-if="selectedDef" class="detail-pane">
-          <div class="d-title-row">
-            <h3 :class="`text-${selectedDef.rarity}`">{{ selectedDef.name }}</h3>
-            <span class="d-size">{{ selectedDef.gridW }}×{{ selectedDef.gridH }}格 · {{ selectedDef.weightKg }}kg</span>
+        <!-- MODULE 2 (RIGHT): Personal Gear <-> Stash toggle (matches Hideout gear panel) -->
+        <aside v-if="!props.embedded" class="right-module">
+          <div class="right-switch-head">
+            <button
+              type="button"
+              class="rs-btn"
+              :class="{ active: rightTab === 'gear' }"
+              @click="rightTab = 'gear'"
+            >
+              个人装备
+            </button>
+            <button
+              type="button"
+              class="rs-btn"
+              :class="{ active: rightTab === 'stash' }"
+              @click="rightTab = 'stash'"
+            >
+              仓库 ({{ store.stashCols }}×{{ store.stashRows }})
+            </button>
           </div>
 
-          <div class="d-preview">
-            <img v-if="selectedDef.icon" :src="selectedDef.icon" class="pixel-art d-img" />
-            <div v-else class="d-badge">{{ selectedDef.shortName }}</div>
-          </div>
+          <!-- Personal Gear (matches Hideout gear-only panel) -->
+          <div v-if="rightTab === 'gear'" class="gear-view">
+            <div class="gear-panel-head">
+              <span>角色整备</span>
+              <span class="armor-chip">{{ armorTierLabel }}</span>
+            </div>
 
-          <p class="d-desc">{{ selectedDef.description }}</p>
-
-          <!-- Weapon Ballistics Bars (Delta Force style) -->
-          <div v-if="selectedBallistics" class="stats-block">
-            <div class="stat-bar-row">
-              <div class="sb-top">
-                <span>基础伤害</span>
-                <strong>{{ selectedBallistics.pelletDamage ?? selectedBallistics.damage }}</strong>
+            <div class="operator-stage">
+              <div class="div-vitals">
+                <div class="dv-row">
+                  <span class="dv-lbl arm">ARM</span>
+                  <div
+                    class="dv-segs"
+                    :style="{
+                      gridTemplateColumns: `repeat(${armorSegCount}, minmax(0, 1fr))`,
+                      gap: armorSegCount > 10 ? '2px' : '4px',
+                    }"
+                  >
+                    <div v-for="i in armorSegCount" :key="`a-${i}`" class="dv-seg arm">
+                      <div
+                        class="dv-seg-fill arm"
+                        :style="{ width: `${maxArmor > 0 ? segFillPct(totalArmor, i, 25) : 0}%` }"
+                      ></div>
+                    </div>
+                  </div>
+                  <span class="dv-num arm">{{ totalArmor }}</span>
+                </div>
+                <div class="dv-row">
+                  <span class="dv-lbl hp">HP</span>
+                  <div
+                    class="dv-segs"
+                    :style="{
+                      gridTemplateColumns: `repeat(${hpSegCount}, minmax(0, 1fr))`,
+                      gap: hpSegCount > 10 ? '2px' : '4px',
+                    }"
+                  >
+                    <div v-for="i in hpSegCount" :key="`h-${i}`" class="dv-seg hp">
+                      <div
+                        class="dv-seg-fill hp"
+                        :style="{ width: `${segFillPct(maxHp, i, 25)}%` }"
+                      ></div>
+                    </div>
+                  </div>
+                  <span class="dv-num hp">{{ maxHp }}</span>
+                </div>
               </div>
-              <div class="sb-track">
+
+              <div class="stage-body">
+                <div class="pd-side-col">
+                  <div
+                    class="pd-slot"
+                    :title="equippedHead ? `${equippedHead.name}（双击卸下）` : '头盔槽（空）'"
+                    @dblclick="equippedHead && handleUnequip('head')"
+                  >
+                    <span class="slot-title">头盔</span>
+                    <div class="pd-icon">
+                      <img v-if="equippedHead?.icon" :src="equippedHead.icon" class="pixel-art slot-img" />
+                      <span v-else class="slot-empty">+</span>
+                    </div>
+                    <div class="pd-name" :class="{ empty: !equippedHead }">
+                      {{ equippedHead ? equippedHead.shortName : '未装备' }}
+                    </div>
+                  </div>
+
+                  <div
+                    class="pd-slot"
+                    :title="equippedBag ? `${equippedBag.name}（双击卸下）` : '背包槽（空）'"
+                    @dblclick="equippedBag && handleUnequip('backpack')"
+                  >
+                    <span class="slot-title">背包</span>
+                    <div class="pd-icon">
+                      <img v-if="equippedBag?.icon" :src="equippedBag.icon" class="pixel-art slot-img" />
+                      <span v-else class="slot-empty">+</span>
+                    </div>
+                    <div class="pd-name" :class="{ empty: !equippedBag }">
+                      {{ equippedBag ? equippedBag.shortName : '未装备' }}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="stage-doll-center">
+                  <div class="paper-doll">
+                    <img
+                      v-if="equippedBag?.rigVisual && GEAR_OVERLAY_SRC[equippedBag.rigVisual.textureKey]"
+                      :src="GEAR_OVERLAY_SRC[equippedBag.rigVisual.textureKey]"
+                      class="doll-bag pixel-art"
+                    />
+                    <div
+                      class="doll-base pixel-art"
+                      :style="{
+                        backgroundImage: `url('${store.activeOperatorDef.standSrc ?? store.activeOperatorDef.sheetSrc}')`,
+                        backgroundSize: store.activeOperatorDef.standSrc ? 'contain' : '384px 96px',
+                      }"
+                    ></div>
+                    <img
+                      v-if="equippedBody?.rigVisual && !store.activeOperatorDef.standSrc && GEAR_OVERLAY_SRC[equippedBody.rigVisual.textureKey]"
+                      :src="GEAR_OVERLAY_SRC[equippedBody.rigVisual.textureKey]"
+                      class="doll-layer pixel-art"
+                    />
+                    <img
+                      v-if="equippedHead?.rigVisual && !store.activeOperatorDef.standSrc && GEAR_OVERLAY_SRC[equippedHead.rigVisual.textureKey]"
+                      :src="GEAR_OVERLAY_SRC[equippedHead.rigVisual.textureKey]"
+                      class="doll-layer doll-head pixel-art"
+                    />
+                    <img
+                      v-if="equippedWeapon?.icon"
+                      :src="equippedWeapon.icon"
+                      class="doll-weapon pixel-art"
+                      :class="{ 'is-knife': equippedWeapon.id === 'weapon_knife' }"
+                      :style="equippedWeapon.id === 'weapon_knife' ? undefined : dollWeaponStyle"
+                    />
+                  </div>
+                  <span class="stage-op-tag">{{ store.activeOperatorDef.name }}</span>
+                </div>
+
+                <div class="pd-side-col">
+                  <div
+                    class="pd-slot"
+                    :title="equippedBody ? `${equippedBody.name}（双击卸下）` : '护甲槽（空）'"
+                    @dblclick="equippedBody && handleUnequip('body')"
+                  >
+                    <span class="slot-title">护甲</span>
+                    <div class="pd-icon">
+                      <img v-if="equippedBody?.icon" :src="equippedBody.icon" class="pixel-art slot-img" />
+                      <span v-else class="slot-empty">+</span>
+                    </div>
+                    <div class="pd-name" :class="{ empty: !equippedBody }">
+                      {{ equippedBody ? equippedBody.shortName : '未装备' }}
+                    </div>
+                  </div>
+
+                  <div
+                    class="pd-slot"
+                    :title="equippedWeapon ? `${equippedWeapon.name}（双击卸下）` : '主武器槽（空）'"
+                    @dblclick="equippedWeapon && handleUnequip('weapon')"
+                  >
+                    <span class="slot-title">主武器</span>
+                    <div class="pd-icon">
+                      <img v-if="equippedWeapon?.icon" :src="equippedWeapon.icon" class="pixel-art slot-img" />
+                      <span v-else class="slot-empty">+</span>
+                    </div>
+                    <div class="pd-name" :class="{ empty: !equippedWeapon }">
+                      {{ equippedWeapon ? equippedWeapon.shortName : '未装备' }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="carry-split">
+              <div class="bag-section flex-1 pocket-panel">
+                <div class="bag-head"><span class="safe-lbl">随身口袋 (5×1)</span></div>
+                <div class="bag-grid-wrap">
+                  <div
+                    class="bag-grid"
+                    :style="{
+                      width: `${store.pocketCols * carryCellPx}px`,
+                      height: `${store.pocketRows * carryCellPx}px`,
+                      gridTemplateColumns: `repeat(${store.pocketCols}, ${carryCellPx}px)`,
+                      gridTemplateRows: `repeat(${store.pocketRows}, ${carryCellPx}px)`,
+                    }"
+                  >
+                    <div v-for="idx in store.pocketCols * store.pocketRows" :key="idx" class="bag-cell"></div>
+                    <div
+                      v-for="item in store.pockets"
+                      :key="item.uid"
+                      class="grid-item"
+                      :class="`rarity-${getItemDef(item.defId).rarity}`"
+                      :style="gridItemStyle(item, carryCellPx)"
+                      :title="getItemDef(item.defId).name"
+                    >
+                      <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
+                      <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bag-section safe-box-panel">
+                <div class="bag-head"><span class="safe-lbl">安全箱 ({{ store.safeCols }}×{{ store.safeRows }})</span></div>
+                <div class="bag-grid-wrap">
+                  <div
+                    class="bag-grid safe-border"
+                    :style="{
+                      width: `${store.safeCols * carryCellPx}px`,
+                      height: `${store.safeRows * carryCellPx}px`,
+                      gridTemplateColumns: `repeat(${store.safeCols}, ${carryCellPx}px)`,
+                      gridTemplateRows: `repeat(${store.safeRows}, ${carryCellPx}px)`,
+                    }"
+                  >
+                    <div v-for="idx in store.safeCols * store.safeRows" :key="idx" class="bag-cell"></div>
+                    <div
+                      v-for="item in store.safeBox"
+                      :key="item.uid"
+                      class="grid-item"
+                      :class="`rarity-${getItemDef(item.defId).rarity}`"
+                      :style="gridItemStyle(item, carryCellPx)"
+                      :title="getItemDef(item.defId).name"
+                    >
+                      <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
+                      <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="equippedBag" class="bag-section">
+              <div class="bag-head">
+                <span>{{ equippedBag.shortName }} ({{ store.bagCols }}×{{ store.bagRows }})</span>
+              </div>
+              <div class="bag-grid-wrap">
                 <div
-                  class="sb-fill"
+                  class="bag-grid"
                   :style="{
-                    width: `${Math.min(100, (selectedBallistics.pelletDamage ?? selectedBallistics.damage))}%`,
+                    width: `${store.bagCols * carryCellPx}px`,
+                    height: `${store.bagRows * carryCellPx}px`,
+                    gridTemplateColumns: `repeat(${store.bagCols}, ${carryCellPx}px)`,
+                    gridTemplateRows: `repeat(${store.bagRows}, ${carryCellPx}px)`,
                   }"
-                ></div>
+                >
+                  <div v-for="idx in store.bagCols * store.bagRows" :key="idx" class="bag-cell"></div>
+                  <div
+                    v-for="item in store.raidBackpack"
+                    :key="item.uid"
+                    class="grid-item"
+                    :class="`rarity-${getItemDef(item.defId).rarity}`"
+                    :style="gridItemStyle(item, carryCellPx)"
+                    :title="getItemDef(item.defId).name"
+                  >
+                    <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
+                    <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
+                  </div>
+                </div>
               </div>
             </div>
+          </div>
 
-            <div class="stat-bar-row">
-              <div class="sb-top">
-                <span>优势射程</span>
-                <strong>{{ selectedBallistics.maxRangeM }} 米</strong>
-              </div>
-              <div class="sb-track">
+          <!-- Stash Grid (Click/Right-click to Sell) -->
+          <div v-else class="stash-view">
+            <div class="stash-tip-row">
+              <span>点击/右键物品快速出售</span>
+              <span class="balance-mini">{{ store.stash.length }} 件</span>
+            </div>
+            <div class="stash-scroll">
+              <div
+                class="stash-grid"
+                :style="{
+                  width: `${store.stashCols * stashCellPx}px`,
+                  height: `${store.stashRows * stashCellPx}px`,
+                  gridTemplateColumns: `repeat(${store.stashCols}, ${stashCellPx}px)`,
+                  gridTemplateRows: `repeat(${store.stashRows}, ${stashCellPx}px)`,
+                }"
+              >
+                <div v-for="idx in store.stashCols * store.stashRows" :key="idx" class="bag-cell"></div>
                 <div
-                  class="sb-fill"
-                  :style="{ width: `${Math.min(100, (selectedBallistics.maxRangeM / 70) * 100)}%` }"
-                ></div>
-              </div>
-            </div>
-
-            <div class="stat-bar-row">
-              <div class="sb-top">
-                <span>腰射精度</span>
-                <strong>{{ Math.round((1 - Math.min(0.9, selectedBallistics.hipSpread)) * 100) }}</strong>
-              </div>
-              <div class="sb-track">
-                <div
-                  class="sb-fill"
-                  :style="{
-                    width: `${Math.round((1 - Math.min(0.9, selectedBallistics.hipSpread)) * 100)}%`,
-                  }"
-                ></div>
-              </div>
-            </div>
-
-            <div class="stat-bar-row">
-              <div class="sb-top">
-                <span>瞄射精度</span>
-                <strong>{{ Math.round((1 - Math.min(0.9, selectedBallistics.aimSpread)) * 100) }}</strong>
-              </div>
-              <div class="sb-track">
-                <div
-                  class="sb-fill"
-                  :style="{
-                    width: `${Math.round((1 - Math.min(0.9, selectedBallistics.aimSpread)) * 100)}%`,
-                  }"
-                ></div>
-              </div>
-            </div>
-
-            <div class="kv-list">
-              <div class="kv-row">
-                <span>射速</span>
-                <strong>{{ Math.round(60000 / selectedBallistics.fireIntervalMs) }} 发/分</strong>
-              </div>
-              <div class="kv-row">
-                <span>弹匣容量</span>
-                <strong>{{ selectedBallistics.infiniteAmmo ? '无限' : `${selectedBallistics.magSize} 发` }}</strong>
-              </div>
-              <div class="kv-row">
-                <span>开火模式</span>
-                <strong>{{ selectedBallistics.fireMode === 'auto' ? '全自动' : '半自动' }}</strong>
-              </div>
-              <div class="kv-row">
-                <span>弹道初速</span>
-                <strong>{{ selectedBallistics.bulletSpeedMps }} 米/秒</strong>
-              </div>
-              <div class="kv-row">
-                <span>移速惩罚</span>
-                <strong>-{{ Math.round(selectedBallistics.moveSpeedPenalty * 100) }}%</strong>
-              </div>
-              <div class="kv-row">
-                <span>适用口径</span>
-                <strong>{{ selectedDef.ammoCaliber ? CALIBER_LABEL[selectedDef.ammoCaliber] : '无需弹药' }}</strong>
+                  v-for="item in store.stash"
+                  :key="item.uid"
+                  class="grid-item stash-sellable"
+                  :class="`rarity-${getItemDef(item.defId).rarity}`"
+                  :style="gridItemStyle(item, stashCellPx)"
+                  :title="`${getItemDef(item.defId).name} · 双击/右键出售 (+${(getItemDef(item.defId).baseValue * item.quantity).toLocaleString()})`"
+                  @dblclick.stop="handleSellStashItem(item)"
+                  @contextmenu.prevent.stop="handleSellStashItem(item)"
+                >
+                  <img
+                    v-if="getItemDef(item.defId).icon"
+                    :src="getItemDef(item.defId).icon"
+                    class="pixel-art g-icon"
+                    :class="{ 'img-rot': item.rotated }"
+                  />
+                  <span v-else class="g-cat">{{ getItemDef(item.defId).shortName }}</span>
+                  <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
+                </div>
               </div>
             </div>
           </div>
-
-          <!-- Armor / Helmet Stats -->
-          <div v-else-if="selectedDef.armorLevel" class="kv-list">
-            <div class="kv-row">
-              <span>防护等级</span>
-              <strong>Lv.{{ selectedDef.armorLevel }} 护甲</strong>
-            </div>
-            <div class="kv-row">
-              <span>初始最大耐久</span>
-              <strong>{{ selectedDef.armorBonus }}</strong>
-            </div>
-            <div class="kv-row">
-              <span>最低维修下限</span>
-              <strong>{{ getArmorRepairFloor(selectedDef.armorLevel) }} (30%)</strong>
-            </div>
-          </div>
-
-          <!-- Ammo Stats -->
-          <div v-else-if="selectedDef.ammoLevel" class="kv-list">
-            <div class="kv-row">
-              <span>适用枪械</span>
-              <strong>{{ selectedDef.ammoCaliber ? CALIBER_LABEL[selectedDef.ammoCaliber] : '通用' }}</strong>
-            </div>
-            <div class="kv-row">
-              <span>穿甲等级</span>
-              <strong>Lv.{{ selectedDef.ammoLevel }} 穿甲</strong>
-            </div>
-            <div class="kv-row">
-              <span>伤害倍率</span>
-              <strong>×{{ getAmmoTierDef(selectedDef.ammoLevel).damageMultiplier }}</strong>
-            </div>
-          </div>
-
-          <!-- Repair Kit / Med / Backpack Stats -->
-          <div v-else class="kv-list">
-            <div v-if="selectedDef.repairTier" class="kv-row">
-              <span>甲修等级</span>
-              <strong>Lv.{{ selectedDef.repairTier }}</strong>
-            </div>
-            <div v-if="selectedDef.repairStock" class="kv-row">
-              <span>维修存量</span>
-              <strong>{{ selectedDef.repairStock }} 点</strong>
-            </div>
-            <div v-if="selectedDef.healAmount" class="kv-row">
-              <span>生命恢复</span>
-              <strong>+{{ selectedDef.healAmount }} HP</strong>
-            </div>
-            <div v-if="selectedDef.bagCols" class="kv-row">
-              <span>携行容量</span>
-              <strong>{{ selectedDef.bagCols }}×{{ selectedDef.bagRows }} 格</strong>
-            </div>
-          </div>
-
-          <button
-            class="buy-btn"
-            :disabled="store.roubles < selectedDef.baseValue"
-            @click="store.buyItem(selectedDef.id)"
-          >
-            购买商品 · {{ selectedDef.baseValue.toLocaleString() }}
-          </button>
         </aside>
       </div>
     </div>
@@ -390,117 +712,145 @@ const selectedBallistics = computed(() => {
   position: fixed;
   inset: 0;
   padding: clamp(8px, 1.5vh, 16px);
-  background: rgba(6, 8, 12, 0.84);
+  background: rgba(6, 9, 13, 0.82);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  z-index: 80;
 }
 .shop-modal {
-  width: min(1060px, 96vw);
-  height: min(620px, calc(100dvh - 16px));
-  max-height: calc(100dvh - 16px);
-  background: rgba(11, 14, 19, 0.95);
-  border: 1px solid rgba(175, 192, 212, 0.24);
-  border-top: 2px solid #ff7a00;
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  padding: 12px 14px;
+  width: min(1140px, 97vw);
+  height: min(630px, calc(100dvh - 32px));
+  background: #12171e;
+  border: 1px solid #354352;
+  border-radius: 10px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  color: #e8eef5;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+  color: #e6edf5;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
 }
 .shop-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid #262e38;
+  border-bottom: 1px solid #242e39;
   padding-bottom: 10px;
   flex-shrink: 0;
 }
-.head-left { display: flex; align-items: center; gap: 10px; }
+.head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tag {
-  background: rgba(255, 122, 0, 0.16);
-  color: #ff9529;
-  border: 1px solid rgba(255, 122, 0, 0.5);
+  background: #1e2c3a;
+  color: #7eb8f5;
+  border: 1px solid #4f88c6;
+  border-radius: 4px;
   font-family: monospace;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
   padding: 2px 6px;
 }
-.shop-head h2 { margin: 0; font-size: 17px; letter-spacing: 0.04em; }
-.head-right { display: flex; align-items: center; gap: 12px; }
-.balance { font-size: 16px; font-weight: 800; color: #ff9529; font-variant-numeric: tabular-nums; }
+.shop-head h2 { margin: 0; font-size: 16px; color: #f3c64f; letter-spacing: 0.02em; }
+.shop-notice {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7ee3ad;
+  background: rgba(94, 242, 157, 0.12);
+  border: 1px solid rgba(94, 242, 157, 0.45);
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+.head-right { display: flex; align-items: center; gap: 10px; }
+.balance { font-size: 15px; font-weight: 800; color: #f3c64f; font-variant-numeric: tabular-nums; }
 .close-btn {
-  background: rgba(18, 23, 30, 0.9);
-  color: #e4e8ec;
-  border: 1px solid rgba(175, 192, 212, 0.24);
-  padding: 6px 12px;
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid #384656;
+  background: #1e2630;
+  color: #d6e0ea;
+  font-size: 12px;
   cursor: pointer;
 }
-.close-btn:hover { border-color: #ff7a00; color: #ff9529; }
-.shop-body {
-  display: grid;
-  grid-template-columns: 145px 1fr 295px;
-  gap: 12px;
+.close-btn:hover { border-color: #f3c64f; color: #f3c64f; }
+
+/* TWO MODULES: Left (Personal Gear <-> Stash) | Right (Trading Post + Item Detail) */
+.shop-two-col {
   flex: 1;
   min-height: 0;
+  display: grid;
+  grid-template-columns: 316px minmax(0, 1fr);
+  gap: 10px;
 }
-.cat-sidebar {
+
+/* MODULE 1: Trading Post */
+.market-module {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  background: rgba(10, 12, 16, 0.9);
-  border: 1px solid rgba(175, 192, 212, 0.18);
-  padding: 8px;
+  gap: 7px;
+  min-height: 0;
+  min-width: 0;
 }
-.cat-btn {
-  text-align: left;
-  background: transparent;
-  color: #96a2b0;
-  border: 1px solid transparent;
-  border-left: 2px solid transparent;
-  padding: 9px 10px;
-  font-size: 13px;
-  font-weight: 600;
+.cat-top-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.cat-top-btn {
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8a97a6;
+  background: #171e26;
+  border: 1px solid #28323f;
+  border-radius: 6px;
+  white-space: nowrap;
   cursor: pointer;
 }
-.cat-btn:hover { background: rgba(255, 122, 0, 0.08); color: #e8eef5; }
-.cat-btn.active {
-  background: rgba(255, 122, 0, 0.14);
-  border-color: rgba(255, 122, 0, 0.45);
-  border-left: 3px solid #ff7a00;
-  color: #ff9529;
+.cat-top-btn:hover { color: #e6edf5; border-color: #4f88c6; }
+.cat-top-btn.active {
+  color: #ffffff;
+  border-color: #4f88c6;
+  background: #1e2c3a;
+}
+.market-inner {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 256px;
+  gap: 8px;
 }
 .cards-pane {
   overflow-y: auto;
-  background: rgba(10, 12, 16, 0.9);
-  border: 1px solid rgba(175, 192, 212, 0.18);
-  padding: 10px;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 8px;
+  padding: 8px;
   min-height: 0;
 }
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
 }
 .clean-card {
-  background: rgba(16, 20, 27, 0.92);
-  border: 1px solid rgba(175, 192, 212, 0.2);
-  padding: 8px 10px;
-  height: 112px;
+  background: #161d25;
+  border: 1px solid #26313d;
+  border-radius: 6px;
+  padding: 7px 8px;
+  height: 98px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
-.clean-card:hover { background: #1b222b; }
+.clean-card:hover { background: #1e2630; }
 .clean-card.selected {
-  border-color: #5ef29d !important;
-  background: #162620;
+  border-color: #f3c64f !important;
+  background: #1e2c3a;
 }
 .clean-card.rarity-common { border-left: 3px solid #d8dee6; }
 .clean-card.rarity-uncommon { border-left: 3px solid #2ecc71; }
@@ -508,259 +858,274 @@ const selectedBallistics = computed(() => {
 .clean-card.rarity-epic { border-left: 3px solid #b469ff; }
 .clean-card.rarity-legendary { border-left: 3px solid #f3c64f; }
 .clean-card.rarity-mythic { border-left: 3px solid #ff4d4f; }
-.c-name {
-  font-size: 12px;
-  font-weight: 600;
-  color: #e4e8ec;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.c-media {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.c-icon { width: 54px; height: 54px; object-fit: contain; }
-.c-badge {
-  background: #1d252f;
-  border: 1px solid #33404f;
-  border-radius: 4px;
-  padding: 6px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  color: #f3c64f;
-}
-.c-price {
-  text-align: right;
-  font-size: 12px;
-  font-weight: 700;
-  color: #f3c64f;
-}
+.c-name { font-size: 11.5px; font-weight: 700; color: #e4e8ec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-media { flex: 1; display: flex; align-items: center; justify-content: center; }
+.c-icon { width: 46px; height: 46px; object-fit: contain; }
+.c-badge { background: #1d252f; border: 1px solid #33404f; padding: 4px 7px; font-size: 11px; font-weight: 700; color: #f3c64f; }
+.c-price { text-align: right; font-size: 11.5px; font-weight: 800; color: #f3c64f; font-variant-numeric: tabular-nums; }
+
 .detail-pane {
-  background: #0e1217;
-  border: 1px solid #27303b;
-  border-radius: 6px;
-  padding: 10px 11px;
+  background: #161d25;
+  border: 1px solid #26313d;
+  border-radius: 8px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   overflow-y: auto;
   min-height: 0;
 }
 .d-title-row { display: flex; flex-direction: column; gap: 2px; }
-.d-title-row h3 { margin: 0; font-size: 15px; }
-.text-uncommon { color: #5ef29d; }
-.text-rare { color: #5dade2; }
-.text-epic { color: #c88cff; }
-.text-legendary { color: #f3c64f; }
-.text-mythic { color: #ff6b6b; }
-.d-size { font-size: 11px; color: #7e8a98; }
+.d-title-row h3 { margin: 0; font-size: 14.5px; }
+.d-size { font-size: 10.5px; color: #7e8a98; }
 .d-preview {
-  height: 66px;
+  height: 58px;
   background: #141920;
   border: 1px solid #262e38;
-  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
-.d-img { width: 58px; height: 58px; object-fit: contain; }
-.d-badge { font-size: 15px; font-weight: 800; color: #f3c64f; }
-.d-desc { margin: 0; font-size: 11px; color: #8d99a8; line-height: 1.4; }
-.stats-block { display: flex; flex-direction: column; gap: 7px; }
-.stat-bar-row { display: flex; flex-direction: column; gap: 3px; }
-.sb-top { display: flex; justify-content: space-between; font-size: 11px; color: #aeb8c4; }
-.sb-track { height: 5px; background: #1d242d; border-radius: 3px; overflow: hidden; }
+.d-img { width: 50px; height: 50px; object-fit: contain; }
+.d-badge { font-size: 14px; font-weight: 800; color: #f3c64f; }
+.d-desc { margin: 0; font-size: 10.5px; color: #8d99a8; line-height: 1.4; }
+.stats-block { display: flex; flex-direction: column; gap: 6px; }
+.stat-bar-row { display: flex; flex-direction: column; gap: 2px; }
+.sb-top { display: flex; justify-content: space-between; font-size: 10.5px; color: #aeb8c4; }
+.sb-track { height: 4px; background: #1d242d; overflow: hidden; }
 .sb-fill { height: 100%; background: #8da4be; }
-.kv-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  border-top: 1px solid #222932;
-  padding-top: 8px;
-}
-.kv-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: #8f9ba8;
-}
+.kv-list { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #222932; padding-top: 6px; }
+.kv-row { display: flex; justify-content: space-between; font-size: 10.5px; color: #8f9ba8; }
 .kv-row strong { color: #e4e8ec; }
 .buy-btn {
   margin-top: auto;
-  padding: 11px;
+  padding: 10px;
   background: linear-gradient(180deg, #f3c64f 0%, #d4a12a 100%);
   color: #161105;
   border: none;
-  border-radius: 6px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   cursor: pointer;
 }
 .buy-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-@media (max-height: 760px), (max-width: 960px), (pointer: coarse) {
-  .shop-backdrop {
-    padding: 6px;
-  }
-  .shop-modal {
-    width: min(980px, 98vw);
-    height: min(580px, calc(100dvh - 12px));
-    max-height: calc(100dvh - 12px);
-    padding: 8px 10px;
-    gap: 6px;
-  }
-  .shop-head {
-    padding-bottom: 6px;
-  }
-  .shop-head h2 {
-    font-size: 14px;
-  }
-  .shop-body {
-    grid-template-columns: 112px minmax(0, 1fr) 235px;
-    gap: 6px;
-  }
-  .cat-btn {
-    padding: 6px 8px;
-    font-size: 11px;
-  }
-  .cards-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .clean-card {
-    height: 94px;
-    padding: 6px 8px;
-  }
-  .c-icon {
-    width: 44px;
-    height: 44px;
-  }
-  .c-name,
-  .c-price {
-    font-size: 11px;
-  }
-  .detail-pane {
-    padding: 8px;
-    gap: 5px;
-  }
-  .d-preview {
-    height: 52px;
-  }
-  .d-img {
-    width: 44px;
-    height: 44px;
-  }
-  .buy-btn {
-    padding: 8px 10px;
-    font-size: 12px;
-  }
-}
-
-@media (max-width: 720px) {
-  .shop-body {
-    grid-template-columns: 96px minmax(0, 1fr) 190px;
-  }
-  .cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* ── Embedded left-panel shop (category tabs at top, 2-column body matching screenshot) ── */
-.shop-embedded {
+/* MODULE 2: Right Panel (Personal Gear <-> Stash) */
+.right-module {
+  order: -1;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  width: 100%;
-  position: relative;
-}
-.shop-embedded-inner {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: transparent;
-  position: relative;
-}
-.shop-head.is-embedded {
-  padding: 6px 8px;
-  margin-bottom: 6px;
-}
-.shop-head.is-embedded h2 {
-  font-size: 14px;
-}
-.drag-tip {
-  font-size: 10px;
-  color: #f3c64f;
-  opacity: 0.85;
-  white-space: nowrap;
-}
-.cat-top-tabs {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 4px;
-  overflow-x: auto;
-  padding: 0 2px 6px;
-  border-bottom: 1px solid rgba(175, 192, 212, 0.16);
-  margin-bottom: 6px;
-  flex-shrink: 0;
-}
-.cat-top-btn {
-  padding: 4px 8px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #9bb0c4;
-  background: rgba(14, 19, 26, 0.9);
-  border: 1px solid rgba(175, 192, 212, 0.2);
-  border-radius: 3px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.cat-top-btn.active {
-  color: #f3c64f;
-  border-color: #f3c64f;
-  background: rgba(243, 198, 79, 0.14);
-}
-.shop-body.is-embedded {
-  flex: 1;
-  min-height: 0;
-  height: auto;
-  display: grid;
-  grid-template-columns: 140px minmax(0, 1fr);
   gap: 8px;
-  overflow: hidden;
-}
-.cards-grid.is-embedded {
-  grid-template-columns: 1fr;
-  gap: 6px;
-}
-.shop-body.is-embedded .cards-pane {
-  overflow-y: auto;
   min-height: 0;
-  padding-right: 2px;
-}
-.shop-body.is-embedded .detail-pane {
-  overflow-y: auto;
-  min-height: 0;
+  background: #161d25;
+  border: 1px solid #26313d;
+  border-radius: 8px;
   padding: 10px;
 }
-.shop-body.is-embedded .clean-card {
-  height: 82px;
-  padding: 5px 6px;
-  cursor: grab;
+.right-switch-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  flex-shrink: 0;
 }
-.shop-body.is-embedded .c-icon {
-  width: 38px;
-  height: 38px;
+.rs-btn {
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a97a6;
+  background: #171e26;
+  border: 1px solid #28323f;
+  border-radius: 6px;
+  cursor: pointer;
 }
-.shop-body.is-embedded .c-name,
-.shop-body.is-embedded .c-price {
-  font-size: 11px;
+.rs-btn.active {
+  color: #ffffff;
+  border-color: #4f88c6;
+  background: #1e2c3a;
 }
+
+.gear-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gear-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+.armor-chip {
+  font-size: 10px;
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.12);
+  padding: 1px 6px;
+}
+.operator-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 6px;
+}
+.div-vitals { display: flex; flex-direction: column; gap: 4px; }
+.dv-row { display: grid; grid-template-columns: 28px 1fr 28px; align-items: center; gap: 6px; }
+.dv-lbl { font-size: 9px; font-weight: 800; font-family: monospace; }
+.dv-lbl.arm { color: #7eb8f5; }
+.dv-lbl.hp { color: #7ee3ad; }
+.dv-segs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.dv-seg { height: 8px; background: #1c2430; border: 1px solid #283340; border-radius: 2px; overflow: hidden; }
+.dv-seg-fill { height: 100%; }
+.dv-seg-fill.arm { background: #4f88c6; }
+.dv-seg-fill.hp { background: #5ef29d; }
+.dv-num { font-size: 10.5px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.dv-num.arm { color: #b7d7fa; }
+.dv-num.hp { color: #b6f5d2; }
+
+.stage-body {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
+  gap: 5px;
+  align-items: stretch;
+}
+.pd-side-col { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.pd-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  min-width: 0;
+  box-sizing: border-box;
+  background: #171e26;
+  border: 1px solid #28323f;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pd-slot:hover { border-color: #f3c64f; background: #1e2c3a; }
+.slot-title { font-size: 9px; font-weight: 700; color: #f1f5f9; }
+.pd-icon {
+  width: 100%;
+  height: 46px;
+  box-sizing: border-box;
+  background: rgba(6, 9, 13, 0.7);
+  border: 1px solid rgba(175, 192, 212, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.slot-img { width: 38px; height: 38px; object-fit: contain; pointer-events: none; }
+.slot-empty { font-size: 18px; color: #475569; }
+.pd-name { font-size: 9.5px; text-align: center; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-name.empty { color: #6b7280; }
+
+.stage-doll-center { position: relative; display: flex; align-items: center; justify-content: center; }
+.paper-doll {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  transform: scale(0.84);
+  transform-origin: center center;
+  animation: dollBreathTrader 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes dollBreathTrader {
+  0%, 100% { transform: scale(0.84) translateY(0); }
+  50% { transform: scale(0.84, 0.87) translateY(-1px); }
+}
+.doll-bag { position: absolute; left: 12px; top: 28px; width: 42px; height: 42px; }
+.doll-base { position: absolute; inset: 0; background-position: center center; background-repeat: no-repeat; background-size: contain; }
+.doll-layer { position: absolute; inset: 0; width: 96px; height: 96px; }
+.doll-head { transform: scale(0.68, 0.72); transform-origin: 50% 14%; }
+.doll-weapon { position: absolute; left: 28px; top: 28px; width: 48px; height: 48px; transform: rotate(8deg); }
+.doll-weapon.is-knife { left: 56px; top: 52px; width: 24px; height: 24px; transform: rotate(-18deg); }
+.stage-op-tag {
+  position: absolute;
+  bottom: 0;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #ffb86c;
+  background: rgba(10, 14, 18, 0.85);
+  border: 1px solid rgba(255, 140, 26, 0.35);
+  padding: 1px 7px;
+  border-radius: 3px;
+}
+
+.carry-split { display: flex; gap: 6px; align-items: stretch; min-width: 0; }
+.flex-1 { flex: 1; }
+.bag-section {
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 6px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.pocket-panel, .safe-box-panel { border-color: rgba(243, 198, 79, 0.45); }
+.safe-box-panel { flex-shrink: 0; }
+.bag-head { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; color: #93a1b0; }
+.safe-lbl { color: #f3c64f; }
+.bag-val { color: #f3c64f; font-variant-numeric: tabular-nums; }
+.bag-grid-wrap { display: flex; justify-content: center; }
+.bag-grid { position: relative; display: grid; box-sizing: content-box; background: #0d1217; border: 1px solid #283340; border-radius: 4px; }
+.safe-border { border-color: rgba(243, 198, 79, 0.6) !important; }
+.bag-cell { width: 100%; height: 100%; border-right: 1px solid #1c222a; border-bottom: 1px solid #1c222a; }
+.grid-item {
+  position: absolute;
+  z-index: 4;
+  background: rgba(26, 33, 41, 0.94);
+  border: 1px solid #3b4756;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 1px;
+}
+.stash-sellable { cursor: pointer; }
+.stash-sellable:hover { border-color: #f3c64f; z-index: 6; }
+.grid-item.rarity-common { border-color: #d8dee6aa; }
+.grid-item.rarity-uncommon { border-color: #2ecc71cc; }
+.grid-item.rarity-rare { border-color: #3498dbcc; }
+.grid-item.rarity-epic { border-color: #b469ffcc; }
+.grid-item.rarity-legendary { border-color: #f3c64fdd; }
+.grid-item.rarity-mythic { border-color: #ff4d4fee; }
+.g-icon { max-width: 86%; max-height: 86%; object-fit: contain; pointer-events: none; }
+.img-rot { transform: rotate(90deg); }
+.g-cat { font-size: 9px; font-weight: 700; color: #aeb8c4; }
+.g-qty { position: absolute; right: 2px; bottom: 0; font-size: 8.5px; font-weight: 700; color: #f3c64f; pointer-events: none; }
+
+.stash-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.stash-tip-row { display: flex; justify-content: space-between; font-size: 10.5px; color: #fbbf24; }
+.balance-mini { color: #94a3b8; }
+.stash-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 6px;
+  padding: 6px;
+}
+.stash-grid { position: relative; display: grid; background: #0d1217; border: 1px solid #283340; border-radius: 4px; flex-shrink: 0; }
+
+/* Embedded fallback */
+.shop-embedded { display: flex; flex-direction: column; height: 100%; min-height: 0; width: 100%; position: relative; }
+.shop-embedded-inner { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
+.shop-two-col.is-embedded { grid-template-columns: minmax(0, 1fr); }
+.drag-tip { font-size: 10px; color: #f3c64f; opacity: 0.85; }
 .sell-drop-banner {
   position: absolute;
   inset: 0;
@@ -779,5 +1144,9 @@ const selectedBallistics = computed(() => {
   color: #f3c64f;
   font-size: 14px;
   font-weight: 800;
+}
+@media (max-width: 980px) {
+  .market-inner { grid-template-columns: minmax(0, 1fr) 210px; }
+  .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

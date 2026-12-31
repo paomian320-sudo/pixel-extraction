@@ -20,6 +20,11 @@ import { resolveCatastropheRaidMap, useGameStore } from '@/core/gameStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
 import { createDefaultCatastropheMap } from '@/data/catastrophe';
 import { createPhaserGame } from '@/game/createGame';
+import {
+  buildMapDocumentFromTiled,
+  loadTiledMap,
+  STANDALONE_TILED_MAPS,
+} from '@/game/map/tiledLoader';
 import type { TimeOfDayId } from '@/game/map/timeOfDay';
 
 const MapEditor = SHOW_DEV_TOOLS
@@ -33,6 +38,17 @@ const showEditor = ref(false);
 const dismissPortraitHint = ref(false);
 const customMapDoc = ref<MapDocument | null>(null);
 const selectedTimeOfDay = ref<TimeOfDayId>('noon');
+
+async function loadDefaultScrapyardDoc(): Promise<MapDocument | null> {
+  const def = STANDALONE_TILED_MAPS.find((m) => m.id === 'scrapyard') ?? STANDALONE_TILED_MAPS[0];
+  if (!def) return null;
+  try {
+    const loaded = await loadTiledMap(def.url);
+    return buildMapDocumentFromTiled(def, loaded);
+  } catch {
+    return null;
+  }
+}
 
 function handlePlayTiledMap(doc: MapDocument, timeOfDay: TimeOfDayId): void {
   playtestOpts.value = null;
@@ -128,6 +144,10 @@ watch(
             tone: 'warn',
           });
         }
+      } else if (!raidMapDoc.value) {
+        // 默认只进入正式「废车拆解场」地图，不再掉进旧版方块荒地兜底图
+        raidMapDoc.value = await loadDefaultScrapyardDoc();
+        customMapDoc.value = raidMapDoc.value;
       }
       await nextTick();
       if (phaserContainer.value && !gameInstance) {
@@ -168,7 +188,12 @@ onMounted(() => {
     void syncHideoutPhaser(true);
   }
   if (store.inRaid && !gameInstance) {
-    void nextTick().then(() => {
+    void (async () => {
+      if (!raidMapDoc.value && store.raidMode !== 'catastrophe') {
+        raidMapDoc.value = await loadDefaultScrapyardDoc();
+        customMapDoc.value = raidMapDoc.value;
+      }
+      await nextTick();
       if (phaserContainer.value && !gameInstance) {
         const pt = playtestOpts.value;
         gameInstance = createPhaserGame(
@@ -183,7 +208,7 @@ onMounted(() => {
           store.getOperatorSkillLevels(store.selectedOperatorId)
         );
       }
-    });
+    })();
   }
   // 全屏切换会改变视口尺寸，等一帧后让 Phaser 重新对齐画布
   unbindFullscreen = onFullscreenChange(() => {
@@ -233,7 +258,7 @@ onUnmounted(() => {
 
   <div v-else class="raid-viewport">
     <div ref="phaserContainer" class="phaser-host"></div>
-    <RaidHud />
+    <RaidHud @back-title="store.exitToHideout(); showTitle = true" />
     <CatastropheHud v-if="store.raidMode === 'catastrophe' && !store.raidSummary" />
     <InventoryModal v-if="store.inventoryOpen" />
     <RaidResultModal />

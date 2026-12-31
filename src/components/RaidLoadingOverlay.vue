@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import RunnerLoadingBar from '@/components/RunnerLoadingBar.vue';
 import type { RaidMode } from '@/core/gameStore';
 
 const props = defineProps<{
@@ -62,18 +63,11 @@ onUnmounted(() => {
 <template>
   <div class="loading-overlay" :class="{ 'is-fading': fading }">
     <div class="loading-card">
-      <div class="radar-ring">
-        <div class="radar-sweep"></div>
-        <div class="radar-dot"></div>
-      </div>
-
       <div class="loading-kicker">INFINITE DUNGEON // 位面穿越</div>
       <h2 class="loading-title">{{ mapName ? `正在穿越至「${mapName}」` : '正在穿越位面裂隙' }}</h2>
       <p class="loading-status">{{ statusText }}</p>
 
-      <div class="progress-track">
-        <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
-      </div>
+      <RunnerLoadingBar :progress="progress" goal="portal" />
       <div class="progress-meta">
         <span>位面通道同步</span>
         <span>{{ progress }}%</span>

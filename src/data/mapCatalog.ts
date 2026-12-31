@@ -1,3 +1,4 @@
+import { BESTIARY_ENEMIES, type BestiaryEnemyId } from './bestiaryEnemies';
 import { MODERN_EXTERIORS_CURATED_PROPS, MODERN_EXTERIORS_GROUND_TILES } from './modernExteriors';
 import { pushConfigToCloud } from '@/core/cloudDataSync';
 import type { ContainerKind, EquipmentLoadout } from './types';
@@ -27,6 +28,8 @@ export type SpawnKind =
   | 'shield'
   | 'raider_chief'
   | 'zombie'
+  | 'lpc_zombie'
+  | BestiaryEnemyId
   | 'pyro'
   | 'web_spider'
   | 'jump_spider'
@@ -377,27 +380,13 @@ export const MAP_CONTAINER_PALETTE: PaletteContainerDef[] = [];
 
 export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [
   { kind: 'player_spawn', label: '玩家出生点', color: '#38bdf8', src: '/assets/characters/limezu/stand_scout_1.png' },
-  { kind: 'scavenger', label: '拾荒者', color: '#f59e0b', src: '/assets/sprites/enemy_walk_sheet.png', isSheet: true },
-  { kind: 'militia_pipe', label: '民兵·钢管', color: '#fb7185', src: '/assets/sprites/militia_pipe_walk.png', isSheet: true },
-  { kind: 'militia_bat', label: '民兵·狼牙棒', color: '#f43f5e', src: '/assets/sprites/militia_bat_walk.png', isSheet: true },
-  { kind: 'heavy_gunner', label: '重机枪兵', color: '#ef4444', src: '/assets/sprites/heavy_gunner_idle.png', isSheet: true },
-  { kind: 'sniper', label: '狙击手', color: '#0ea5e9', src: '/assets/sprites/enemy_sniper.png' },
-  { kind: 'shield', label: '盾牌兵', color: '#64748b', src: '/assets/sprites/enemy_shield.png' },
-  { kind: 'raider_chief', label: '装甲掠夺者首领', color: '#f97316', src: '/assets/sprites/raider_chief.png' },
-  { kind: 'zombie', label: '丧尸 (可断肢)', color: '#65a30d', src: '/assets/sprites/zombie_normal_idle.png', isSheet: true },
-  { kind: 'pyro', label: '纵火狂 (投弹手)', color: '#f97316', src: '/assets/sprites/enemy_pyro.png' },
-  { kind: 'web_spider', label: '织网蛛 (减速)', color: '#cbd5e1', src: '/assets/sprites/web_spider.png' },
-  { kind: 'jump_spider', label: '跳蛛精英 (飞扑)', color: '#a855f7', src: '/assets/sprites/jump_spider.png' },
-  { kind: 'dazhuang', label: '大壮 (精英)', color: '#ef4444', src: '/assets/sprites/dazhuang.png' },
-  { kind: 'wasteland_hound', label: '荒原猎犬', color: '#a16207', src: '/assets/sprites/wasteland_hound.png' },
-  { kind: 'acid_sac_beast', label: '酸液囊兽', color: '#84cc16', src: '/assets/sprites/acid_sac_beast.png' },
-  { kind: 'carrion_crawler', label: '腐肉爬行者', color: '#be185d', src: '/assets/sprites/carrion_crawler.png' },
-  { kind: 'burrow_nest', label: '穴居虫巢', color: '#b45309', src: '/assets/sprites/burrow_nest.png' },
-  { kind: 'burrow_black_bug', label: '黑色撕咬虫', color: '#475569', src: '/assets/sprites/burrow_black_bug.png' },
-  { kind: 'burrow_red_bug', label: '红色自爆虫', color: '#dc2626', src: '/assets/sprites/burrow_red_bug.png' },
-  { kind: 'mercenary', label: '雇佣兵', color: '#60a5fa', src: '/assets/sprites/enemy_walk_sheet.png', isSheet: true, tint: '#9bc4ff' },
-  { kind: 'boss', label: 'BOSS 首领', color: '#a855f7', src: '/assets/sprites/enemy_walk_sheet.png', isSheet: true, tint: '#ffb86c' },
-  { kind: 'smuggler', label: '金色走私客', color: '#f3c64f', src: '/assets/sprites/enemy_walk_sheet.png', isSheet: true, tint: '#f3c64f' },
+  { kind: 'lpc_zombie', label: '腐尸行者 (四向战损)', color: '#4d7c0f', src: '/assets/sprites/lpc_zombie_preview.png' },
+  ...BESTIARY_ENEMIES.map((m) => ({
+    kind: m.id,
+    label: `${m.label}${m.role === 'boss' ? ' [Boss]' : m.role === 'elite' ? ' [精英]' : ''}`,
+    color: m.color,
+    src: `/assets/sprites/bestiary/${m.fileName}`,
+  })),
 ];
 
 export function createEmptyMapDocument(mode: MapDocMode, name?: string): MapDocument {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { eventBus } from '@/core/eventBus';
+import { useGameStore } from '@/core/gameStore';
 import {
   compositeWardrobeToCanvas,
   DEFAULT_WARDROBE,
@@ -20,10 +21,24 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const store = useGameStore();
 const activeTab = ref<WardrobeCategory>('outfit');
 const facing = ref<'down' | 'left' | 'right' | 'up'>('down');
 const walking = ref(true);
-const draft = ref<WardrobeSelection>({ ...loadSavedWardrobe() });
+const savedInit = loadSavedWardrobe();
+const isUsingCustom = ref(savedInit.enabled);
+const draft = ref<WardrobeSelection>({
+  ...savedInit,
+  accessories: [...savedInit.accessories],
+});
+const gridRef = ref<HTMLElement | null>(null);
+
+function scrollToSelected(): void {
+  void nextTick(() => {
+    const el = gridRef.value?.querySelector('.wd-item.selected') as HTMLElement | null;
+    el?.scrollIntoView({ block: 'nearest' });
+  });
+}
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
 const sheetRef = ref<HTMLCanvasElement | null>(null);
 
@@ -46,11 +61,13 @@ const currentOptions = computed<WardrobeOption[]>(() => {
 });
 
 function isSelected(id: string): boolean {
+  if (!isUsingCustom.value) return false;
   if (activeTab.value === 'accessories') return draft.value.accessories.includes(id);
   return draft.value[activeTab.value] === id;
 }
 
 function selectOption(id: string): void {
+  isUsingCustom.value = true;
   if (activeTab.value === 'accessories') {
     const idx = draft.value.accessories.indexOf(id);
     if (idx >= 0) {
@@ -64,6 +81,7 @@ function selectOption(id: string): void {
 }
 
 function randomize(): void {
+  isUsingCustom.value = true;
   const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
   const accPool = WARDROBE_ACCESSORIES.map((a) => a.id);
   const pickedAcc: string[] = [];
@@ -83,11 +101,16 @@ function randomize(): void {
 }
 
 function resetToDefault(): void {
-  const reset: WardrobeSelection = { ...DEFAULT_WARDROBE, accessories: [], enabled: false };
+  const reset: WardrobeSelection = {
+    ...DEFAULT_WARDROBE,
+    accessories: [...DEFAULT_WARDROBE.accessories],
+    enabled: true,
+  };
+  isUsingCustom.value = true;
   draft.value = reset;
   saveWardrobe(reset);
-  eventBus.emit('hideout:wardrobe-updated', { ...reset, accessories: [] });
-  emit('close');
+  eventBus.emit('hideout:wardrobe-updated', { ...reset, accessories: [...reset.accessories] });
+  scrollToSelected();
 }
 
 function applyAndClose(): void {
@@ -108,6 +131,10 @@ async function rebuildSheet(): Promise<void> {
 watch(draft, () => {
   void rebuildSheet();
 }, { deep: true });
+
+watch(activeTab, () => {
+  scrollToSelected();
+});
 
 let animTimer = 0;
 let animFrame = 0;
@@ -139,7 +166,14 @@ function drawPreview(): void {
 }
 
 onMounted(() => {
+  const latest = loadSavedWardrobe();
+  isUsingCustom.value = latest.enabled;
+  draft.value = {
+    ...latest,
+    accessories: [...latest.accessories],
+  };
   void rebuildSheet().then(() => drawPreview());
+  scrollToSelected();
   animTimer = window.setInterval(() => {
     animFrame = (animFrame + 1) % 6;
     drawPreview();
@@ -156,16 +190,22 @@ onUnmounted(() => {
     <div class="wd-modal">
       <header class="wd-head">
         <div>
-          <div class="wd-kicker">LIMEZU CHARACTER // WARDROBE</div>
           <h2>营地换装柜</h2>
         </div>
-        <button type="button" class="wd-close" @click="emit('close')">[ESC] 关闭</button>
+        <button type="button" class="wd-close" @click="emit('close')">✕ 关闭</button>
       </header>
 
       <div class="wd-body">
         <aside class="wd-preview-col">
           <div class="wd-stage">
-            <canvas ref="previewCanvas" width="128" height="208" class="wd-canvas" />
+            <canvas v-show="isUsingCustom" ref="previewCanvas" width="128" height="208" class="wd-canvas" />
+            <div v-if="!isUsingCustom" class="wd-default-preview">
+              <img
+                :src="store.activeOperatorDef.standSrc ?? store.activeOperatorDef.sheetSrc"
+                class="wd-default-img pixel-art"
+              />
+              <span class="wd-mode-tag">当前：{{ store.activeOperatorDef.name }}预设</span>
+            </div>
           </div>
           <div class="wd-dirs">
             <button type="button" :class="{ active: facing === 'down' }" @click="facing = 'down'">正面</button>
@@ -196,7 +236,7 @@ onUnmounted(() => {
             配饰支持多选叠加（如：毛线帽 + 眼镜 + 背包）
           </div>
 
-          <div class="wd-grid">
+          <div ref="gridRef" class="wd-grid">
             <button
               v-for="opt in currentOptions"
               :key="opt.id"
@@ -234,22 +274,25 @@ onUnmounted(() => {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(8, 12, 10, 0.72);
+  background: rgba(6, 9, 13, 0.82);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: clamp(8px, 1.5vh, 16px);
 }
 
 .wd-modal {
-  width: min(760px, 96vw);
-  background: #141b17;
-  border: 2px solid #596f55;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
-  color: #f5f1e6;
-  font-family: 'Microsoft YaHei', system-ui, sans-serif;
+  width: min(740px, 95vw);
+  height: min(560px, calc(100dvh - 28px));
+  background: #12171e;
+  border: 1px solid #354352;
+  border-radius: 10px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
+  color: #e6edf5;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .wd-head {
@@ -257,42 +300,39 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  border-bottom: 1px solid #334232;
-  background: #101612;
-}
-
-.wd-kicker {
-  font-family: monospace;
-  font-size: 10px;
-  color: #d9a441;
-  letter-spacing: 0.08em;
+  border-bottom: 1px solid #242e39;
+  flex-shrink: 0;
 }
 
 .wd-head h2 {
-  margin: 2px 0 0;
-  font-size: 18px;
+  margin: 0;
+  font-size: 16px;
+  color: #f3c64f;
 }
 
 .wd-close {
-  background: #1e2822;
-  color: #f5f1e6;
-  border: 1px solid #596f55;
-  padding: 6px 10px;
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid #384656;
+  background: #1e2630;
+  color: #d6e0ea;
   font-size: 12px;
   cursor: pointer;
 }
 
 .wd-close:hover {
-  border-color: #f0b84e;
-  color: #fef08a;
+  border-color: #f3c64f;
+  color: #f3c64f;
 }
 
 .wd-body {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: 16px;
-  padding: 16px;
-  min-height: 360px;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 16px;
+  overflow: hidden;
 }
 
 .wd-preview-col {
@@ -302,12 +342,40 @@ onUnmounted(() => {
 }
 
 .wd-stage {
-  background: radial-gradient(circle at 50% 70%, #2b382d 0%, #101612 75%);
-  border: 1px solid #41523f;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 12px;
+  height: 232px;
+}
+
+.wd-default-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.wd-default-img {
+  width: 112px;
+  height: 152px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.wd-mode-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #f3c64f;
+  background: #171e26;
+  border: 1px solid rgba(243, 198, 79, 0.4);
+  border-radius: 4px;
+  padding: 2px 7px;
+  white-space: nowrap;
 }
 
 .wd-canvas {
@@ -320,7 +388,7 @@ onUnmounted(() => {
 .wd-stage-actions {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  gap: 5px;
 }
 
 .wd-stage-actions {
@@ -330,24 +398,34 @@ onUnmounted(() => {
 .wd-dirs button,
 .wd-stage-actions button,
 .wd-tabs button {
-  background: #1c251f;
-  border: 1px solid #3c4d3b;
-  color: #d6d3c9;
+  background: #171e26;
+  border: 1px solid #28323f;
+  border-radius: 6px;
+  color: #8a97a6;
   padding: 6px 4px;
   font-size: 12px;
   cursor: pointer;
 }
 
+.wd-dirs button:hover,
+.wd-stage-actions button:hover,
+.wd-tabs button:hover {
+  border-color: #4f88c6;
+  color: #e6edf5;
+}
+
 .wd-dirs button.active,
 .wd-tabs button.active {
-  background: #2f3e2f;
-  border-color: #f0b84e;
-  color: #fef08a;
+  background: #1e2c3a;
+  border-color: #4f88c6;
+  color: #ffffff;
 }
 
 .wd-picker {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
   gap: 10px;
 }
 
@@ -355,6 +433,7 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .wd-tabs button {
@@ -363,38 +442,46 @@ onUnmounted(() => {
 
 .wd-hint {
   font-size: 11px;
-  color: #d9a441;
+  color: #f3c64f;
+  flex-shrink: 0;
 }
 
 .wd-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  align-content: start;
   gap: 8px;
-  max-height: 270px;
   overflow-y: auto;
-  padding-right: 4px;
+  background: #0d1217;
+  border: 1px solid #283340;
+  border-radius: 8px;
+  padding: 8px;
 }
 
 .wd-item {
-  background: #19221d;
-  border: 1px solid #384737;
+  background: #161d25;
+  border: 1px solid #26313d;
+  border-radius: 6px;
   padding: 8px 4px 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   cursor: pointer;
-  color: #e5e1d5;
+  color: #d6e0ea;
 }
 
 .wd-item:hover {
-  border-color: #7c9677;
+  border-color: #4f88c6;
+  background: #1e2630;
 }
 
 .wd-item.selected {
-  border-color: #f0b84e;
-  background: #253124;
-  color: #fef08a;
+  border-color: #f3c64f;
+  background: #1e2c3a;
+  color: #f3c64f;
 }
 
 .wd-thumb {
@@ -415,9 +502,9 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  border-top: 1px solid #334232;
-  background: #101612;
+  padding: 10px 16px;
+  border-top: 1px solid #242e39;
+  flex-shrink: 0;
 }
 
 .wd-foot-right {
@@ -426,25 +513,31 @@ onUnmounted(() => {
 }
 
 .btn-muted {
-  background: #1e2822;
-  border: 1px solid #4d614a;
-  color: #dedad0;
-  padding: 7px 14px;
+  background: #1e2630;
+  border: 1px solid #384656;
+  border-radius: 5px;
+  color: #d6e0ea;
+  padding: 6px 14px;
   font-size: 12px;
   cursor: pointer;
 }
 
+.btn-muted:hover {
+  border-color: #4f88c6;
+}
+
 .btn-primary {
-  background: #d9a441;
+  background: #f3c64f;
   border: 1px solid #f5d07a;
-  color: #141b17;
-  font-weight: 700;
-  padding: 7px 18px;
+  border-radius: 5px;
+  color: #12171e;
+  font-weight: 800;
+  padding: 6px 18px;
   font-size: 12px;
   cursor: pointer;
 }
 
 .btn-primary:hover {
-  background: #f0b84e;
+  background: #ffd66b;
 }
 </style>

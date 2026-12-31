@@ -72,12 +72,12 @@ export const WARDROBE_ACCESSORIES: WardrobeOption[] = [
 ];
 
 export const DEFAULT_WARDROBE: WardrobeSelection = {
-  enabled: false,
-  body: 'body_01',
+  enabled: true,
+  body: 'body_02',
   eyes: 'eyes_01',
   hair: 'hair_01',
-  outfit: 'outfit_01',
-  accessories: [],
+  outfit: 'outfit_04',
+  accessories: ['acc_snapback_2'],
 };
 
 const imageCache = new Map<string, Promise<HTMLImageElement>>();
@@ -97,10 +97,10 @@ function loadImg(url: string): Promise<HTMLImageElement> {
 }
 
 export function loadSavedWardrobe(): WardrobeSelection {
-  if (typeof localStorage === 'undefined') return { ...DEFAULT_WARDROBE };
+  if (typeof localStorage === 'undefined') return { ...DEFAULT_WARDROBE, accessories: [...DEFAULT_WARDROBE.accessories] };
   try {
     const raw = localStorage.getItem(WARDROBE_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_WARDROBE };
+    if (!raw) return { ...DEFAULT_WARDROBE, accessories: [...DEFAULT_WARDROBE.accessories] };
     const parsed = JSON.parse(raw) as Partial<WardrobeSelection>;
     return {
       enabled: Boolean(parsed.enabled),
@@ -113,7 +113,7 @@ export function loadSavedWardrobe(): WardrobeSelection {
         : [],
     };
   } catch {
-    return { ...DEFAULT_WARDROBE };
+    return { ...DEFAULT_WARDROBE, accessories: [...DEFAULT_WARDROBE.accessories] };
   }
 }
 

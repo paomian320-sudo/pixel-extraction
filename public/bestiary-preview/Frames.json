@@ -1,0 +1,1233 @@
+[
+  {
+    "name": "Skeleton Warrior",
+    "attack": "Sunsteel cleave",
+    "map": 0,
+    "file": "PNG/Skeleton Warrior.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Skeleton Archer",
+    "attack": "Draw and loose",
+    "map": 0,
+    "file": "PNG/Skeleton Archer.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Swamp Slime",
+    "attack": "Spore spit",
+    "map": 2,
+    "file": "PNG/Swamp Slime.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          3,
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Giant Spider",
+    "attack": "Fang strike",
+    "map": 1,
+    "file": "PNG/Giant Spider.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Ice Wraith",
+    "attack": "Rime bolt",
+    "map": 0,
+    "file": "PNG/Ice Wraith.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Forest Wolf",
+    "attack": "Bite",
+    "map": 1,
+    "file": "PNG/Forest Wolf.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          3,
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Corrupted Stag",
+    "attack": "Antler rush",
+    "map": 1,
+    "file": "PNG/Corrupted Stag.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Bandit",
+    "attack": "Cut",
+    "map": 3,
+    "file": "PNG/Bandit.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          3,
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Goblin Spearman",
+    "attack": "Spear thrust",
+    "map": 3,
+    "file": "PNG/Goblin Spearman.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Bog Zombie",
+    "attack": "Claw",
+    "map": 2,
+    "file": "PNG/Bog Zombie.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "Barrow Knight",
+    "attack": "Greatsword",
+    "map": 0,
+    "file": "PNG/Barrow Knight.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          3,
+          4,
+          5
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  },
+  {
+    "name": "The Rotting King",
+    "attack": "Root spikes",
+    "map": 2,
+    "file": "PNG/The Rotting King.png",
+    "size": [
+      80,
+      64
+    ],
+    "columns": 8,
+    "pivot": [
+      32,
+      54
+    ],
+    "faces": "right",
+    "tags": [
+      {
+        "name": "Idle",
+        "first": 0,
+        "count": 8,
+        "ms": [
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
+        ],
+        "loop": true
+      },
+      {
+        "name": "Move",
+        "first": 8,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true
+      },
+      {
+        "name": "Attack",
+        "first": 16,
+        "count": 8,
+        "ms": [
+          120,
+          110,
+          130,
+          70,
+          70,
+          90,
+          100,
+          140
+        ],
+        "loop": false,
+        "active": [
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "name": "Hurt",
+        "first": 24,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      },
+      {
+        "name": "Death",
+        "first": 32,
+        "count": 8,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": false
+      }
+    ]
+  }
+]

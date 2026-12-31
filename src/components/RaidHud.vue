@@ -18,6 +18,32 @@ import {
 import { useGameStore } from '@/core/gameStore';
 
 const store = useGameStore();
+const emit = defineEmits<{ 'back-title': [] }>();
+const escMenuOpen = ref(false);
+const worldLabels = ref<{
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  color: string;
+  kind: 'enemy' | 'prompt';
+}[]>([]);
+let unbindWorldLabels: (() => void) | undefined;
+
+function handleRaidEscKey(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return;
+  if (store.inventoryOpen || store.raidSummary) return;
+  e.preventDefault();
+  escMenuOpen.value = !escMenuOpen.value;
+}
+function returnToHideout(): void {
+  escMenuOpen.value = false;
+  store.exitToHideout();
+}
+function returnToTitle(): void {
+  escMenuOpen.value = false;
+  emit('back-title');
+}
 const muted = ref(soundEngine.muted);
 // 全屏按钮：不支持的浏览器（iOS Safari）或已从主屏幕独立启动时不显示
 const canToggleFullscreen = isFullscreenSupported() && !isStandaloneMode();
@@ -356,6 +382,7 @@ function handleCrosshairEvent(payload: CrosshairUpdatePayload): void {
 }
 
 onMounted(() => {
+  window.addEventListener('keydown', handleRaidEscKey);
   window.addEventListener('pointerdown', onGlobalPointerTypeCheck, { passive: true });
   window.addEventListener('blur', resetAllTouchSticks);
   document.addEventListener('visibilitychange', resetAllTouchSticks);
@@ -375,9 +402,13 @@ onMounted(() => {
   unbindFullscreen = onFullscreenChange((active) => {
     fullscreenActive.value = active;
   });
+  unbindWorldLabels = eventBus.on('raid:world-labels', (labels) => {
+    worldLabels.value = labels;
+  });
 });
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', handleRaidEscKey);
   window.removeEventListener('pointerdown', onGlobalPointerTypeCheck);
   window.removeEventListener('blur', resetAllTouchSticks);
   document.removeEventListener('visibilitychange', resetAllTouchSticks);
@@ -386,6 +417,7 @@ onUnmounted(() => {
   unbindTarget?.();
   unbindSkills?.();
   unbindFullscreen?.();
+  unbindWorldLabels?.();
   if (rafId !== null) cancelAnimationFrame(rafId);
   document.body.style.cursor = '';
 });
@@ -411,6 +443,19 @@ async function onToggleFullscreen(): Promise<void> {
     <div class="zs-atmosphere"></div>
     <div v-if="isLowHp" class="low-hp-vignette"></div>
     <canvas ref="crosshairCanvas" class="crosshair-canvas"></canvas>
+
+    <!-- 高清 DOM 敌人名字 & 场景拾取提示（无背景色，消除 pixelArt 采样模糊） -->
+    <div v-if="!store.inventoryOpen && !escMenuOpen && !store.raidSummary" class="raid-world-labels">
+      <div
+        v-for="lbl in worldLabels"
+        :key="lbl.id"
+        class="raid-world-label"
+        :class="`is-${lbl.kind}`"
+        :style="{ left: `${lbl.x}px`, top: `${lbl.y}px`, color: lbl.color }"
+      >
+        {{ lbl.text }}
+      </div>
+    </div>
 
     <!-- 中上：撤离连接进度（已移除 ISAC 提醒播报条） -->
     <div v-if="store.hud.isExtracting" class="top-center-stack">
@@ -439,6 +484,37 @@ async function onToggleFullscreen(): Promise<void> {
           <span class="bag-key">[TAB] </span>随身物资 ({{ store.carriedItems.length }}件) · 
           {{ store.backpackValue.toLocaleString() }}
         </button>
+        <button class="mute-btn esc-menu-btn" @click="escMenuOpen = !escMenuOpen">
+          [ESC] 菜单
+        </button>
+      </div>
+    </div>
+
+    <!-- ESC 菜单：支持直接返回安全屋或标题界面 -->
+    <div v-if="escMenuOpen && !store.raidSummary" class="raid-esc-backdrop" @click.self="escMenuOpen = false">
+      <div class="raid-esc-card">
+        <div class="raid-esc-head">
+          <span>SYSTEM // 战局菜单</span>
+          <button type="button" class="raid-esc-close" @click="escMenuOpen = false">✕</button>
+        </div>
+        <div class="raid-esc-list">
+          <button type="button" class="raid-esc-item primary" @click="escMenuOpen = false">
+            继续行动
+          </button>
+          <button type="button" class="raid-esc-item" @click="toggleMute">
+            音效：{{ muted ? '已静音' : '开启' }}
+          </button>
+          <button v-if="canToggleFullscreen" type="button" class="raid-esc-item" @click="onToggleFullscreen">
+            {{ fullscreenActive ? '退出全屏' : '全屏显示' }}
+          </button>
+          <div class="raid-esc-divider"></div>
+          <button type="button" class="raid-esc-item warn" @click="returnToHideout">
+            返回安全屋
+          </button>
+          <button type="button" class="raid-esc-item danger" @click="returnToTitle">
+            返回标题界面
+          </button>
+        </div>
       </div>
     </div>
 
@@ -1029,18 +1105,128 @@ async function onToggleFullscreen(): Promise<void> {
 .log-item.warn { color: #ff9f40; border-right-color: #ff8c1a; }
 .log-item.danger { color: #ff6b6b; border-right-color: #ff3b30; }
 
+.raid-world-labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+.raid-world-label {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  background: transparent;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.94),
+    0 0 3px rgba(0, 0, 0, 0.78);
+}
+.raid-world-label.is-prompt {
+  font-size: 12px;
+  font-weight: 600;
+}
+.esc-menu-btn {
+  border-color: #7d6b3b;
+  color: #fde68a;
+}
+.raid-esc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(6, 9, 14, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.raid-esc-card {
+  width: 290px;
+  background: #131922;
+  border: 2px solid #334155;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.68);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.raid-esc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e2e8f0;
+  border-bottom: 1px solid #26303d;
+  padding-bottom: 8px;
+}
+.raid-esc-close {
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid #334155;
+  color: #94a3b8;
+  width: 24px;
+  height: 24px;
+}
+.raid-esc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.raid-esc-item {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  color: #e2e8f0;
+  background: #1b2430;
+  border: 1px solid #334155;
+}
+.raid-esc-item:hover { border-color: #94a3b8; }
+.raid-esc-item.primary {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fbbf24;
+  color: #111827;
+}
+.raid-esc-item.warn {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+.raid-esc-item.danger {
+  border-color: #b91c1c;
+  color: #fca5a5;
+}
+.raid-esc-divider {
+  height: 1px;
+  background: #26303d;
+  margin: 2px 0;
+}
 .interact-prompt {
   position: absolute;
   bottom: 72px;
   left: 50%;
   transform: translateX(-50%);
-  background: #141921;
-  border: 2px solid #f59e0b;
-  box-shadow: 3px 3px 0 #07090d;
-  color: #fde68a;
-  padding: 5px 14px;
-  font-size: 13px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #ffffff;
+  padding: 2px 6px;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  font-size: 14px;
   font-weight: 800;
+  text-shadow:
+    -1px -1px 0 #0b0f14,
+     1px -1px 0 #0b0f14,
+    -1px  1px 0 #0b0f14,
+     1px  1px 0 #0b0f14,
+     0   -1px 0 #0b0f14,
+     0    1px 0 #0b0f14,
+    -1px  0   0 #0b0f14,
+     1px  0   0 #0b0f14,
+     0    2px 3px rgba(0, 0, 0, 0.55);
 }
 
 /* 左上：像素风干员血甲状态卡 */
@@ -1845,7 +2031,106 @@ async function onToggleFullscreen(): Promise<void> {
   .cl-body {
     max-height: 110px;
   }
-  .interact-prompt {
+  .raid-world-labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+.raid-world-label {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  background: transparent;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.94),
+    0 0 3px rgba(0, 0, 0, 0.78);
+}
+.raid-world-label.is-prompt {
+  font-size: 12px;
+  font-weight: 600;
+}
+.esc-menu-btn {
+  border-color: #7d6b3b;
+  color: #fde68a;
+}
+.raid-esc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(6, 9, 14, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.raid-esc-card {
+  width: 290px;
+  background: #131922;
+  border: 2px solid #334155;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.68);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.raid-esc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e2e8f0;
+  border-bottom: 1px solid #26303d;
+  padding-bottom: 8px;
+}
+.raid-esc-close {
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid #334155;
+  color: #94a3b8;
+  width: 24px;
+  height: 24px;
+}
+.raid-esc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.raid-esc-item {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  color: #e2e8f0;
+  background: #1b2430;
+  border: 1px solid #334155;
+}
+.raid-esc-item:hover { border-color: #94a3b8; }
+.raid-esc-item.primary {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fbbf24;
+  color: #111827;
+}
+.raid-esc-item.warn {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+.raid-esc-item.danger {
+  border-color: #b91c1c;
+  color: #fca5a5;
+}
+.raid-esc-divider {
+  height: 1px;
+  background: #26303d;
+  margin: 2px 0;
+}
+.interact-prompt {
     bottom: auto;
     top: max(56px, calc(env(safe-area-inset-top) + 48px));
     font-size: 10px;

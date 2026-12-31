@@ -1,3 +1,4 @@
+import { BESTIARY_ENEMIES, BESTIARY_FRAME_H, BESTIARY_FRAME_W } from '@/data/bestiaryEnemies';
 import { MODERN_EXTERIORS_GROUND_TILES } from '@/data/modernExteriors';
 import Phaser from 'phaser';
 import { ITEM_CATALOG } from '@/data/items';
@@ -29,191 +30,25 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 32,
       frameHeight: 64,
     });
-    this.load.image('enemy', '/assets/sprites/enemy.png');
-    this.load.spritesheet('enemy_walk_sheet', '/assets/sprites/enemy_walk_sheet.png', {
-      frameWidth: 96,
-      frameHeight: 96,
-    });
-    this.load.spritesheet('militia_pipe_walk', '/assets/sprites/militia_pipe_walk.png', {
-      frameWidth: 96,
-      frameHeight: 96,
-    });
-    this.load.spritesheet('militia_pipe_attack', '/assets/sprites/militia_pipe_attack.png', {
-      frameWidth: 96,
-      frameHeight: 96,
-    });
-    this.load.spritesheet('militia_bat_walk', '/assets/sprites/militia_bat_walk.png', {
-      frameWidth: 96,
-      frameHeight: 96,
-    });
-    this.load.spritesheet('militia_bat_attack', '/assets/sprites/militia_bat_attack.png', {
-      frameWidth: 96,
-      frameHeight: 96,
-    });
-    // Elite brute enemy: 大壮 (128x128, 4 frames each)
-    this.load.spritesheet('dazhuang_idle', '/assets/sprites/dazhuang_idle.png', {
-      frameWidth: 128,
-      frameHeight: 128,
-    });
-    this.load.spritesheet('dazhuang_walk', '/assets/sprites/dazhuang_walk.png', {
-      frameWidth: 128,
-      frameHeight: 128,
-    });
-    this.load.spritesheet('dazhuang_charge', '/assets/sprites/dazhuang_charge.png', {
-      frameWidth: 128,
-      frameHeight: 128,
-    });
-    this.load.spritesheet('dazhuang_punch', '/assets/sprites/dazhuang_punch.png', {
-      frameWidth: 128,
-      frameHeight: 128,
-    });
-    // Heavy Gunner elite spritesheets (160x128 x 4 frames)
-    this.load.spritesheet('heavy_gunner_idle', '/assets/sprites/heavy_gunner_idle.png', {
-      frameWidth: 160,
-      frameHeight: 128,
-    });
-    this.load.spritesheet('heavy_gunner_walk', '/assets/sprites/heavy_gunner_walk.png', {
-      frameWidth: 160,
-      frameHeight: 128,
-    });
-    this.load.spritesheet('heavy_gunner_fire', '/assets/sprites/heavy_gunner_fire.png', {
-      frameWidth: 160,
-      frameHeight: 128,
-    });
-    this.load.spritesheet('heavy_gunner_overheat', '/assets/sprites/heavy_gunner_overheat.png', {
-      frameWidth: 160,
-      frameHeight: 128,
-    });
-    this.load.spritesheet('heavy_gunner_cooling', '/assets/sprites/heavy_gunner_cooling.png', {
-      frameWidth: 160,
-      frameHeight: 128,
-    });
-    // Sniper / Shield / Raider Chief spritesheets (160x144 x 4 frames)
-    const newEnemySheets = [
-      'enemy_sniper_idle',
-      'enemy_sniper_walk',
-      'enemy_sniper_shoot',
-      'enemy_sniper_hurt',
-      'enemy_sniper_death',
-      'enemy_shield_idle',
-      'enemy_shield_walk',
-      'enemy_shield_melee',
-      'enemy_shield_block',
-      'enemy_shield_death',
-      'enemy_shield_break',
-      'enemy_shield_broken_idle',
-      'enemy_shield_broken_walk',
-      'enemy_shield_broken_melee',
-      'raider_chief_idle',
-      'raider_chief_walk',
-      'raider_chief_shoot',
-      'raider_chief_cleave',
-      'raider_chief_hurt',
-      'raider_chief_death',
-      'enemy_pyro_idle',
-      'enemy_pyro_walk',
-      'enemy_pyro_throw',
-      'enemy_pyro_hurt',
-      'enemy_pyro_death',
-      'enemy_pyro_ignite',
-      'enemy_pyro_panic',
-    ];
-    for (const key of newEnemySheets) {
-      this.load.spritesheet(key, `/assets/sprites/${key}.png`, {
-        frameWidth: 160,
-        frameHeight: 144,
+    // 营地小猫（3 种毛色，352x1696 = 11列 x 53行 @ 32x32）
+    this.load.spritesheet('camp_cat_1', '/assets/animals/cats/cat_1.png', { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet('camp_cat_2', '/assets/animals/cats/cat_2.png', { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet('camp_cat_3', '/assets/animals/cats/cat_3.png', { frameWidth: 32, frameHeight: 32 });
+    // [LPC] Zombie 四方向基础身体 + 5 套透明战损叠加层 (832x1344, 13x21 @ 64x64)
+    const lpcZombieLayers = ['body', 'eye', 'arm', 'mouth', 'brain', 'ribs'];
+    for (const layer of lpcZombieLayers) {
+      this.load.spritesheet(`lpc_zombie_${layer}`, `/assets/sprites/lpc_zombie_${layer}.png`, {
+        frameWidth: 64,
+        frameHeight: 64,
       });
     }
-    this.load.image('enemy_sniper', '/assets/sprites/enemy_sniper.png');
-    this.load.image('enemy_shield', '/assets/sprites/enemy_shield.png');
-    this.load.image('raider_chief', '/assets/sprites/raider_chief.png');
-    this.load.image('enemy_pyro', '/assets/sprites/enemy_pyro.png');
-    this.load.image('web_spider', '/assets/sprites/web_spider.png');
-    this.load.image('jump_spider', '/assets/sprites/jump_spider.png');
-
-    // Mutants: 荒原猎犬 / 酸液囊兽 / 腐肉爬行者 (128x112, 4 frames)
-    const mutantSheets = [
-      'zombie_normal_idle',
-      'zombie_normal_walk',
-      'zombie_normal_attack',
-      'zombie_normal_hurt',
-      'zombie_normal_death',
-      'zombie_one_arm_sever',
-      'zombie_one_arm_walk',
-      'zombie_one_arm_attack',
-      'zombie_one_arm_hurt',
-      'zombie_one_arm_death',
-      'zombie_crawler_collapse',
-      'zombie_crawler_crawl',
-      'zombie_crawler_bite',
-      'zombie_crawler_hurt',
-      'zombie_crawler_death',
-      'wasteland_hound_idle',
-      'wasteland_hound_walk',
-      'wasteland_hound_run',
-      'wasteland_hound_bite',
-      'wasteland_hound_hurt',
-      'wasteland_hound_death',
-      'acid_sac_beast_idle',
-      'acid_sac_beast_crawl',
-      'acid_sac_beast_windup',
-      'acid_sac_beast_spit',
-      'acid_sac_beast_hurt',
-      'acid_sac_beast_death',
-      'carrion_crawler_dormant',
-      'carrion_crawler_awaken',
-      'carrion_crawler_crawl',
-      'carrion_crawler_pounce',
-      'carrion_crawler_hurt',
-      'carrion_crawler_death',
-      'web_spider_idle',
-      'web_spider_walk',
-      'web_spider_spit',
-      'web_spider_hurt',
-      'web_spider_death',
-      'jump_spider_idle',
-      'jump_spider_walk',
-      'jump_spider_leap',
-      'jump_spider_hurt',
-      'jump_spider_death',
-    ];
-    for (const key of mutantSheets) {
-      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 128, frameHeight: 112 });
+    // Crowware Dark Fantasy Bestiary Vol. 1（10 种敌人 + 2 个 Boss，80×64，8列×5行）
+    for (const m of BESTIARY_ENEMIES) {
+      this.load.spritesheet(m.textureKey, `/assets/sprites/bestiary/${m.fileName}`, {
+        frameWidth: BESTIARY_FRAME_W,
+        frameHeight: BESTIARY_FRAME_H,
+      });
     }
-    const acidVfxSheets = ['acid_projectile', 'acid_impact', 'acid_puddle', 'zombie_sever_effect'];
-    for (const key of acidVfxSheets) {
-      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 64, frameHeight: 64 });
-    }
-    this.load.image('zombie_detached_arm', '/assets/sprites/zombie_detached_arm.png');
-    this.load.image('zombie_detached_leg', '/assets/sprites/zombie_detached_leg.png');
-
-    // Burrow Nest & Bugs + Explosion VFX
-    const nestSheets = ['burrow_nest_idle', 'burrow_nest_spawn', 'burrow_nest_destroy'];
-    for (const key of nestSheets) {
-      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 128, frameHeight: 112 });
-    }
-    const bugSheets = [
-      'burrow_black_bug_idle',
-      'burrow_black_bug_walk',
-      'burrow_black_bug_rush',
-      'burrow_black_bug_bite',
-      'burrow_black_bug_hurt',
-      'burrow_black_bug_death',
-      'burrow_red_bug_idle',
-      'burrow_red_bug_walk',
-      'burrow_red_bug_rush',
-      'burrow_red_bug_warning',
-      'burrow_red_bug_detonate',
-      'burrow_red_bug_death',
-    ];
-    for (const key of bugSheets) {
-      this.load.spritesheet(key, `/assets/sprites/${key}.png`, { frameWidth: 64, frameHeight: 64 });
-    }
-    this.load.spritesheet('burrow_explosion_blast', '/assets/sprites/burrow_explosion_blast.png', { frameWidth: 96, frameHeight: 96 });
-    this.load.spritesheet('burrow_explosion_smoke', '/assets/sprites/burrow_explosion_smoke.png', { frameWidth: 96, frameHeight: 96 });
-    this.load.spritesheet('shield_break_debris', '/assets/sprites/shield_break_debris.png', { frameWidth: 96, frameHeight: 96 });
-    this.load.spritesheet('pyro_fuel_explosion_blast', '/assets/sprites/pyro_fuel_explosion_blast.png', { frameWidth: 128, frameHeight: 128 });
-    this.load.spritesheet('pyro_fuel_explosion_smoke', '/assets/sprites/pyro_fuel_explosion_smoke.png', { frameWidth: 128, frameHeight: 128 });
 
     // Gear overlays (Lv1-6 helmets & armors + backpacks)
     for (let lv = 1; lv <= 6; lv++) {
@@ -466,6 +301,84 @@ export class BootScene extends Phaser.Scene {
           frameRate: a.rate,
           repeat: a.repeat,
         });
+      }
+    }
+
+    // [LPC] Zombie 四方向动画（基础身体 + 5 套战损叠加层保持完全相同帧序号）
+    const lpcZombieLayers = ['body', 'eye', 'arm', 'mouth', 'brain', 'ribs'];
+    const lpcCols = 13;
+    const lpcDirs: Array<{ dir: 'up' | 'left' | 'down' | 'right'; walkRow: number; attackRow: number }> = [
+      { dir: 'up', walkRow: 8, attackRow: 12 },
+      { dir: 'left', walkRow: 9, attackRow: 13 },
+      { dir: 'down', walkRow: 10, attackRow: 14 },
+      { dir: 'right', walkRow: 11, attackRow: 15 },
+    ];
+    for (const layer of lpcZombieLayers) {
+      const texKey = `lpc_zombie_${layer}`;
+      for (const { dir, walkRow, attackRow } of lpcCols ? lpcDirs : []) {
+        const idleKey = `${texKey}_idle_${dir}`;
+        if (!this.anims.exists(idleKey)) {
+          const f = walkRow * lpcCols;
+          this.anims.create({
+            key: idleKey,
+            frames: this.anims.generateFrameNumbers(texKey, { start: f, end: f }),
+            frameRate: 1,
+            repeat: -1,
+          });
+        }
+        const walkKey = `${texKey}_walk_${dir}`;
+        if (!this.anims.exists(walkKey)) {
+          const s = walkRow * lpcCols;
+          this.anims.create({
+            key: walkKey,
+            frames: this.anims.generateFrameNumbers(texKey, { start: s, end: s + 8 }),
+            frameRate: 9,
+            repeat: -1,
+          });
+        }
+        const attackKey = `${texKey}_attack_${dir}`;
+        if (!this.anims.exists(attackKey)) {
+          const s = attackRow * lpcCols;
+          this.anims.create({
+            key: attackKey,
+            frames: this.anims.generateFrameNumbers(texKey, { start: s, end: s + 5 }),
+            frameRate: 11,
+            repeat: 0,
+          });
+        }
+      }
+      const deathKey = `${texKey}_death`;
+      if (!this.anims.exists(deathKey)) {
+        const s = 20 * lpcCols;
+        this.anims.create({
+          key: deathKey,
+          frames: this.anims.generateFrameNumbers(texKey, { start: s, end: s + 5 }),
+          frameRate: 8,
+          repeat: 0,
+        });
+      }
+    }
+
+    // Bestiary Vol. 1 怪物动画（每行 8 帧：0 Idle, 1 Move, 2 Attack, 3 Hurt, 4 Death）
+    const bestiaryRows: Array<{ name: string; row: number; frameRate: number; repeat: number }> = [
+      { name: 'idle', row: 0, frameRate: 7, repeat: -1 },
+      { name: 'move', row: 1, frameRate: 10, repeat: -1 },
+      { name: 'attack', row: 2, frameRate: 10, repeat: 0 },
+      { name: 'hurt', row: 3, frameRate: 10, repeat: 0 },
+      { name: 'death', row: 4, frameRate: 8, repeat: 0 },
+    ];
+    for (const m of BESTIARY_ENEMIES) {
+      for (const br of bestiaryRows) {
+        const aKey = `${m.textureKey}_${br.name}`;
+        if (!this.anims.exists(aKey)) {
+          const s = br.row * 8;
+          this.anims.create({
+            key: aKey,
+            frames: this.anims.generateFrameNumbers(m.textureKey, { start: s, end: s + 7 }),
+            frameRate: br.frameRate,
+            repeat: br.repeat,
+          });
+        }
       }
     }
     if (!this.anims.exists('heavy_gunner_walk')) {

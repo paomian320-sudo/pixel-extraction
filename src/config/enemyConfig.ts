@@ -765,7 +765,41 @@ export const JUMP_SPIDER_CONFIG = {
   defaultScale: 0.96,
 };
 
-/** 19. 敌人词条刷新概率配置 */
+/** 19. 腐尸行者 [LPC] Zombie（四方向 + 随机初始战损变种 + 随血量动态叠加战损） */
+export const LPC_ZOMBIE_CONFIG = {
+  /** 每局随机地图刷新数量区间 [最少, 最多] */
+  spawnCountRange: [3, 5] as [number, number],
+  /** 基础生命值（× hpMult） */
+  hp: 135,
+  /** 基础护甲耐久（腐尸无甲） */
+  armorDurability: 0,
+  /** 护甲等级区间 [最小, 最大] */
+  armorLevelRange: [1, 2] as [number, number],
+  /** 追击移速（px/s） */
+  chaseSpeed: 74,
+  /** 巡逻移速（px/s） */
+  patrolSpeed: 38,
+  /** 警戒发现距离（px） */
+  aggroRangePx: 440,
+  /** 近战抓击触发距离（px） */
+  attackRangePx: 54,
+  /** 近战伤害（× damageMult） */
+  damage: 13,
+  /** 等效穿甲等级 */
+  penLevel: 2,
+  /** 近战攻击冷却（ms） */
+  attackCooldownMs: 1050,
+  /** 命中玩家击退距离（px） */
+  knockbackPx: 18,
+  /** 随血量叠加战损阈值（HP <= stage1HpRatio 叠加血臂/血口） */
+  stage1HpRatio: 0.66,
+  /** 随血量叠加战损阈值（HP <= stage2HpRatio 叠加露肋骨/露脑/流血眼） */
+  stage2HpRatio: 0.33,
+  /** 默认体型缩放倍率 */
+  defaultScale: 1.0,
+};
+
+/** 20. 敌人词条刷新概率配置 */
 export const ENEMY_AFFIX_CONFIG = {
   /** 民兵聚堆中指定第 1 名为“民兵小队长”并附带 1 条词条的概率 */
   militiaLeaderChance: 0.7,

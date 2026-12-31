@@ -43,7 +43,20 @@ export const salvageAid: Mission = {
     { kind: 'give', target: 'med_bandage', amount: 2 },
   ],
 };
-export const publications = ref<Mission[]>([salvageAid]);
+export const scrapyardZombieSweep: Mission = {
+  id: 'scrapyard_zombie_sweep',
+  title: '清理废车场丧尸',
+  offer: '废车处理厂那边最近腐尸扎堆，我派去的脚夫根本进不去。\n你去帮我清掉五只丧尸，把路疏通了，回来找我领赏。',
+  question: '那边的丧尸有什么要小心的？',
+  hint: '动作不算快，但皮厚扎堆容易被围。尽量拉扯着打，别钻死角；清完五只直接回安全屋找我结账。',
+  ongoing: '废车场的五只丧尸还没清完？记得注意走位，办完事再来找我。',
+  thanks: '干得利索！那边的路终于能走人了，这是说好的报酬，拿稳。',
+  reward: 2500,
+  goals: [
+    { kind: 'kill', target: 'lpc_zombie', amount: 5 },
+  ],
+};
+export const publications = ref<Mission[]>([salvageAid, scrapyardZombieSweep]);
 export const configKey = (id: string) => 'mission_' + id;
 export function newMission(): Mission {
   return { id: globalThis.crypto?.randomUUID?.() ?? ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2)), title: '新委托', offer: '', question: '', hint: '', ongoing: '', thanks: '', reward: 1000,

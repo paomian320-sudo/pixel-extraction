@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>无限地牢 // 敌人素材与配置清理清单</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #0c1016;
+      color: #e2e8f0;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    header {
+      background: #131922;
+      border: 1px solid #2b3648;
+      border-top: 3px solid #f59e0b;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 20px; }
+    .sub { font-size: 12.5px; color: #94a3b8; margin-top: 4px; }
+    .stats { display: flex; gap: 10px; flex-wrap: wrap; }
+    .stat {
+      background: #0b0f14;
+      border: 1px solid #2b3648;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat b { color: #fbbf24; }
+    .stat.keep b { color: #4ade80; }
+    .stat.del b { color: #f87171; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: #131922;
+      border: 1px solid #2b3648;
+      padding: 10px 14px;
+    }
+    button {
+      cursor: pointer;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #e2e8f0;
+      background: #1e293b;
+      border: 1px solid #3b4b63;
+    }
+    button:hover { border-color: #f59e0b; }
+    button.primary {
+      margin-left: auto;
+      background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+      border-color: #fbbf24;
+      color: #111827;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #f8fafc;
+      margin: 4px 0 -6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border: 1px solid;
+    }
+    .badge.old { color: #fca5a5; border-color: rgba(248,113,113,.5); background: rgba(239,68,68,.12); }
+    .badge.new { color: #fde68a; border-color: rgba(245,158,11,.55); background: rgba(245,158,11,.15); }
+    .badge.limezu { color: #86efac; border-color: rgba(74,222,128,.55); background: rgba(34,197,94,.14); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      background: #131922;
+      border: 1px solid #2b3648;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      transition: border-color .12s, background .12s;
+    }
+    .card:hover { border-color: #64748b; }
+    .card.is-delete { border-color: rgba(248,113,113,.55); background: rgba(45,16,20,.52); }
+    .card.is-keep { border-color: rgba(74,222,128,.5); background: rgba(14,36,24,.42); }
+    .card-top { display: flex; align-items: center; gap: 10px; }
+    .preview {
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+      background: #0a0e14;
+      border: 1px solid #2b3648;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .preview img {
+      max-width: 50px;
+      max-height: 50px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      object-fit: contain;
+    }
+    .meta { flex: 1; min-width: 0; }
+    .name { font-size: 13.5px; font-weight: 800; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kind { font-family: monospace; font-size: 11px; color: #94a3b8; }
+    .info { font-size: 11px; color: #cbd5e1; line-height: 1.45; }
+    .card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid rgba(148,163,184,.14);
+      padding-top: 6px;
+      font-size: 11.5px;
+    }
+    .toggle-lbl { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+    .toggle-lbl input { width: 15px; height: 15px; accent-color: #ef4444; }
+    .status-pill { font-size: 10.5px; font-weight: 800; }
+    .card.is-delete .status-pill { color: #f87171; }
+    .card.is-keep .status-pill { color: #4ade80; }
+
+    .notes {
+      background: #131922;
+      border: 1px solid #2b3648;
+      padding: 12px 16px;
+      font-size: 12.5px;
+      color: #cbd5e1;
+      line-height: 1.65;
+    }
+    .notes code { background: #0a0e14; padding: 1px 5px; border: 1px solid #2b3648; color: #fde68a; }
+    .output-box {
+      display: none;
+      background: #0a0e14;
+      border: 1px solid #f59e0b;
+      padding: 12px;
+      gap: 8px;
+      flex-direction: column;
+    }
+    .output-box.open { display: flex; }
+    textarea {
+      width: 100%;
+      height: 180px;
+      background: #111827;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      padding: 10px;
+      font-family: monospace;
+      font-size: 12px;
+      resize: vertical;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>《无限地牢》敌人素材与配置清理清单</h1>
+        <div class="sub">点击卡片或勾选复选框标记「删除」，选完点击「生成确认清单」复制发回对话即可执行清理。</div>
+      </div>
+      <div class="stats">
+        <div class="stat">总计：<b id="totalCount">0</b> 种</div>
+        <div class="stat del">拟删除：<b id="delCount">0</b> 种（<b id="delSize">0 KB</b>）</div>
+        <div class="stat keep">拟保留：<b id="keepCount">0</b> 种</div>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <button type="button" onclick="setMode('allOld')">默认：仅保留 LimeZu 丧尸</button>
+      <button type="button" onclick="setMode('keepLpc')">保留 LimeZu + 腐尸行者</button>
+      <button type="button" onclick="setMode('keepAll')">全部保留</button>
+      <button type="button" onclick="setMode('delAll')">全部删除</button>
+      <button type="button" class="primary" onclick="generateSummary()">生成确认清单并复制</button>
+    </div>
+
+    <div class="output-box" id="outputBox">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="color:#fde68a;">已生成清理清单（可直接复制发回对话）：</strong>
+        <button type="button" onclick="copyText()">复制内容</button>
+      </div>
+      <textarea id="outputText" readonly></textarea>
+    </div>
+
+    <div class="section-title">
+      LimeZu 统一画风敌人
+      <span class="badge limezu">当前画风匹配</span>
+    </div>
+    <div class="grid" id="limezuGrid"></div>
+
+    <div class="section-title">
+      旧版素材敌人（<code>public/assets/sprites/</code>，共 174 个文件 / 约 6.25 MB）
+      <span class="badge old">画风不统一</span>
+    </div>
+    <div class="grid" id="oldGrid"></div>
+
+    <div class="notes">
+      <strong>代码影响范围说明：</strong><br />
+      1. 配置文件：<code>src/config/enemyConfig.ts</code>（812 行）、<code>src/config/runtimeConfig.ts</code>、<code>src/data/mapCatalog.ts</code>。<br />
+      2. 资源加载：<code>src/game/scenes/BootScene.ts</code> 第 32~225 行（加载 <code>/assets/sprites/*</code>）。<br />
+      3. 刷怪与 AI：<code>src/game/scenes/RaidScene.ts</code>（约 1 万行，包含旧怪刷怪/动画/毒池/虫巢/蛛网/BOSS 阶段）；<code>limezu_zombie_1</code> 目前仅在 <code>RaidScene.ts:1595</code> 作为静态预览，如需在副本里出现战斗需接最简 AI。<br />
+      4. <strong>安全区提示</strong>：<code>lpc_zombie_*</code>（8 个文件，277.7 KB）为工作区<strong>未提交的新增文件</strong>，请在上方确认是否保留。<br />
+      5. 不影响安全屋、交易行、背包、换装、撤离、标题页与加载动画。
+    </div>
+  </div>
+
+  <script>
+    const ITEMS = [
+      {
+        group: 'limezu',
+        id: 'limezu_zombie_1',
+        name: 'LimeZu 丧尸',
+        tag: 'LimeZu',
+        tagClass: 'limezu',
+        files: 1,
+        sizeKb: 42,
+        src: '/assets/characters/limezu/limezu_zombie_1.png',
+        config: 'BootScene: limezu_zombie_1',
+        desc: '与主角完全同画风（32×64 四方向精灵表），目前 RaidScene 仅静态预览，尚未接战斗 AI。',
+        defaultDelete: false,
+      },
+      {
+        group: 'old',
+        id: 'lpc_zombie',
+        name: '腐尸行者（四向战损）',
+        tag: '未提交新增',
+        tagClass: 'new',
+        files: 8,
+        sizeKb: 277.7,
+        src: '/assets/sprites/lpc_zombie_preview.png',
+        config: 'LPC_ZOMBIE_CONFIG',
+        desc: 'LPC 风格四方向丧尸，带随机初始战损与血量叠加战损图层。工作区当前为未提交文件。',
+        defaultDelete: false,
+      },
+      {
+        group: 'old',
+        id: 'scavenger',
+        name: '拾荒者（AK）',
+        tag: '旧怪 · 共用',
+        tagClass: 'old',
+        files: 29,
+        sizeKb: 2198.5,
+        src: '/assets/sprites/enemy_walk_sheet.png',
+        config: 'RANGED_ENEMY_CONFIG.scavenger',
+        desc: '基础远程持枪兵（与雇佣兵/BOSS/走私客共用 enemy_walk_sheet 等 29 个基础贴图）。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'mercenary',
+        name: '雇佣兵（AK 精英）',
+        tag: '旧怪 · 共用',
+        tagClass: 'old',
+        files: 0,
+        sizeKb: 0,
+        src: '/assets/sprites/enemy_walk_sheet.png',
+        config: 'RANGED_ENEMY_CONFIG.mercenary',
+        desc: '中高甲远程枪手（贴图与拾荒者共用）。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'boss',
+        name: '据点首领「铁砧」',
+        tag: '旧怪 · 共用',
+        tagClass: 'old',
+        files: 0,
+        sizeKb: 0,
+        src: '/assets/sprites/enemy_walk_sheet.png',
+        config: 'RANGED_ENEMY_CONFIG.boss',
+        desc: '重甲远程 BOSS（贴图与拾荒者共用）。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'smuggler',
+        name: '金色走私客',
+        tag: '旧怪 · 共用',
+        tagClass: 'old',
+        files: 0,
+        sizeKb: 0,
+        src: '/assets/sprites/enemy_walk_sheet.png',
+        config: 'SMUGGLER_ENEMY_CONFIG',
+        desc: '逃跑型财宝怪（贴图与拾荒者共用）。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'militia_pipe',
+        name: '民兵 · 钢管',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 2,
+        sizeKb: 37.3,
+        src: '/assets/sprites/militia_pipe_walk.png',
+        config: 'MILITIA_ENEMY_CONFIG.pipe',
+        desc: '群居近战民兵。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'militia_bat',
+        name: '民兵 · 狼牙棒',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 2,
+        sizeKb: 37.3,
+        src: '/assets/sprites/militia_bat_walk.png',
+        config: 'MILITIA_ENEMY_CONFIG.bat',
+        desc: '群居近战民兵。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'heavy_gunner',
+        name: '重机枪兵',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 7,
+        sizeKb: 365.2,
+        src: '/assets/sprites/heavy_gunner_idle.png',
+        config: 'HEAVY_GUNNER_CONFIG',
+        desc: '预热扫射 + 过热冷却。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'sniper',
+        name: '狙击手',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 7,
+        sizeKb: 159.5,
+        src: '/assets/sprites/enemy_sniper.png',
+        config: 'SNIPER_ENEMY_CONFIG',
+        desc: '远距红线瞄准预警狙击。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'shield',
+        name: '盾牌兵',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 11,
+        sizeKb: 413.2,
+        src: '/assets/sprites/enemy_shield.png',
+        config: 'SHIELD_ENEMY_CONFIG',
+        desc: '正面举盾减伤，独立盾耐久。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'raider_chief',
+        name: '装甲掠夺者首领',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 8,
+        sizeKb: 389.8,
+        src: '/assets/sprites/raider_chief.png',
+        config: 'RAIDER_CHIEF_CONFIG',
+        desc: '远程二连射 + 近战重劈 + 狂暴。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'zombie',
+        name: '旧版丧尸（可断肢）',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 21,
+        sizeKb: 384.1,
+        src: '/assets/sprites/zombie_normal_idle.png',
+        config: 'ZOMBIE_ENEMY_CONFIG',
+        desc: '三阶段断肢（完整→断臂→爬行）。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'pyro',
+        name: '纵火狂（投弹手）',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 9,
+        sizeKb: 500,
+        src: '/assets/sprites/enemy_pyro.png',
+        config: 'PYRO_ENEMY_CONFIG',
+        desc: '抛投燃烧瓶 + 背部燃料罐殉爆。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'web_spider',
+        name: '织网蛛',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 7,
+        sizeKb: 268.9,
+        src: '/assets/sprites/web_spider.png',
+        config: 'WEB_SPIDER_CONFIG',
+        desc: '喷吐减速蛛网区域。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'jump_spider',
+        name: '跳蛛精英',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 7,
+        sizeKb: 293.7,
+        src: '/assets/sprites/jump_spider.png',
+        config: 'JUMP_SPIDER_CONFIG',
+        desc: '潜行弹射飞扑。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'dazhuang',
+        name: '大壮（精英）',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 6,
+        sizeKb: 145,
+        src: '/assets/sprites/dazhuang.png',
+        config: 'dazhuang',
+        desc: '冲锋重拳精英。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'wasteland_hound',
+        name: '荒原猎犬',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 8,
+        sizeKb: 189.7,
+        src: '/assets/sprites/wasteland_hound.png',
+        config: 'WASTELAND_HOUND_CONFIG',
+        desc: '高速近战扑咬。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'acid_sac_beast',
+        name: '酸液囊兽（含酸液特效）',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 9,
+        sizeKb: 222.4,
+        src: '/assets/sprites/acid_sac_beast.png',
+        config: 'ACID_SAC_BEAST_CONFIG',
+        desc: '抛物线吐酸 + 残留腐蚀毒池。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'carrion_crawler',
+        name: '腐肉爬行者',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 8,
+        sizeKb: 181.5,
+        src: '/assets/sprites/carrion_crawler.png',
+        config: 'CARRION_CRAWLER_CONFIG',
+        desc: '伏击惊醒飞扑。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'burrow_nest',
+        name: '穴居虫巢（含爆炸特效）',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 9,
+        sizeKb: 206.1,
+        src: '/assets/sprites/burrow_nest.png',
+        config: 'BURROW_NEST_CONFIG',
+        desc: '固定建筑，周期性刷出黑白/红虫。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'burrow_black_bug',
+        name: '黑色撕咬虫',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 8,
+        sizeKb: 59,
+        src: '/assets/sprites/burrow_black_bug.png',
+        config: 'BURROW_BLACK_BUG_CONFIG',
+        desc: '低血高速撕咬虫。',
+        defaultDelete: true,
+      },
+      {
+        group: 'old',
+        id: 'burrow_red_bug',
+        name: '红色自爆虫',
+        tag: '旧怪',
+        tagClass: 'old',
+        files: 8,
+        sizeKb: 70.9,
+        src: '/assets/sprites/burrow_red_bug.png',
+        config: 'BURROW_RED_BUG_CONFIG',
+        desc: '靠近预警自爆虫。',
+        defaultDelete: true,
+      },
+    ];
+
+    const state = Object.fromEntries(ITEMS.map(it => [it.id, it.defaultDelete]));
+
+    function render() {
+      const lGrid = document.getElementById('limezuGrid');
+      const oGrid = document.getElementById('oldGrid');
+      lGrid.innerHTML = '';
+      oGrid.innerHTML = '';
+
+      let delCount = 0;
+      let keepCount = 0;
+      let delKb = 0;
+
+      for (const it of ITEMS) {
+        const isDel = Boolean(state[it.id]);
+        if (isDel) { delCount++; delKb += it.sizeKb; }
+        else keepCount++;
+
+        const card = document.createElement('div');
+        card.className = `card ${isDel ? 'is-delete' : 'is-keep'}`;
+        card.innerHTML = `
+          <div class="card-top">
+            <div class="preview"><img src="${it.src}" alt="${it.name}" /></div>
+            <div class="meta">
+              <div class="name">${it.name}</div>
+              <div class="kind">${it.id}</div>
+              <span class="badge ${it.tagClass}" style="display:inline-block;margin-top:3px;">${it.tag}</span>
+            </div>
+          </div>
+          <div class="info">
+            <div>${it.desc}</div>
+            <div style="color:#94a3b8;margin-top:3px;">配置：<code>${it.config}</code>${it.files > 0 ? ` · ${it.files} 文件 / ${it.sizeKb} KB` : ' · 共用贴图'}</div>
+          </div>
+          <div class="card-foot">
+            <label class="toggle-lbl">
+              <input type="checkbox" ${isDel ? 'checked' : ''} />
+              <span>勾选删除</span>
+            </label>
+            <span class="status-pill">${isDel ? '拟删除' : '保留'}</span>
+          </div>
+        `;
+        const cb = card.querySelector('input');
+        card.addEventListener('click', (e) => {
+          if (e.target !== cb) cb.checked = !cb.checked;
+          state[it.id] = cb.checked;
+          render();
+        });
+        (it.group === 'limezu' ? lGrid : oGrid).appendChild(card);
+      }
+
+      document.getElementById('totalCount').textContent = ITEMS.length;
+      document.getElementById('delCount').textContent = delCount;
+      document.getElementById('keepCount').textContent = keepCount;
+      document.getElementById('delSize').textContent = delKb >= 1024 ? `${(delKb / 1024).toFixed(2)} MB` : `${delKb.toFixed(1)} KB`;
+    }
+
+    function setMode(mode) {
+      for (const it of ITEMS) {
+        if (mode === 'allOld') state[it.id] = it.group === 'old';
+        else if (mode === 'keepLpc') state[it.id] = it.group === 'old' && it.id !== 'lpc_zombie';
+        else if (mode === 'keepAll') state[it.id] = false;
+        else if (mode === 'delAll') state[it.id] = true;
+      }
+      render();
+    }
+
+    function generateSummary() {
+      const del = ITEMS.filter(i => state[i.id]).map(i => `- ${i.name} (${i.id})`);
+      const keep = ITEMS.filter(i => !state[i.id]).map(i => `- ${i.name} (${i.id})`);
+      const txt = `【确认保留】（${keep.length} 种）\n${keep.join('\n') || '无'}\n\n【确认删除】（${del.length} 种）\n${del.join('\n') || '无'}`;
+      const box = document.getElementById('outputBox');
+      const ta = document.getElementById('outputText');
+      ta.value = txt;
+      box.classList.add('open');
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      navigator.clipboard?.writeText(txt).catch(() => {});
+    }
+
+    function copyText() {
+      const ta = document.getElementById('outputText');
+      ta.select();
+      navigator.clipboard?.writeText(ta.value).catch(() => {});
+    }
+
+    render();
+  </script>
+</body>
+</html>

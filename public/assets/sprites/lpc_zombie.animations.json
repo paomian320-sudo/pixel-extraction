@@ -1,0 +1,34 @@
+{
+  "name": "腐尸行者 (LPC Zombie)",
+  "source": "https://opengameart.org/content/lpc-zombie",
+  "license": "CC-BY-SA 3.0 / GPL 3.0",
+  "attribution": "\"[LPC] Zombie\" by Benjamin K. Smith, commissioned by castelonia. Based on the male LPC base by Stephen Challener (Redshrike) and the thrust and shoot animations by Johannes Sjölund (wulax).",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "columns": 13,
+  "rows": 21,
+  "origin": [0.5, 0.9],
+  "layers": {
+    "body": "lpc_zombie_body",
+    "eye": "lpc_zombie_eye",
+    "arm": "lpc_zombie_arm",
+    "mouth": "lpc_zombie_mouth",
+    "brain": "lpc_zombie_brain",
+    "ribs": "lpc_zombie_ribs"
+  },
+  "animations": {
+    "idle_up": { "row": 8, "start": 0, "end": 0, "frameRate": 1, "repeat": -1 },
+    "idle_left": { "row": 9, "start": 0, "end": 0, "frameRate": 1, "repeat": -1 },
+    "idle_down": { "row": 10, "start": 0, "end": 0, "frameRate": 1, "repeat": -1 },
+    "idle_right": { "row": 11, "start": 0, "end": 0, "frameRate": 1, "repeat": -1 },
+    "walk_up": { "row": 8, "start": 0, "end": 8, "frameRate": 9, "repeat": -1 },
+    "walk_left": { "row": 9, "start": 0, "end": 8, "frameRate": 9, "repeat": -1 },
+    "walk_down": { "row": 10, "start": 0, "end": 8, "frameRate": 9, "repeat": -1 },
+    "walk_right": { "row": 11, "start": 0, "end": 8, "frameRate": 9, "repeat": -1 },
+    "attack_up": { "row": 12, "start": 0, "end": 5, "frameRate": 11, "repeat": 0 },
+    "attack_left": { "row": 13, "start": 0, "end": 5, "frameRate": 11, "repeat": 0 },
+    "attack_down": { "row": 14, "start": 0, "end": 5, "frameRate": 11, "repeat": 0 },
+    "attack_right": { "row": 15, "start": 0, "end": 5, "frameRate": 11, "repeat": 0 },
+    "death": { "row": 20, "start": 0, "end": 5, "frameRate": 8, "repeat": 0 }
+  }
+}

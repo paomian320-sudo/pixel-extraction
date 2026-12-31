@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { worldTextStyle } from '@/game/utils/worldText';
 import { useMultiplayerStore, type HideoutPose } from '@/core/multiplayerStore';
 import { useGameStore } from '@/core/gameStore';
 import { RAID_COMBAT_CONFIG, WEAPON_BALLISTICS } from '@/config/gameConfig';
@@ -165,13 +166,48 @@ export class HideoutScene extends Phaser.Scene {
   private tentLanternShadow?: Phaser.GameObjects.Ellipse;
   private tentLanternOutline?: Phaser.GameObjects.Image;
   private carryingLantern = false;
+  private lanternStowed = false;
+  private carriedLanternPickup: HideoutPickup | null = null;
+  private carriedBall: HideoutPickup | null = null;
+  private ballChargeStartAt = 0;
+  private ballChargeGfx?: Phaser.GameObjects.Graphics;
+  private flyingBalls: {
+    pickup: HideoutPickup;
+    groundX: number;
+    groundY: number;
+    vx: number;
+    vy: number;
+    z: number;
+    vz: number;
+  }[] = [];
   private lanternPos = { x: 314, y: 438 };
   private tentDeskLanternImg?: Phaser.GameObjects.Image;
   private redLanternLitImg?: Phaser.GameObjects.Image;
   private campfireSprite?: Phaser.GameObjects.Sprite;
   private campfireOutline?: Phaser.GameObjects.Image;
+  private campfireOutlineKeys: string[] = [];
   private campfireLit = true;
   private readonly campfirePos = { x: 447, y: 553 };
+  private campCats: {
+    sprite: Phaser.GameObjects.Sprite;
+    shadow: Phaser.GameObjects.Ellipse;
+    texKey: string;
+    name: string;
+    homeX: number;
+    homeY: number;
+    radius: number;
+    state: 'idle' | 'walk' | 'sleep';
+    stateUntil: number;
+    targetX: number;
+    targetY: number;
+    speed: number;
+    facingLeft: boolean;
+    nextMeowAt: number;
+    followUntil: number;
+  }[] = [];
+  private isSitting = false;
+  private sitExitPos = { x: 0, y: 0 };
+  private seats: { x: number; y: number; facing: 'down' | 'up' | 'left' | 'right'; label: string }[] = [];
   private pickups: HideoutPickup[] = [];
   private weather?: WeatherController;
   private lighting?: LightingController;
@@ -200,7 +236,7 @@ export class HideoutScene extends Phaser.Scene {
   private usingKnife = false;
   private weaponHolstered = true;
   private pointerGuardUntil = 0;
-  private baseCameraZoom = 1.95;
+  private baseCameraZoom = 1;
   private ammoInMag = 0;
   private isReloading = false;
   private reloadTimer: Phaser.Time.TimerEvent | null = null;
@@ -256,14 +292,7 @@ export class HideoutScene extends Phaser.Scene {
       this.weather.setFoliageTargets(this.foliageTargets);
     }
     this.interactKeyBadge = this.add
-      .text(0, 0, '[E]', {
-        fontFamily: 'monospace',
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#141b17',
-        backgroundColor: '#f0b84e',
-        padding: { x: 4, y: 1 },
-      })
+      .text(0, 0, '[E]', worldTextStyle('10px', '#ffffff', 2.5))
       .setOrigin(0.5, 1)
       .setDepth(999)
       .setVisible(false)
@@ -276,11 +305,9 @@ export class HideoutScene extends Phaser.Scene {
   }
 
   private updateCameraZoom(): void {
-    // 1280x832 林地前哨安全屋：掏出武器拉远（视野更宽），收枪拉近（看清脚边物品）
-    const w = this.scale.width || 1280;
-    const h = this.scale.height || 800;
-    this.baseCameraZoom = w >= 1600 && h >= 920 ? 2 : 1;
-    this.cameras.main.setZoom(this.weaponHolstered ? this.baseCameraZoom * 1.15 : this.baseCameraZoom);
+    this.baseCameraZoom = 1;
+    const targetZoom = this.weaponHolstered ? this.baseCameraZoom * 1.15 : this.baseCameraZoom;
+    this.cameras.main.setZoom(targetZoom);
   }
 
   private setWeaponHolstered(holstered: boolean): void {
@@ -288,13 +315,7 @@ export class HideoutScene extends Phaser.Scene {
     this.weaponHolstered = holstered;
     this.refreshLoadoutVisuals();
     const targetZoom = holstered ? this.baseCameraZoom * 1.15 : this.baseCameraZoom;
-    this.tweens.killTweensOf(this.cameras.main);
-    this.tweens.add({
-      targets: this.cameras.main,
-      zoom: targetZoom,
-      duration: 200,
-      ease: 'Sine.Out',
-    });
+    this.cameras.main.zoomTo(targetZoom, 220, 'Sine.easeOut', true);
     this.syncRangeHud();
   }
 
@@ -462,7 +483,7 @@ export class HideoutScene extends Phaser.Scene {
       this.tentRevealRect = new Phaser.Geom.Rectangle(100, 222, 330, 178);
     }
 
-    // 同步读取 Tiled「功能点位」层（8 个功能点的精确坐标）
+    // 同步读取 Tiled「功能点位」层中的设施坐标
     const pointLayer = loaded.raw.layers.find((l) => l.name === '功能点位');
     if (pointLayer?.objects) {
       for (const obj of pointLayer.objects) {
@@ -478,7 +499,7 @@ export class HideoutScene extends Phaser.Scene {
       }
     }
 
-    // 为除「黑市商人」（已有 NPC 轮廓）外的 7 个功能点自动绑定最近设施的 1px 白色像素外描边
+    // 为除「黑市商人」（已有 NPC 轮廓）外的 功能点自动绑定最近设施的 1px 白色像素外描边
     for (const st of this.stations) {
       if (st.id === 'trader' || st.outlineImg) continue;
       let best: (typeof placedProps)[number] | null = null;
@@ -558,21 +579,27 @@ export class HideoutScene extends Phaser.Scene {
         .play('camp_fire_burn');
       const fSrc = this.textures.get('camp_fire').getSourceImage() as HTMLImageElement;
       if (fSrc && fSrc.width >= 32 && fSrc.height >= 64) {
-        const tmp = document.createElement('canvas');
-        tmp.width = 32;
-        tmp.height = 64;
-        const fctx = tmp.getContext('2d');
-        if (fctx) {
-          fctx.drawImage(fSrc, 0, 0, 32, 64, 0, 0, 32, 64);
-          const oKey = '__outline_campfire';
+        const frameCount = Math.min(6, Math.floor(fSrc.width / 32));
+        this.campfireOutlineKeys = [];
+        for (let i = 0; i < frameCount; i++) {
+          const tmp = document.createElement('canvas');
+          tmp.width = 32;
+          tmp.height = 64;
+          const fctx = tmp.getContext('2d');
+          if (!fctx) continue;
+          fctx.drawImage(fSrc, i * 32, 0, 32, 64, 0, 0, 32, 64);
+          const oKey = `__outline_campfire_${i}`;
           if (this.textures.exists(oKey)) this.textures.remove(oKey);
           if (this.textures.addCanvas(oKey, createWhiteOutlineCanvas(tmp))) {
-            this.campfireOutline = this.add
-              .image(this.campfirePos.x, this.campfirePos.y + 1, oKey)
-              .setOrigin(0.5, 1)
-              .setDepth(554.05)
-              .setVisible(false);
+            this.campfireOutlineKeys.push(oKey);
           }
+        }
+        if (this.campfireOutlineKeys.length > 0) {
+          this.campfireOutline = this.add
+            .image(this.campfirePos.x, this.campfirePos.y + 1, this.campfireOutlineKeys[0])
+            .setOrigin(0.5, 1)
+            .setDepth(554.05)
+            .setVisible(false);
         }
       }
     }
@@ -616,12 +643,218 @@ export class HideoutScene extends Phaser.Scene {
     ];
     this.lighting?.setLights(tiledLights.length > 0 ? tiledLights : defaultCampLights);
 
+    this.seats = [
+      { x: 403, y: 492, facing: 'down', label: '木头长凳' },
+      { x: 597, y: 234, facing: 'down', label: '军用折椅' },
+      { x: 340, y: 328, facing: 'up', label: '办公椅' },
+    ];
+    this.spawnCampCats();
     this.forestOutpostReady = true;
     eventBus.emit('hideout:map-ready', undefined);
   }
 
+  private spawnCampCats(): void {
+    const configs = [
+      { texKey: 'camp_cat_1', name: '煤球', x: 416, y: 566, homeX: 422, homeY: 566, radius: 78 },
+      { texKey: 'camp_cat_2', name: '橘座', x: 358, y: 476, homeX: 358, homeY: 476, radius: 92 },
+      { texKey: 'camp_cat_3', name: '奶酪', x: 566, y: 564, homeX: 566, homeY: 564, radius: 104 },
+    ];
+    for (const cfg of configs) {
+      if (!this.textures.exists(cfg.texKey)) continue;
+      this.ensureCatAnims(cfg.texKey);
+      const shadow = this.add
+        .ellipse(cfg.x, cfg.y - 1, 15, 5, 0x0b0f14, 0.34)
+        .setDepth(Math.max(1, cfg.y - 0.5));
+      const sprite = this.add
+        .sprite(cfg.x, cfg.y, cfg.texKey, 0)
+        .setOrigin(0.5, 0.78)
+        .setDepth(cfg.y)
+        .play(`${cfg.texKey}_idle`);
+      this.campCats.push({
+        sprite,
+        shadow,
+        texKey: cfg.texKey,
+        name: cfg.name,
+        homeX: cfg.homeX,
+        homeY: cfg.homeY,
+        radius: cfg.radius,
+        state: 'idle',
+        stateUntil: this.time.now + Phaser.Math.Between(1400, 3200),
+        targetX: cfg.x,
+        targetY: cfg.y,
+        speed: Phaser.Math.FloatBetween(30, 42),
+        facingLeft: Math.random() < 0.5,
+        nextMeowAt: this.time.now + 2000,
+        followUntil: 0,
+      });
+    }
+  }
+
+  private ensureCatAnims(texKey: string): void {
+    const def = (suffix: string, start: number, end: number, frameRate: number, repeat = -1) => {
+      const key = `${texKey}_${suffix}`;
+      if (this.anims.exists(key)) return;
+      this.anims.create({
+        key,
+        frames: this.anims.generateFrameNumbers(texKey, { start, end }),
+        frameRate,
+        repeat,
+      });
+    };
+    // Last tick 32x32 cat sprite sheet (11 cols/row): row*11+col
+    def('idle', 0, 5, 3, -1);
+    def('walk_down', 44, 47, 7, -1);
+    def('walk_up', 55, 58, 7, -1);
+    def('walk_right', 66, 73, 9, -1);
+    def('walk_left', 77, 84, 9, -1);
+    def('sleep_l', 176, 177, 2, -1);
+    def('sleep_r', 187, 188, 2, -1);
+    def('meow', 308, 310, 6, 0);
+    def('yawn', 352, 359, 6, 0);
+    def('wash', 396, 404, 6, -1);
+  }
+
+  private getNearestCat() {
+    if (!this.playerRig || this.campCats.length === 0) return null;
+    let best: (typeof this.campCats)[number] | null = null;
+    let bestDist = 42;
+    for (const cat of this.campCats) {
+      const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, cat.sprite.x, cat.sprite.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = cat;
+      }
+    }
+    return best;
+  }
+
+  private petCat(cat: (typeof this.campCats)[number]): void {
+    const now = this.time.now;
+    const sp = cat.sprite;
+    cat.state = 'idle';
+    cat.stateUntil = now + 1300;
+    cat.followUntil = now + 6500;
+    cat.nextMeowAt = now + 5000;
+    const roll = Math.random();
+    const anim = roll < 0.45 ? 'meow' : roll < 0.78 ? 'wash' : 'yawn';
+    sp.play(`${cat.texKey}_${anim}`, true);
+    const msgs = ['♥', '呼噜~', '喵~'];
+    this.spawnCatHeart(sp.x, sp.y, msgs[Math.floor(Math.random() * msgs.length)]);
+    soundEngine.playHit?.(true);
+    this.tweens.killTweensOf(sp);
+    sp.setScale(1, 1);
+    this.tweens.add({
+      targets: sp,
+      scaleX: 1.12,
+      scaleY: 0.88,
+      duration: 90,
+      yoyo: true,
+      ease: 'Sine.Out',
+    });
+  }
+
+  private spawnCatHeart(x: number, y: number, text: string): void {
+    const label = this.add
+      .text(Math.round(x), Math.round(y - 24), text, worldTextStyle('10px', text === '♥' ? '#fb7185' : '#ffffff', 2))
+      .setOrigin(0.5, 1)
+      .setDepth(Math.max(950, y + 40));
+    this.tweens.add({
+      targets: label,
+      y: label.y - 16,
+      alpha: 0,
+      duration: 950,
+      ease: 'Sine.Out',
+      onComplete: () => label.destroy(),
+    });
+  }
+
+  private updateCampCats(time: number, dt: number): void {
+    if (this.campCats.length === 0) return;
+    for (const cat of this.campCats) {
+      const sp = cat.sprite;
+      // 被抚摸后短期内开心地跟在玩家脚边
+      if (this.playerRig && time < cat.followUntil && cat.state !== 'sleep') {
+        const dxP = this.playerRig.x - sp.x;
+        const dyP = this.playerRig.y - sp.y;
+        const distP = Math.hypot(dxP, dyP);
+        if (distP > 30 && time >= cat.stateUntil - 600) {
+          const step = 64 * dt;
+          sp.x += (dxP / distP) * step;
+          sp.y += (dyP / distP) * step;
+          if (Math.abs(dxP) >= Math.abs(dyP)) {
+            cat.facingLeft = dxP < 0;
+            const animKey = `${cat.texKey}_${dxP < 0 ? 'walk_left' : 'walk_right'}`;
+            if (sp.anims.currentAnim?.key !== animKey) sp.play(animKey, true);
+          } else {
+            const animKey = `${cat.texKey}_${dyP < 0 ? 'walk_up' : 'walk_down'}`;
+            if (sp.anims.currentAnim?.key !== animKey) sp.play(animKey, true);
+          }
+          const d = Math.round(sp.y);
+          cat.shadow.setPosition(sp.x, sp.y - 1).setDepth(Math.max(1, d - 0.5));
+          sp.setDepth(d);
+          continue;
+        }
+      }
+      // 玩家靠近时轻轻喵一声 + 冒爱心
+      if (this.playerRig && time >= cat.nextMeowAt) {
+        const distToPlayer = Phaser.Math.Distance.Between(sp.x, sp.y, this.playerRig.x, this.playerRig.y);
+        if (distToPlayer < 40) {
+          cat.nextMeowAt = time + 4800;
+          cat.state = 'idle';
+          cat.stateUntil = time + 1800;
+          sp.play(`${cat.texKey}_meow`, true);
+          this.spawnCatHeart(sp.x, sp.y, Math.random() < 0.5 ? '喵~' : '♥');
+        }
+      }
+
+      if (cat.state === 'walk') {
+        const dx = cat.targetX - sp.x;
+        const dy = cat.targetY - sp.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 4 || time >= cat.stateUntil) {
+          cat.state = 'idle';
+          cat.stateUntil = time + Phaser.Math.Between(2200, 4800);
+          sp.play(`${cat.texKey}_${Math.random() < 0.4 ? 'wash' : 'idle'}`, true);
+        } else {
+          const step = cat.speed * dt;
+          sp.x += (dx / dist) * step;
+          sp.y += (dy / dist) * step;
+          if (Math.abs(dx) >= Math.abs(dy)) {
+            cat.facingLeft = dx < 0;
+            const animKey = `${cat.texKey}_${dx < 0 ? 'walk_left' : 'walk_right'}`;
+            if (sp.anims.currentAnim?.key !== animKey) sp.play(animKey, true);
+          } else {
+            const animKey = `${cat.texKey}_${dy < 0 ? 'walk_up' : 'walk_down'}`;
+            if (sp.anims.currentAnim?.key !== animKey) sp.play(animKey, true);
+          }
+        }
+      } else if (time >= cat.stateUntil) {
+        const nearFire =
+          this.campfireLit &&
+          Phaser.Math.Distance.Between(sp.x, sp.y, this.campfirePos.x, this.campfirePos.y) < 90;
+        const roll = Math.random();
+        if (roll < (nearFire ? 0.38 : 0.22)) {
+          cat.state = 'sleep';
+          cat.stateUntil = time + Phaser.Math.Between(4500, 8800);
+          sp.play(`${cat.texKey}_${cat.facingLeft ? 'sleep_l' : 'sleep_r'}`, true);
+        } else {
+          const ang = Phaser.Math.FloatBetween(0, Math.PI * 2);
+          const rad = Phaser.Math.FloatBetween(24, cat.radius);
+          cat.targetX = Phaser.Math.Clamp(cat.homeX + Math.cos(ang) * rad, 120, WORLD_W - 120);
+          cat.targetY = Phaser.Math.Clamp(cat.homeY + Math.sin(ang) * rad, 120, WORLD_H - 120);
+          cat.state = 'walk';
+          cat.stateUntil = time + 4500;
+        }
+      }
+
+      const d = Math.round(sp.y);
+      cat.shadow.setPosition(sp.x, sp.y - 1).setDepth(Math.max(1, d - 0.5));
+      sp.setDepth(d);
+    }
+  }
+
   private buildStations(): void {
-    // 坐标严格对齐 forest-outpost.tmj「功能点位」层（8 个功能点）
+    // 坐标严格对齐 forest-outpost.tmj「功能点位」层
     const defs: {
       id: string;
       label: string;
@@ -635,14 +868,14 @@ export class HideoutScene extends Phaser.Scene {
       { id: 'recruit', label: '切换异世界人物专精', shortTitle: '异世界专精', x: 331, y: 355, accent: 0xa78bfa, icon: 'AGENT' },
       { id: 'wardrobe', label: '打开营地换装柜', shortTitle: '换装柜', x: 387, y: 315, accent: 0x34d399, icon: 'LOOK' },
       { id: 'squad', label: '好友组队联机', shortTitle: '组队电台', x: 547, y: 269, accent: 0x60a5fa, icon: 'SQUAD' },
-      { id: 'safebox', label: '安全箱扩容', shortTitle: '安全箱', x: 714, y: 280, accent: 0xf59e0b, icon: 'SAFE' },
-      { id: 'trader', label: '黑市军火交易', shortTitle: '黑市商人', x: 227, y: 660, accent: 0xfacc15, icon: 'SHOP' },
+      { id: 'safebox', label: '安全箱扩容', shortTitle: '安全箱', x: 406, y: 377, accent: 0xf59e0b, icon: 'SAFE' },
+      { id: 'trader', label: '黑市商人', shortTitle: '黑市商人', x: 227, y: 660, accent: 0xfacc15, icon: 'SHOP' },
       { id: 'deploy', label: '选择战区出发', shortTitle: '战区出发', x: 633, y: 712, accent: 0x22c55e, icon: 'DEPLOY' },
     ];
 
     this.stations = defs.map((d) => {
       const { x, y } = d;
-      const isTent = d.id === 'stash' || d.id === 'recruit' || d.id === 'wardrobe';
+      const isTent = d.id === 'safebox' || d.id === 'stash' || d.id === 'recruit' || d.id === 'wardrobe';
       let outlineImg: Phaser.GameObjects.Image | undefined;
 
       // 黑市商人 NPC（使用 mi_Premade_Character_32x32_19，站立不动面向南 + 1px 白色外描边）
@@ -694,14 +927,7 @@ export class HideoutScene extends Phaser.Scene {
 
       // 帐内标签随揭顶一同显现；平时干净文字标签，无地上彩色边框
       const title = this.add
-        .text(x, d.id === 'trader' ? y - 76 : y - 22, d.shortTitle, {
-          fontFamily: 'sans-serif',
-          fontSize: '10px',
-          fontStyle: 'bold',
-          color: '#f8fafc',
-          backgroundColor: '#0f172ab8',
-          padding: { x: 5, y: 2 },
-        })
+        .text(x, d.id === 'trader' ? y - 76 : y - 22, d.shortTitle, worldTextStyle('10px', '#f8fafc', 2.5))
         .setOrigin(0.5)
         .setDepth(1600)
         .setAlpha(isTent ? 0 : 1);
@@ -727,14 +953,7 @@ export class HideoutScene extends Phaser.Scene {
       this.add.ellipse(x, y + 8, 22, 8, 0x000000, 0.4).setDepth(y - 1);
 
       this.add
-        .text(x, y - 42, c.label, {
-          fontFamily: 'sans-serif',
-          fontSize: '8px',
-          fontStyle: 'bold',
-          color: '#e2e8f0',
-          backgroundColor: '#0f172acc',
-          padding: { x: 3, y: 1 },
-        })
+        .text(x, y - 42, c.label, worldTextStyle('9px', '#e2e8f0', 2))
         .setOrigin(0.5)
         .setDepth(650);
 
@@ -825,17 +1044,18 @@ export class HideoutScene extends Phaser.Scene {
         this.playerBody.setOrigin(0.5, 0.5).setPosition(0, 0).setScale(0.55);
       }
     }
-    const wDef = !this.usingKnife && this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
+    const wDef = this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
     if (wDef?.rigVisual) {
+      const isKnife = wDef.id === 'weapon_knife';
       this.playerWeaponSprite
         .setTexture(wDef.rigVisual.textureKey)
-        .setScale((wDef.rigVisual.scale ?? 0.4) * 0.68);
+        .setScale(isKnife ? 0.34 : (wDef.rigVisual.scale ?? 0.4) * 0.68);
     } else {
-      this.playerWeaponSprite.setTexture('weapon_knife').setScale(0.26);
+      this.playerWeaponSprite.setVisible(false);
     }
-    const showGun = !this.weaponHolstered && !this.usingKnife && Boolean(this.loadout.weapon);
-    this.playerWeaponSprite.setVisible(showGun);
-    this.playerHandGrip?.setVisible(showGun);
+    const showWeapon = !this.weaponHolstered && Boolean(this.loadout.weapon);
+    this.playerWeaponSprite.setVisible(showWeapon);
+    this.playerHandGrip?.setVisible(showWeapon);
   }
 
   private getActiveBallistics(): WeaponBallisticsDef | null {
@@ -877,6 +1097,11 @@ export class HideoutScene extends Phaser.Scene {
     });
     kb.on('keydown-F', () => {
       if (this.isPausedByUi || !this.sys?.isActive()) return;
+      if (this.getNearestStation()?.id === 'trader') {
+        soundEngine.playHit?.(true);
+        eventBus.emit('hideout:open-station', { stationId: 'tradeShop' });
+        return;
+      }
       this.tryPickupNearest();
     });
     kb.on('keydown-L', () => {
@@ -996,7 +1221,10 @@ export class HideoutScene extends Phaser.Scene {
   private getNearestStation(): HideoutStation | null {
     let best: HideoutStation | null = null;
     let bestDist = 58;
+    const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
+    const inTent = this.tentRevealRect?.contains(body.center.x, body.center.y);
     for (const s of this.stations) {
+      if (s.indoors && !inTent) continue;
       const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, s.x, s.y);
       if (d < bestDist) {
         bestDist = d;
@@ -1008,8 +1236,8 @@ export class HideoutScene extends Phaser.Scene {
 
   private buildGroundPickups(): void {
     const specs: { id: string; defId: string; texKey: string; name: string; x: number; y: number }[] = [
-      { id: 'ball', defId: 'collectible_basketball', texKey: 'collectible_basketball', name: '校园篮球', x: 562, y: 572 },
-      { id: 'bino', defId: 'collectible_binoculars', texKey: 'collectible_binoculars', name: '军用望远镜', x: 702, y: 576 },
+      { id: 'ball', defId: 'collectible_basketball', texKey: 'collectible_basketball', name: '校园篮球', x: 374, y: 540 },
+      { id: 'bino', defId: 'collectible_binoculars', texKey: 'collectible_binoculars', name: '军用望远镜', x: 1037, y: 374 },
     ];
     this.pickups = [];
     for (const s of specs) {
@@ -1079,7 +1307,7 @@ export class HideoutScene extends Phaser.Scene {
     y: number
   ): void {
     if (!this.textures.exists(texKey)) return;
-    const scale = texKey.includes('weapon_') ? 0.55 : 0.9;
+    let scale = 0.9;
     let bottomPad = 0;
     let outline: Phaser.GameObjects.Image | undefined;
     const srcImg = this.textures.get(texKey).getSourceImage() as HTMLImageElement;
@@ -1091,13 +1319,32 @@ export class HideoutScene extends Phaser.Scene {
       if (ctx) {
         ctx.drawImage(srcImg, 0, 0);
         const imgData = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
-        outer: for (let py = tmp.height - 1; py >= 0; py--) {
+        let minX = tmp.width;
+        let maxX = -1;
+        let minY = tmp.height;
+        let maxY = -1;
+        for (let py = 0; py < tmp.height; py++) {
           for (let px = 0; px < tmp.width; px++) {
             if (imgData[(py * tmp.width + px) * 4 + 3] > 20) {
-              bottomPad = tmp.height - 1 - py;
-              break outer;
+              if (px < minX) minX = px;
+              if (px > maxX) maxX = px;
+              if (py < minY) minY = py;
+              if (py > maxY) maxY = py;
             }
           }
+        }
+        if (maxY >= minY && maxX >= minX) {
+          bottomPad = tmp.height - 1 - maxY;
+          const visMax = Math.max(maxX - minX + 1, maxY - minY + 1);
+          const idKey = `${defId} ${texKey}`.toLowerCase();
+          const targetPx = idKey.includes('weapon_')
+            ? 28
+            : idKey.includes('helmet_')
+            ? 18
+            : idKey.includes('armor_') || idKey.includes('bag_')
+            ? 24
+            : 22;
+          scale = Math.min(1, targetPx / Math.max(1, visMax));
         }
         const oKey = `__outline_pickup_${id}`;
         if (this.textures.exists(oKey)) this.textures.remove(oKey);
@@ -1128,6 +1375,18 @@ export class HideoutScene extends Phaser.Scene {
       outline,
       collected: false,
     });
+    // 若丢下的是提灯类物品，自动赋予动态暖光光源
+    if (/lantern|提灯|露营灯/.test(`${defId} ${name}`.toLowerCase())) {
+      this.lighting?.addLight({
+        id: `pickup_lantern_${id}`,
+        x,
+        y: y - 10,
+        color: defId.includes('red') ? 0xff9f5a : 0xffc460,
+        radius: 120,
+        intensity: 0.92,
+        flicker: true,
+      });
+    }
   }
 
   private spawnDroppedItem(defId: string, quantity = 1): void {
@@ -1172,7 +1431,7 @@ export class HideoutScene extends Phaser.Scene {
   }
 
   private isNearLantern(): boolean {
-    if (!this.tentLanternImg || this.carryingLantern || !this.playerRig) return false;
+    if (!this.tentLanternImg || this.carryingLantern || this.lanternStowed || !this.playerRig) return false;
     return (
       Phaser.Math.Distance.Between(
         this.playerRig.x,
@@ -1230,9 +1489,267 @@ export class HideoutScene extends Phaser.Scene {
     }
   }
 
+  private isLanternPickup(p: HideoutPickup): boolean {
+    return /lantern|提灯|露营灯/.test(`${p.defId} ${p.name}`.toLowerCase());
+  }
+
+  private getNearestLanternPickup(): HideoutPickup | null {
+    if (!this.playerRig || this.carriedLanternPickup) return null;
+    let best: HideoutPickup | null = null;
+    let bestDist = 48;
+    for (const p of this.pickups) {
+      if (p.collected || !this.isLanternPickup(p)) continue;
+      const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, p.sprite.x, p.sprite.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private isBallPickup(p: HideoutPickup): boolean {
+    return /ball|篮球|足球|排球|沙滩球|球/.test(`${p.defId} ${p.name}`.toLowerCase());
+  }
+
+  private getNearestBall(): HideoutPickup | null {
+    if (!this.playerRig || this.carriedBall) return null;
+    let best: HideoutPickup | null = null;
+    let bestDist = 48;
+    for (const p of this.pickups) {
+      if (p.collected || !this.isBallPickup(p)) continue;
+      const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, p.sprite.x, p.sprite.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private releaseCarriedBall(time: number): void {
+    const ball = this.carriedBall;
+    if (!ball) return;
+    const heldMs = this.ballChargeStartAt > 0 ? time - this.ballChargeStartAt : 0;
+    this.ballChargeStartAt = 0;
+    this.ballChargeGfx?.clear();
+    this.carriedBall = null;
+
+    if (heldMs < 220) {
+      // 短按 E：轻轻放在脚边地面
+      const dropX = Phaser.Math.Clamp(this.playerRig.x + Math.cos(this.aimAngle) * 20, 60, WORLD_W - 60);
+      const dropY = Phaser.Math.Clamp(this.playerRig.y + Math.sin(this.aimAngle) * 14 + 4, 60, WORLD_H - 60);
+      ball.sprite.setPosition(dropX, dropY).setDepth(Math.round(dropY));
+      ball.outline?.setPosition(dropX, dropY).setDepth(Math.round(dropY) + 0.05);
+      ball.shadow?.setPosition(dropX, dropY + 2).setVisible(true).setDepth(Math.max(1, Math.round(dropY) - 0.5));
+      soundEngine.playHit?.(true);
+      return;
+    }
+
+    // 长按 E 松手：中等舒适抛投距离（轻抛约 1.5 格，满蓄力约 4.5~5 格 ≈ 150px）
+    const power = Phaser.Math.Clamp((heldMs - 220) / 880, 0.15, 1);
+    const speed = 85 + power * 125;
+    const ang = this.aimAngle;
+    const sx = this.playerRig.x + Math.cos(ang) * 12;
+    const sy = this.playerRig.y + Math.sin(ang) * 6;
+    ball.sprite.setPosition(sx, sy);
+    ball.shadow?.setVisible(true);
+    this.flyingBalls.push({
+      pickup: ball,
+      groundX: sx,
+      groundY: sy,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      z: 9,
+      vz: 90 + power * 70,
+    });
+    soundEngine.playHit?.(true);
+  }
+
+  private updateBallPhysics(time: number, dt: number): void {
+    if (this.carriedLanternPickup) {
+      const lp = this.carriedLanternPickup;
+      const facingLeft = this.lastFacingDir === 'left';
+      const facingUp = this.lastFacingDir === 'up';
+      const handCenterX = this.playerRig.x + (facingLeft ? -10 : 10);
+      const handCenterY = this.playerRig.y + (facingUp ? -10 : -2);
+      const sp = lp.sprite;
+      const hx = handCenterX + (sp.originX - 0.5) * sp.displayWidth;
+      const hy = handCenterY + (sp.originY - 0.5) * sp.displayHeight;
+      const playerDepth = (this.playerRig.body as Phaser.Physics.Arcade.Body)?.bottom ?? this.playerRig.y + 12;
+      sp.setPosition(hx, hy).setDepth(playerDepth + (facingUp ? -2 : 4));
+      lp.outline?.setVisible(false);
+      lp.shadow?.setVisible(false);
+      this.lighting?.updateLightPosition(`pickup_lantern_${lp.id}`, handCenterX, handCenterY - 6);
+    }
+
+    // 1) 手持球：按球体中心对齐到角色真实手部坐标（与武器握持点 playerRig.x±8, y-2 一致）
+    if (this.carriedBall) {
+      const sp = this.carriedBall.sprite;
+      const facingLeft = this.lastFacingDir === 'left';
+      const facingUp = this.lastFacingDir === 'up';
+      const facingDown = this.lastFacingDir === 'down';
+      const handCenterX = this.playerRig.x + (facingLeft ? -9 : facingUp || facingDown ? 0 : 9);
+      const handCenterY = this.playerRig.y + (facingUp ? -10 : facingDown ? 6 : -1);
+      // 根据当前精灵的 originY 换算出放置坐标，确保球的视觉中心恰好在手里
+      const hx = handCenterX + (sp.originX - 0.5) * sp.displayWidth;
+      const hy = handCenterY + (sp.originY - 0.5) * sp.displayHeight;
+      // playerRig 的深度为 body.bottom（高于 playerRig.y），需相对 playerRig.depth 偏移，避免朝下移动时被角色遮挡
+      const playerDepth = (this.playerRig.body as Phaser.Physics.Arcade.Body)?.bottom ?? this.playerRig.y + 12;
+      sp.setPosition(hx, hy).setDepth(playerDepth + (facingUp ? -2 : 4));
+      this.carriedBall.outline?.setVisible(false);
+      this.carriedBall.shadow?.setVisible(false);
+
+      if (!this.ballChargeGfx) {
+        this.ballChargeGfx = this.add.graphics().setDepth(940);
+      }
+      const g = this.ballChargeGfx;
+      g.clear();
+      if (this.ballChargeStartAt > 0) {
+        const heldMs = time - this.ballChargeStartAt;
+        if (heldMs >= 160) {
+          const power = Phaser.Math.Clamp((heldMs - 220) / 880, 0, 1);
+          // 瞄准方向虚线（与中等抛投实际落点大致对应）
+          const lineLen = 22 + power * 76;
+          g.lineStyle(2, power > 0.8 ? 0xfb7185 : 0xfbbf24, 0.85);
+          for (let d = 14; d < lineLen; d += 12) {
+            const x1 = this.playerRig.x + Math.cos(this.aimAngle) * d;
+            const y1 = this.playerRig.y - 6 + Math.sin(this.aimAngle) * d;
+            const x2 = this.playerRig.x + Math.cos(this.aimAngle) * Math.min(d + 6, lineLen);
+            const y2 = this.playerRig.y - 6 + Math.sin(this.aimAngle) * Math.min(d + 6, lineLen);
+            g.beginPath();
+            g.moveTo(x1, y1);
+            g.lineTo(x2, y2);
+            g.strokePath();
+          }
+          // 头顶迷你蓄力槽
+          const bx = this.playerRig.x - 16;
+          const by = this.playerRig.y - 44;
+          g.fillStyle(0x0b0f14, 0.82);
+          g.fillRect(bx - 1, by - 1, 34, 6);
+          g.fillStyle(power > 0.8 ? 0xfb7185 : 0xfacc15, 1);
+          g.fillRect(bx, by, Math.round(32 * power), 4);
+        }
+      }
+    } else if (this.ballChargeGfx) {
+      this.ballChargeGfx.clear();
+    }
+
+    // 2) 飞行中球的抛物线重力与落地反弹（独立维护真实地面坐标 groundX/groundY，避免重复减去高度 z）
+    for (let i = this.flyingBalls.length - 1; i >= 0; i--) {
+      const fb = this.flyingBalls[i];
+      const sp = fb.pickup.sprite;
+      fb.groundX += fb.vx * dt;
+      fb.groundY += fb.vy * dt;
+      if (fb.groundX < 60 || fb.groundX > WORLD_W - 60) {
+        fb.vx = -fb.vx * 0.6;
+        fb.groundX = Phaser.Math.Clamp(fb.groundX, 60, WORLD_W - 60);
+      }
+      if (fb.groundY < 60 || fb.groundY > WORLD_H - 60) {
+        fb.vy = -fb.vy * 0.6;
+        fb.groundY = Phaser.Math.Clamp(fb.groundY, 60, WORLD_H - 60);
+      }
+      fb.vz -= 820 * dt;
+      fb.z += fb.vz * dt;
+      if (fb.z <= 0) {
+        fb.z = 0;
+        if (Math.abs(fb.vz) > 40) {
+          fb.vz = -fb.vz * 0.48;
+          fb.vx *= 0.65;
+          fb.vy *= 0.65;
+          soundEngine.playHit?.(false);
+        } else {
+          fb.vz = 0;
+          fb.vx *= Math.max(0, 1 - 6.2 * dt);
+          fb.vy *= Math.max(0, 1 - 6.2 * dt);
+        }
+      }
+      sp.setPosition(fb.groundX, fb.groundY - fb.z).setDepth(Math.round(fb.groundY));
+      fb.pickup.outline?.setPosition(fb.groundX, fb.groundY - fb.z).setDepth(Math.round(fb.groundY) + 0.05);
+      fb.pickup.shadow?.setPosition(fb.groundX, fb.groundY + 2).setDepth(Math.max(1, Math.round(fb.groundY) - 0.5));
+      if (fb.z <= 0 && Math.hypot(fb.vx, fb.vy) < 8) {
+        sp.setPosition(fb.groundX, fb.groundY).setDepth(Math.round(fb.groundY));
+        fb.pickup.outline?.setPosition(fb.groundX, fb.groundY);
+        this.flyingBalls.splice(i, 1);
+      }
+    }
+  }
+
   private tryPickupNearest(): void {
     const pickup = this.getNearestPickup();
-    if (!pickup) return;
+    if (!pickup) {
+      // 若手里拿着提灯，按 F 直接收进随身口袋/背包/安全箱并移除光源
+      if (this.carriedLanternPickup) {
+        const lp = this.carriedLanternPickup;
+        const store = useGameStore();
+        const dest = store.collectToPocketOrStash(lp.defId, 1);
+        if (dest === 'full') {
+          soundEngine.playHit?.(false);
+          this.lighting?.notify('随身口袋、背包和安全箱都满了');
+          return;
+        }
+        lp.collected = true;
+        lp.sprite.setVisible(false);
+        lp.outline?.setVisible(false);
+        lp.shadow?.setVisible(false);
+        this.lighting?.removeLight(`pickup_lantern_${lp.id}`);
+        this.carriedLanternPickup = null;
+        soundEngine.playHit?.(true);
+        if (dest === 'equipped') {
+          this.loadout = { ...store.loadout };
+          this.refreshLoadoutVisuals();
+          this.lighting?.notify(`已装备 ${lp.name}`);
+        } else {
+          const destLabel = dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : '安全箱';
+          this.lighting?.notify(`已收起 ${lp.name} → ${destLabel}`);
+        }
+        return;
+      }
+      // 若手里拿着球，按 F 直接收进随身口袋/背包/安全箱
+      if (this.carriedBall) {
+        const ball = this.carriedBall;
+        const store = useGameStore();
+        const dest = store.collectToPocketOrStash(ball.defId, 1);
+        if (dest === 'full') {
+          soundEngine.playHit?.(false);
+          this.lighting?.notify('随身口袋、背包和安全箱都满了');
+          return;
+        }
+        ball.collected = true;
+        ball.sprite.setVisible(false);
+        ball.outline?.setVisible(false);
+        ball.shadow?.setVisible(false);
+        this.carriedBall = null;
+        this.ballChargeStartAt = 0;
+        this.ballChargeGfx?.clear();
+        soundEngine.playHit?.(true);
+        const destLabel =
+          dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : dest === 'safe' ? '安全箱' : '仓库';
+        this.lighting?.notify(`已收起 ${ball.name} → ${destLabel}`);
+        return;
+      }
+      // 靠近地上的露营提灯，或手里正提着灯时，按 F 可将其收进随身口袋/背包/安全箱
+      if (this.carryingLantern || this.isNearLantern()) {
+        const store = useGameStore();
+        const dest = store.collectToPocketOrStash('camp_brass_lantern', 1);
+        if (dest === 'full') {
+          soundEngine.playHit?.(false);
+          this.lighting?.notify('随身口袋、背包和安全箱都满了');
+          return;
+        }
+        this.carryingLantern = false;
+        this.lanternStowed = true;
+        this.tentLanternImg?.setVisible(false);
+        this.tentLanternShadow?.setVisible(false);
+        this.tentLanternOutline?.setVisible(false);
+        this.lighting?.setLightEnabled('tent_lantern', false);
+        soundEngine.playHit?.(true);
+        const destLabel =
+          dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : dest === 'safe' ? '安全箱' : '仓库';
+        this.lighting?.notify(`已收起 露营提灯 → ${destLabel}`);
+      }
+      return;
+    }
     const store = useGameStore();
     const dest = store.collectToPocketOrStash(pickup.defId, 1);
     if (dest === 'full') {
@@ -1243,6 +1760,7 @@ export class HideoutScene extends Phaser.Scene {
     pickup.collected = true;
     pickup.outline?.setVisible(false);
     pickup.shadow?.setVisible(false);
+    this.lighting?.removeLight(`pickup_lantern_${pickup.id}`);
     if (pickup.footprint) {
       let removedAny = false;
       this.worldColliders = this.worldColliders.filter((c) => {
@@ -1267,13 +1785,71 @@ export class HideoutScene extends Phaser.Scene {
       ease: 'Quad.Out',
       onComplete: () => pickup.sprite.destroy(),
     });
-    const destLabel = dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : '安全箱';
-    this.lighting?.notify(`已拾取 ${pickup.name} → ${destLabel}`);
+    if (dest === 'equipped') {
+      const store2 = useGameStore();
+      this.loadout = { ...store2.loadout };
+      this.resetMagToFull();
+      this.refreshLoadoutVisuals();
+      this.syncRangeHud();
+      this.lighting?.notify(`已装备 ${pickup.name}`);
+    } else {
+      const destLabel = dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : '安全箱';
+      this.lighting?.notify(`已拾取 ${pickup.name} → ${destLabel}`);
+    }
     eventBus.emit('hideout:prompt', null);
     this.lastPromptKey = '';
   }
 
+  private getNearestSeat() {
+    if (!this.playerRig || this.isSitting || this.seats.length === 0) return null;
+    let best: (typeof this.seats)[number] | null = null;
+    let bestDist = 48;
+    for (const s of this.seats) {
+      const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, s.x, s.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  private sitOnSeat(seat: (typeof this.seats)[number]): void {
+    const body = this.playerRig.body as Phaser.Physics.Arcade.Body | undefined;
+    this.sitExitPos = { x: this.playerRig.x, y: this.playerRig.y };
+    this.isSitting = true;
+    this.lastFacingDir = seat.facing;
+    if (body) {
+      body.setVelocity(0, 0);
+      body.setEnable(false);
+    }
+    this.playerRig.setPosition(seat.x, seat.y);
+    this.playerRig.setDepth(seat.y + 8);
+    this.playerBody.setPosition(0, 7);
+    if (!this.weaponHolstered) this.setWeaponHolstered(true);
+    soundEngine.playHit?.(true);
+  }
+
+  private standUp(): void {
+    if (!this.isSitting) return;
+    this.isSitting = false;
+    const body = this.playerRig.body as Phaser.Physics.Arcade.Body | undefined;
+    this.playerBody.setPosition(0, this.playerBody.texture.key.startsWith('limezu_') ? 4 : 0);
+    this.playerRig.setPosition(this.sitExitPos.x, this.sitExitPos.y);
+    if (body) {
+      body.setEnable(true);
+      body.setVelocity(0, 0);
+    }
+    soundEngine.playHit?.(false);
+  }
+
   private tryInteractNearest(): void {
+    // 0) 正在椅子上坐着 → 按 E 起身
+    if (this.isSitting) {
+      this.standUp();
+      return;
+    }
+
     // 1) 未提灯且靠近提灯 → 优先提起提灯
     if (!this.carryingLantern && this.isNearLantern()) {
       this.carryingLantern = true;
@@ -1299,6 +1875,58 @@ export class HideoutScene extends Phaser.Scene {
         stationId: 'campfire_toggle',
         label: nextLit ? '熄灭篝火' : '点燃篝火',
       });
+      return;
+    }
+
+    // 2.4) 手里正提着丢弃/拾取的提灯 → 按 E 放在脚边地面
+    if (this.carriedLanternPickup && !this.getNearestStation()) {
+      const lp = this.carriedLanternPickup;
+      const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
+      const dx = Phaser.Math.Clamp(this.playerRig.x + (this.lastFacingDir === 'left' ? -14 : 14), 60, WORLD_W - 60);
+      const dy = Phaser.Math.Clamp(body ? body.bottom : this.playerRig.y + 8, 60, WORLD_H - 60);
+      lp.x = dx;
+      lp.y = dy;
+      lp.sprite.setPosition(dx, dy).setDepth(Math.round(dy));
+      lp.outline?.setPosition(dx, dy + 1).setDepth(Math.round(dy) + 0.05);
+      lp.shadow?.setPosition(dx, dy + 1).setVisible(true).setDepth(Math.max(1, Math.round(dy) - 0.5));
+      this.lighting?.updateLightPosition(`pickup_lantern_${lp.id}`, dx, dy - 10);
+      this.carriedLanternPickup = null;
+      soundEngine.playHit?.(true);
+      return;
+    }
+
+    // 2.45) 靠近地面上的任意提灯 → 按 E 提在手上照明
+    const nearLanternP = this.getNearestLanternPickup();
+    if (nearLanternP && !this.getNearestStation()) {
+      this.carriedLanternPickup = nearLanternP;
+      nearLanternP.outline?.setVisible(false);
+      nearLanternP.shadow?.setVisible(false);
+      soundEngine.playHit?.(true);
+      return;
+    }
+
+    // 2.5) 靠近地面球类物件 → 按 E 拿在手上
+    const nearBall = this.getNearestBall();
+    if (nearBall && !this.getNearestStation()) {
+      this.carriedBall = nearBall;
+      this.flyingBalls = this.flyingBalls.filter((fb) => fb.pickup !== nearBall);
+      nearBall.outline?.setVisible(false);
+      nearBall.shadow?.setVisible(false);
+      soundEngine.playHit?.(true);
+      return;
+    }
+
+    // 2.5) 靠近小猫 → 按 E 抚摸互动
+    const nearCat = this.getNearestCat();
+    if (nearCat && !this.getNearestStation()) {
+      this.petCat(nearCat);
+      return;
+    }
+
+    // 2.6) 靠近椅子/长凳 → 按 E 坐下休息
+    const nearSeat = this.getNearestSeat();
+    if (nearSeat && !this.getNearestStation()) {
+      this.sitOnSeat(nearSeat);
       return;
     }
 
@@ -1340,13 +1968,52 @@ export class HideoutScene extends Phaser.Scene {
     });
   }
 
+  private playMeleeSlashVisual(): void {
+    const startAngle = this.aimAngle - 0.85;
+    const endAngle = this.aimAngle + 0.85;
+    const slash = this.add.graphics().setDepth(710);
+    const ox = this.playerRig.x;
+    const oy = this.playerRig.y - 6;
+    slash.lineStyle(5, 0xffffff, 0.92);
+    slash.beginPath();
+    slash.arc(ox, oy, 30, startAngle, endAngle, false);
+    slash.strokePath();
+    slash.lineStyle(2, 0x94a3b8, 0.65);
+    slash.beginPath();
+    slash.arc(ox, oy, 22, startAngle + 0.15, endAngle - 0.1, false);
+    slash.strokePath();
+    this.tweens.add({
+      targets: slash,
+      alpha: 0,
+      scale: 1.12,
+      duration: 160,
+      ease: 'Quad.Out',
+      onComplete: () => slash.destroy(),
+    });
+    if (this.playerWeaponSprite?.visible) {
+      const baseRot = this.playerWeaponSprite.rotation;
+      this.playerWeaponSprite.setRotation(baseRot - 0.85);
+      this.tweens.add({
+        targets: this.playerWeaponSprite,
+        rotation: baseRot + 0.85,
+        duration: 120,
+        ease: 'Quad.Out',
+        onComplete: () => {
+          this.playerWeaponSprite?.setRotation(baseRot);
+        },
+      });
+    }
+  }
+
   private fireRangeWeapon(time: number): void {
+    if (!this.loadout.weapon) return;
     const b = this.getActiveBallistics();
     if (!b) {
-      // 战术匕首近战挥砍试刀
+      // 战术匕首近战挥砍（带可见挥刀动作与刀光弧线）
       if (time - this.lastFireAt < 420) return;
       this.lastFireAt = time;
       soundEngine.playHit?.(false);
+      this.playMeleeSlashVisual();
       for (const t of this.targets) {
         if (Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, t.x, t.y) <= 58) {
           this.hitRangeTarget(t, 30, 3, time);
@@ -1470,7 +2137,7 @@ export class HideoutScene extends Phaser.Scene {
       let peer = this.teammates.get(member.userId);
       if (!peer) {
         const sprite = this.add.sprite(0, 0, texture);
-        const name = this.add.text(0, -48, member.username, { fontSize: '12px', color: '#bbf7d0', stroke: '#142119', strokeThickness: 3 }).setOrigin(0.5, 1);
+        const name = this.add.text(0, -48, member.username, worldTextStyle('11px', '#bbf7d0', 2.5)).setOrigin(0.5, 1);
         peer = { sprite, rig: this.add.container(pose.x, pose.y, [sprite, name]) };
         this.teammates.set(member.userId, peer);
       }
@@ -1490,6 +2157,8 @@ export class HideoutScene extends Phaser.Scene {
     const dt = delta / 1000;
     this.updateRangeTargets(time);
     this.updateBullets(time, dt);
+    this.updateCampCats(time, dt);
+    this.updateBallPhysics(time, dt);
 
     if (this.isPausedByUi || !this.forestOutpostReady) return;
 
@@ -1509,10 +2178,7 @@ export class HideoutScene extends Phaser.Scene {
       this.aimAngle = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, wp.x, wp.y);
     }
 
-    // 进入靶场区域自动拔枪，X 键手动收/拔枪
-    if (this.weaponHolstered && this.loadout.weapon && this.playerRig.x >= 870) {
-      this.setWeaponHolstered(false);
-    }
+    // 拔/收枪统一由 X 键手动控制，不再靠近靶场自动拔枪
 
     // 移动
     let vx = this.touchMoveVec.x;
@@ -1523,6 +2189,9 @@ export class HideoutScene extends Phaser.Scene {
     if (this.keys.S.isDown || this.keys.DOWN.isDown) vy += 1;
 
     const mag = Math.hypot(vx, vy);
+    if (this.isSitting && mag > 0.1) {
+      this.standUp();
+    }
     const speed = 175;
     const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
     // 拔枪状态：朝向跟随瞄准方向（支持边左退边右射）；收枪状态：朝向跟随移动方向
@@ -1755,16 +2424,20 @@ export class HideoutScene extends Phaser.Scene {
       this.startReload();
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.E)) {
-      this.tryInteractNearest();
+      if (this.carriedBall) {
+        this.ballChargeStartAt = time;
+      } else {
+        this.tryInteractNearest();
+      }
+    }
+    if (this.carriedBall && this.ballChargeStartAt > 0 && !this.keys.E.isDown) {
+      this.releaseCarriedBall(time);
     }
 
-    // 射击（触控模式下仅由右摇杆触发，避免左摇杆误触开火；关闭弹窗/丢弃后短时间忽略残留点击）
+    // 射击：仅在已拔武器状态下触发（避免在营地随手点击鼠标就自动拔枪/晃镜头）
     const pointerAllowed = time >= this.pointerGuardUntil;
     const pointerDown = pointerAllowed && !this.useTouchAim && this.input.activePointer.leftButtonDown();
-    if (pointerDown || (pointerAllowed && this.touchAimState.firing)) {
-      if (this.weaponHolstered) {
-        this.setWeaponHolstered(false);
-      }
+    if (!this.weaponHolstered && (pointerDown || (pointerAllowed && this.touchAimState.firing))) {
       this.fireRangeWeapon(time);
     }
 
@@ -1773,6 +2446,8 @@ export class HideoutScene extends Phaser.Scene {
     const nearLantern = !nearPickup && this.isNearLantern();
     const nearCampfire = !nearPickup && !nearLantern && this.isNearCampfire();
     const nearest = this.getNearestStation();
+    const nearCat = !nearPickup && !nearLantern && !nearCampfire && !nearest ? this.getNearestCat() : null;
+    const nearSeat = !nearPickup && !nearLantern && !nearCampfire && !nearest && !nearCat ? this.getNearestSeat() : null;
     const promptKey = nearPickup
       ? `pickup_${nearPickup.id}`
       : nearLantern
@@ -1798,6 +2473,8 @@ export class HideoutScene extends Phaser.Scene {
           stationId: 'campfire_toggle',
           label: this.campfireLit ? '熄灭篝火' : '点燃篝火',
         });
+      } else if (nearCat) {
+        eventBus.emit('hideout:prompt', { stationId: `cat_${nearCat.texKey}`, label: `抚摸 ${nearCat.name}` });
       } else if (nearest) {
         eventBus.emit('hideout:prompt', { stationId: nearest.id, label: nearest.label });
       } else if (this.carryingLantern) {
@@ -1810,43 +2487,104 @@ export class HideoutScene extends Phaser.Scene {
       p.outline?.setVisible(!p.collected && nearPickup?.id === p.id);
     }
     this.tentLanternOutline?.setVisible(nearLantern);
-    this.campfireOutline?.setVisible(nearCampfire);
-    for (const s of this.stations) {
-      if (s.indoors) s.title.setAlpha(1 - (this.tentRoofImg?.alpha ?? 1));
-      const active = !nearPickup && !nearLantern && !nearCampfire && nearest?.id === s.id;
-      s.outlineImg?.setVisible(active);
-      s.title.setColor(active ? '#fef08a' : '#f8fafc');
-    }
-    if (this.interactKeyBadge) {
-      if (this.interactKeyBadge.input) this.interactKeyBadge.input.enabled = Boolean(nearPickup);
-      if (nearPickup) {
-        const top = nearPickup.sprite.getTopCenter();
-        this.interactKeyBadge
-          .setText(nearPickup.name)
-          .setPosition(Math.round(top.x), Math.round(top.y - 4))
-          .setVisible(true);
-      } else if (nearLantern && this.tentLanternImg) {
-        const bob = Math.sin(time * 0.008) * 2;
-        this.interactKeyBadge
-          .setText('[E]')
-          .setPosition(this.lanternPos.x, this.lanternPos.y - 32 + bob)
-          .setVisible(true);
-      } else if (nearCampfire && this.campfireSprite) {
-        const bob = Math.sin(time * 0.008) * 2;
-        this.interactKeyBadge
-          .setText('[E]')
-          .setPosition(this.campfirePos.x, this.campfirePos.y - 34 + bob)
-          .setVisible(true);
-      } else if (nearest) {
-        const bob = Math.sin(time * 0.008) * 2;
-        this.interactKeyBadge
-          .setText('[E]')
-          .setPosition(nearest.title.x, nearest.title.y - 16 + bob)
-          .setVisible(true);
-      } else {
-        this.interactKeyBadge.setVisible(false);
+    if (this.campfireOutline) {
+      const showCampOutline = nearCampfire && this.campfireLit;
+      this.campfireOutline.setVisible(showCampOutline);
+      if (showCampOutline && this.campfireSprite) {
+        const frameIdx = Number(this.campfireSprite.frame.name) || 0;
+        const oKey = this.campfireOutlineKeys[frameIdx];
+        if (oKey && this.campfireOutline.texture.key !== oKey) {
+          this.campfireOutline.setTexture(oKey);
+        }
       }
     }
+    const worldLabels: {
+      id: string;
+      text: string;
+      x: number;
+      y: number;
+      kind: 'prompt' | 'station';
+      active?: boolean;
+      alpha?: number;
+    }[] = [];
+    const cam = this.cameras.main;
+    const canvasRect = this.game.canvas.getBoundingClientRect();
+    const toScreen = (wx: number, wy: number) => ({
+      x: canvasRect.left + (wx - cam.worldView.x) * cam.zoom,
+      y: canvasRect.top + (wy - cam.worldView.y) * cam.zoom,
+    });
+
+    for (const s of this.stations) {
+      const alpha = s.indoors ? 1 - (this.tentRoofImg?.alpha ?? 1) : 1;
+      s.title.setVisible(false);
+      const active = !nearPickup && !nearLantern && !nearCampfire && !nearCat && nearest?.id === s.id;
+      s.outlineImg?.setVisible(active);
+      if (alpha > 0.08) {
+        const pt = toScreen(s.title.x, s.title.y);
+        worldLabels.push({
+          id: `station_${s.id}`,
+          text: s.shortTitle,
+          x: pt.x,
+          y: pt.y,
+          kind: 'station',
+          active,
+          alpha,
+        });
+      }
+    }
+
+    // 交互提示改为 DOM 高清矢量渲染（彻底消除 Phaser pixelArt 最近邻采样导致的模糊/锯齿）
+    this.interactKeyBadge?.setVisible(false);
+    if (nearPickup) {
+      const top = nearPickup.sprite.getTopCenter();
+      const pt = toScreen(top.x, top.y - 4);
+      const isBall = this.isBallPickup(nearPickup);
+      const isLantern = this.isLanternPickup(nearPickup);
+      worldLabels.push({
+        id: 'prompt',
+        text: isBall
+          ? `[E] 拿球  [F] ${nearPickup.name}`
+          : isLantern
+          ? `[E] 提起  [F] ${nearPickup.name}`
+          : `[F] ${nearPickup.name}`,
+        x: pt.x,
+        y: pt.y,
+        kind: 'prompt',
+      });
+    } else if (nearLantern && this.tentLanternImg) {
+      const bob = Math.sin(time * 0.008) * 1.5;
+      const pt = toScreen(this.lanternPos.x, this.lanternPos.y - 30 + bob);
+      worldLabels.push({ id: 'prompt', text: '[E] 提起  [F] 收起', x: pt.x, y: pt.y, kind: 'prompt' });
+    } else if (nearCampfire && this.campfireSprite) {
+      const bob = Math.sin(time * 0.008) * 1.5;
+      const pt = toScreen(this.campfirePos.x, this.campfirePos.y - 32 + bob);
+      worldLabels.push({
+        id: 'prompt',
+        text: `[E] ${this.campfireLit ? '熄灭篝火' : '点燃篝火'}`,
+        x: pt.x,
+        y: pt.y,
+        kind: 'prompt',
+      });
+    } else if (nearCat) {
+      const bob = Math.sin(time * 0.008) * 1.5;
+      const pt = toScreen(nearCat.sprite.x, nearCat.sprite.y - 24 + bob);
+      worldLabels.push({ id: 'prompt', text: `[E] 抚摸 ${nearCat.name}`, x: pt.x, y: pt.y, kind: 'prompt' });
+    } else if (nearSeat) {
+      const bob = Math.sin(time * 0.008) * 1.5;
+      const pt = toScreen(nearSeat.x, nearSeat.y - 24 + bob);
+      worldLabels.push({ id: 'prompt', text: '[E] 坐下', x: pt.x, y: pt.y, kind: 'prompt' });
+    } else if (nearest) {
+      const bob = Math.sin(time * 0.008) * 1.5;
+      const pt = toScreen(nearest.title.x, nearest.title.y - 16 + bob);
+      worldLabels.push({
+        id: 'prompt',
+        text: nearest.id === 'trader' ? '[E] 对话 · [F] 交易' : `[E] ${nearest.label}`,
+        x: pt.x,
+        y: pt.y,
+        kind: 'prompt',
+      });
+    }
+    eventBus.emit('hideout:world-labels', this.isPausedByUi ? [] : worldLabels);
 
     if (time - this.lastHudSyncAt > 250) {
       this.lastHudSyncAt = time;
@@ -1944,14 +2682,7 @@ export class HideoutScene extends Phaser.Scene {
     this.syncRangeHud();
 
     const tip = this.add
-      .text(t.x + Phaser.Math.Between(-8, 8), t.y - 46, msg, {
-        fontFamily: 'monospace',
-        fontSize: '9px',
-        fontStyle: 'bold',
-        color: res.healthDamage > 0 ? '#f87171' : '#38bdf8',
-        stroke: '#000000',
-        strokeThickness: 2,
-      })
+      .text(t.x + Phaser.Math.Between(-8, 8), t.y - 46, msg, worldTextStyle('10px', res.healthDamage > 0 ? '#f87171' : '#38bdf8', 2.5))
       .setOrigin(0.5)
       .setDepth(900);
 
@@ -1984,11 +2715,12 @@ export class HideoutScene extends Phaser.Scene {
   }
 
   private syncRangeHud(): void {
-    const wDef = !this.usingKnife && this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
+    const wDef = this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
     const b = this.getActiveBallistics();
+    const isKnife = Boolean(wDef && wDef.id === 'weapon_knife');
     eventBus.emit('hideout:range-hud', {
-      weaponName: wDef ? wDef.shortName : '战术匕首',
-      usingKnife: !wDef,
+      weaponName: wDef ? wDef.shortName : '空手',
+      usingKnife: !wDef || isKnife,
       ammoInMag: this.ammoInMag,
       magSize: b?.magSize ?? 0,
       isReloading: this.isReloading,

@@ -1,4 +1,4 @@
-import { configKey, publications, salvageAid, problem, type Mission } from '@/data/missions';
+import { configKey, publications, salvageAid, scrapyardZombieSweep, problem, type Mission } from '@/data/missions';
 import { applyRuntimeConfigBundle, type RuntimeConfigBundle } from '@/config/runtimeConfig';
 import type { MapDocument } from '@/data/mapCatalog';
 
@@ -68,7 +68,9 @@ export async function hydrateCloudData(): Promise<void> {
           return configKey(mission.id) === key && !problem(mission) ? [mission] : [];
         } catch { return []; }
       });
-      publications.value = published.some(m => m.id === salvageAid.id) ? published : [salvageAid, ...published];
+      const defaults = [salvageAid, scrapyardZombieSweep];
+      const missingDefaults = defaults.filter(def => !published.some(m => m.id === def.id));
+      publications.value = [...missingDefaults, ...published];
       if (configs.runtime_config && typeof configs.runtime_config === 'object') {
         applyRuntimeConfigBundle(configs.runtime_config as Partial<RuntimeConfigBundle>);
       }

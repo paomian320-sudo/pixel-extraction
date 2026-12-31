@@ -68,7 +68,63 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
   const isMultiplayerRaid = ref(false);
 
   let ws: WebSocket | null = null;
+  let pendingConnect: Promise<boolean> | null = null;
+  let manualDisconnect = false;
+  let reconnectTimer: number | null = null;
+  let reconnectAttempts = 0;
+  let heartbeatTimer: number | null = null;
+  let errorClearTimer: number | null = null;
   const raidListeners = new Set<(msg: Record<string, unknown>) => void>();
+
+  function setErrorMsg(msg: string): void {
+    errorMsg.value = msg;
+    if (errorClearTimer !== null) {
+      window.clearTimeout(errorClearTimer);
+      errorClearTimer = null;
+    }
+    if (msg) {
+      errorClearTimer = window.setTimeout(() => {
+        if (errorMsg.value === msg) errorMsg.value = '';
+        errorClearTimer = null;
+      }, 4500);
+    }
+  }
+
+  function stopHeartbeat(): void {
+    if (heartbeatTimer !== null) {
+      window.clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  function startHeartbeat(): void {
+    stopHeartbeat();
+    heartbeatTimer = window.setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'ping' }));
+      }
+    }, 25000);
+  }
+
+  function clearReconnectTimer(): void {
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function scheduleReconnect(): void {
+    if (manualDisconnect || !auth.isLoggedIn || !auth.token) return;
+    if (reconnectTimer !== null) return;
+    const delay = Math.min(15000, Math.round(1500 * Math.pow(1.6, reconnectAttempts)));
+    reconnectAttempts += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      if (!manualDisconnect && auth.isLoggedIn && auth.token) {
+        void connect();
+      }
+    }, delay);
+  }
 
   const isHost = computed(
     () => Boolean(currentRoom.value && auth.user && currentRoom.value.hostId === auth.user.id)
@@ -95,11 +151,14 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
 
   function connect(): Promise<boolean> {
     if (ws && ws.readyState === WebSocket.OPEN) return Promise.resolve(true);
+    if (pendingConnect) return pendingConnect;
     if (!auth.token) return Promise.resolve(false);
+    manualDisconnect = false;
+    clearReconnectTimer();
     connecting.value = true;
-    errorMsg.value = '';
+    setErrorMsg('');
 
-    return new Promise((resolve) => {
+    pendingConnect = new Promise((resolve) => {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const socket = new WebSocket(
         `${proto}//${window.location.host}/ws?token=${encodeURIComponent(auth.token)}`
@@ -107,23 +166,37 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
       ws = socket;
 
       socket.onopen = () => {
+        if (ws !== socket) {
+          resolve(false);
+          return;
+        }
         connected.value = true;
         connecting.value = false;
+        reconnectAttempts = 0;
+        pendingConnect = null;
+        startHeartbeat();
         resolve(true);
       };
 
       socket.onerror = () => {
+        if (ws !== socket) return;
         connecting.value = false;
-        errorMsg.value = '无法连接联机服务器';
+        pendingConnect = null;
+        setErrorMsg('无法连接联机服务器，正在尝试重连...');
         resolve(false);
       };
 
       socket.onclose = () => {
         if (ws !== socket) return;
+        stopHeartbeat();
+        pendingConnect = null;
         currentRoom.value = null;
+        onlinePlayers.value = [];
+        isMultiplayerRaid.value = false;
         connected.value = false;
         connecting.value = false;
-        if (ws === socket) ws = null;
+        ws = null;
+        scheduleReconnect();
       };
 
       socket.onmessage = (ev) => {
@@ -135,6 +208,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
           return;
         }
         const t = String(msg.type || '');
+        if (t === 'pong') return;
         if (t === 'ws:hello' || t === 'room:list_res' || t === 'room:left') {
           if (Array.isArray(msg.rooms)) {
             publicRooms.value = msg.rooms as PublicRoomSummary[];
@@ -166,7 +240,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
           return;
         }
         if (t === 'room:joined' || t === 'room:updated') {
-          errorMsg.value = '';
+          setErrorMsg('');
           currentRoom.value = msg.room as ActiveRoomState;
           return;
         }
@@ -178,7 +252,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
           return;
         }
         if (t === 'room:error') {
-          errorMsg.value = String(msg.error || '操作失败');
+          setErrorMsg(String(msg.error || '操作失败'));
           return;
         }
         if (t === 'room:started') {
@@ -207,9 +281,14 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         }
       };
     });
+    return pendingConnect;
   }
 
   function disconnect(): void {
+    manualDisconnect = true;
+    clearReconnectTimer();
+    stopHeartbeat();
+    pendingConnect = null;
     if (ws) {
       try {
         ws.close();
@@ -219,6 +298,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
       ws = null;
     }
     connected.value = false;
+    connecting.value = false;
     onlinePlayers.value = [];
     incomingInvites.value = [];
     currentRoom.value = null;
