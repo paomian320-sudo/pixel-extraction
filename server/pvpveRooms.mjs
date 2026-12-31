@@ -44,6 +44,7 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         alive: m.alive,
         extracted: m.extracted,
         spawnIndex: m.spawnIndex,
+        hideoutPose: room.status === 'lobby' ? m.hideoutPose ?? null : null,
       })),
     };
   }
@@ -211,7 +212,7 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
       }
       if (!msg || typeof msg.type !== 'string') return;
       const client = clients.get(user.id);
-      if (!client) return;
+      if (!client || client.ws !== ws) return;
 
       // ── Online & Squad Invite Messages ──
       if (msg.type === 'online:list') {
@@ -405,6 +406,28 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
       const room = client.roomCode ? rooms.get(client.roomCode) : null;
       if (!room) return;
 
+      if (msg.type === 'hideout:pose') {
+        if (room.status !== 'lobby' || msg.code !== room.code || msg.hostId !== room.hostId) return;
+        const member = room.members.get(user.id);
+        if (!member) return;
+        const pose = msg.pose;
+        if (pose !== null) {
+          if (!pose || !Number.isFinite(pose.x) || !Number.isFinite(pose.y) ||
+              !Number.isInteger(pose.frame) || pose.frame < 0 || pose.frame > 255) return;
+          member.hideoutPose = {
+            x: Math.max(0, Math.min(1280, Math.round(pose.x))),
+            y: Math.max(0, Math.min(832, Math.round(pose.y))),
+            frame: pose.frame,
+          };
+        } else {
+          member.hideoutPose = null;
+        }
+        broadcastRoom(room, 'hideout:pose', {
+          code: room.code, hostId: room.hostId, userId: user.id, pose: member.hideoutPose,
+        }, user.id);
+        return;
+      }
+
       if (msg.type === 'room:ready') {
         const m = room.members.get(user.id);
         if (!m) return;
@@ -594,19 +617,23 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
       }
 
       if (msg.type === 'raid:drop_death_box') {
-        const boxId = `pbox_${user.id}_${Date.now().toString(36)}`;
+        const isGroundDrop = Boolean(msg.isGroundDrop);
+        const boxId = isGroundDrop && msg.boxId
+          ? String(msg.boxId)
+          : `pbox_${user.id}_${Date.now().toString(36)}`;
         const items = Array.isArray(msg.items) ? msg.items : [];
         const box = {
           id: boxId,
-          kind: 'military_crate',
-          name: `${user.username} 的战利品盒`,
+          kind: isGroundDrop ? 'trash_bag' : 'military_crate',
+          name: isGroundDrop ? String(msg.name || '地面物资') : `${user.username} 的战利品盒`,
           x: Number(msg.x) || selfMember.x,
           y: Number(msg.y) || selfMember.y,
           items,
           searched: true,
+          isGroundDrop,
         };
         room.deathBoxes.set(boxId, box);
-        broadcastRoom(room, 'raid:death_box_spawned', { box });
+        broadcastRoom(room, 'raid:death_box_spawned', { box }, isGroundDrop ? user.id : null);
         return;
       }
 
@@ -648,6 +675,9 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
           return;
         }
         const [taken] = container.items.splice(idx, 1);
+        if (container.items.length === 0 && container.isGroundDrop) {
+          room.deathBoxes.delete(cid);
+        }
         send(ws, 'raid:container_take_ok', { containerId: cid, item: taken });
         broadcastRoom(room, 'raid:container_updated', {
           containerId: cid,

@@ -19,14 +19,14 @@ export interface OperatorDef {
     desc: string;
   };
   tactical?: {
-    key: 'Q';
+    key: 'F';
     name: string;
     desc: string;
     cooldownMs: number;
     durationMs: number;
   };
   ultimate?: {
-    key: 'X';
+    key: 'G';
     name: string;
     desc: string;
     cooldownMs: number;
@@ -62,14 +62,14 @@ export const OPERATOR_CATALOG: OperatorDef[] = [
       desc: `站立不动 ${GENZI_OPERATOR_CONFIG.passiveIdleDelayMs / 1000}s 后，每 ${GENZI_OPERATOR_CONFIG.passiveHealIntervalMs / 1000}s 回复 ${GENZI_OPERATOR_CONFIG.passiveHealAmount} 点生命，恢复至 ${Math.round(GENZI_OPERATOR_CONFIG.passiveHpCapRatio * 100)}% 停下（受击或移动中断）。`,
     },
     tactical: {
-      key: 'Q',
+      key: 'F',
       name: '根之隐忍',
       desc: `移动速度 +${Math.round(GENZI_OPERATOR_CONFIG.tacticalSpeedBonus * 100)}%，持续 ${GENZI_OPERATOR_CONFIG.tacticalDurationMs / 1000}s。`,
       cooldownMs: GENZI_OPERATOR_CONFIG.tacticalCooldownMs,
       durationMs: GENZI_OPERATOR_CONFIG.tacticalDurationMs,
     },
     ultimate: {
-      key: 'X',
+      key: 'G',
       name: '根之愤怒',
       desc: `持续 ${GENZI_OPERATOR_CONFIG.ultimateDurationMs / 1000}s：无限射击不消耗弹匣与备弹（强制 ${GENZI_OPERATOR_CONFIG.ultimateAmmoTier} 级弹）。`,
       cooldownMs: GENZI_OPERATOR_CONFIG.ultimateCooldownMs,

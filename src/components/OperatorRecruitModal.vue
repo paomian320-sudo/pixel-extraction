@@ -240,7 +240,7 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
             >
               <div class="skill-top-row">
                 <span class="s-tag" :class="slot">
-                  {{ slot === 'passive' ? '被动' : slot === 'tactical' ? 'Q' : 'X' }}
+                  {{ slot === 'passive' ? '被动' : slot === 'tactical' ? 'F' : 'G' }}
                 </span>
                 <div class="s-body">
                   <strong>

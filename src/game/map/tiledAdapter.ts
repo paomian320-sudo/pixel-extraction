@@ -85,7 +85,7 @@ function getProp(obj: TiledObject, name: string): string | number | boolean | un
 
 /** Export a MapDocument to standard Tiled 1.10+ JSON (.tmj / .json). */
 export function exportToTiledJson(doc: MapDocument): TiledMapJson {
-  if (doc.catastrophe !== undefined) validateCatastropheDefinition(doc.catastrophe, doc.spawns);
+  if (doc.catastrophe !== undefined) validateCatastropheDefinition(doc.catastrophe);
   const tileKeyToGid = new Map<string, number>();
   const tiles = MAP_TILE_PALETTE.map((t, i) => {
     tileKeyToGid.set(t.key, i + 1);
@@ -295,7 +295,7 @@ export function importMapJson(raw: unknown): MapDocument {
   // Native MapDocument
   if (obj.version === 1 && Array.isArray(obj.ground) && typeof obj.cols === 'number') {
     const doc = obj as unknown as MapDocument;
-    if (doc.catastrophe !== undefined) validateCatastropheDefinition(doc.catastrophe, doc.spawns);
+    if (doc.catastrophe !== undefined) validateCatastropheDefinition(doc.catastrophe);
     if (!doc.wallGrid || doc.wallGrid.length !== doc.cols * doc.rows) {
       doc.wallGrid = rasterizeLegacyWallsToGrid(doc.walls ?? [], doc.cols, doc.rows, doc.tileSize || 64);
     }
@@ -479,7 +479,7 @@ export function importMapJson(raw: unknown): MapDocument {
       } catch {
         throw new Error('灾变配置 JSON 无效');
       }
-      validateCatastropheDefinition(parsed, spawns);
+      validateCatastropheDefinition(parsed);
       catastrophe = parsed;
     }
 

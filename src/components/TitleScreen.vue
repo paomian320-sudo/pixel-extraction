@@ -194,8 +194,8 @@ onUnmounted(() => {
 
       <div class="card-head">
         <div class="title-block">
-          <span class="eyebrow">FOREST OUTPOST // 林地前哨</span>
-          <h1 class="game-title">废土余生</h1>
+          <span class="eyebrow">INFINITE DUNGEON // 穿越 · 搜刮 · 撤离</span>
+          <h1 class="game-title">无限地牢</h1>
         </div>
         <div class="op-portrait">
           <img :src="activeStandSrc" alt="干员" class="op-img pixel-art" />

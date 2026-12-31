@@ -31,7 +31,6 @@ import {
   loadGlobalFactions,
   MAP_CONTAINER_PALETTE,
   MAP_DOOR_PALETTE,
-  MAP_PROP_CATEGORIES,
   MAP_PROP_PALETTE,
   MAP_SPAWN_PALETTE,
   MAP_TILE_PALETTE,
@@ -787,14 +786,6 @@ const selectedPropHasVariants = computed(
 const isPropSlotSelected = (slot: PropSlotEntry): boolean =>
   slot.variants.some((v) => v.key === selectedPropKey.value);
 
-const propCountByCat = (cat: 'all' | PropCategory) => {
-  const raw =
-    cat === 'all'
-      ? MAP_PROP_PALETTE
-      : MAP_PROP_PALETTE.filter((p) => p.group === cat);
-  return buildPropSlots(raw).length;
-};
-
 function selectPropSlot(slot: PropSlotEntry): void {
   arrangement.value = null;
   if (isPropSlotSelected(slot) && slot.variants.length > 1) {
@@ -802,18 +793,6 @@ function selectPropSlot(slot: PropSlotEntry): void {
     return;
   }
   selectedPropKey.value = slot.activeDef.key;
-  draw();
-}
-
-function setPropVariant(def: PalettePropDef): void {
-  arrangement.value = null;
-  if (def.variantGroup) {
-    variantChoiceByGroup.value = {
-      ...variantChoiceByGroup.value,
-      [def.variantGroup]: def.key,
-    };
-  }
-  selectedPropKey.value = def.key;
   draw();
 }
 
@@ -2221,10 +2200,8 @@ function onPointerMove(e: MouseEvent): void {
     return;
   }
   if (catPickDragStart) {
-    catPickDragEnd = {
-      x: snapGrid.value ? Math.round(wp.x / 32) * 32 : Math.round(wp.x),
-      y: snapGrid.value ? Math.round(wp.y / 32) * 32 : Math.round(wp.y),
-    };
+    catPickDragStart = null;
+    catPickDragEnd = null;
     draw();
     return;
   }
@@ -2327,10 +2304,8 @@ function onWindowBlur(): void {
   isPanning.value = false;
   isRightErasing.value = false;
   if (catPickDragStart) {
-    catPickDragEnd = {
-      x: snapGrid.value ? Math.round(wp.x / 32) * 32 : Math.round(wp.x),
-      y: snapGrid.value ? Math.round(wp.y / 32) * 32 : Math.round(wp.y),
-    };
+    catPickDragStart = null;
+    catPickDragEnd = null;
     draw();
     return;
   }

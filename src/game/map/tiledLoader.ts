@@ -83,14 +83,13 @@ export interface StandaloneTiledMapDef {
 
 /** 所有可直接选关进局的独立 Tiled 小图（位于 public/assets/map/tiled/） */
 export const STANDALONE_TILED_MAPS: StandaloneTiledMapDef[] = [
-  { id: 'scrapyard', label: '废车拆解场', desc: '锈蚀铁皮棚、翻倒汽车、集装箱与官方围网（含27处碰撞框）', url: '/assets/map/tiled/scrapyard-originals/scrapyard.tmj', cols: 22, rows: 16 },
+  { id: 'scrapyard', label: '废车拆解场', desc: '从西南林道进入中央废车场，穿过后方厂房抵达货运撤离院', url: '/assets/map/tiled/scrapyard-originals/scrapyard.tmj', cols: 80, rows: 52 },
   { id: 'urban-worksite', label: '城市工地', desc: '施工路障与工地掩体区', url: '/assets/map/tiled/urban-worksite/urban-worksite.tmj', cols: 25, rows: 19 },
   { id: 'graffiti-metro', label: '涂鸦地铁站', desc: '大型废弃列车与站台掩体', url: '/assets/map/tiled/graffiti-metro/graffiti-metro.tmj', cols: 37, rows: 26 },
   { id: 'canal-hardware-district', label: '运河五金街区', desc: '大型多建筑街道与河道商业区', url: '/assets/map/tiled/canal-hardware-district/canal-hardware-district.tmj', cols: 47, rows: 42 },
   { id: 'shopping-center', label: '购物中心', desc: '停车场与大型商业建筑立面', url: '/assets/map/tiled/shopping-center/shopping-center.tmj', cols: 34, rows: 18 },
   { id: 'woodland-camp', label: '林地营地', desc: '野外营地与林间小径', url: '/assets/map/tiled/woodland-camp/woodland-camp.tmj', cols: 16, rows: 19 },
   { id: 'fishing-pier', label: '钓鱼码头', desc: '水岸栈桥与码头物资点', url: '/assets/map/tiled/fishing-pier/fishing-pier.tmj', cols: 14, rows: 14 },
-  { id: 'park-basketball', label: '公园篮球场', desc: '开阔街区球场与灌木掩体', url: '/assets/map/tiled/park-basketball/park-basketball.tmj', cols: 19, rows: 20 },
   { id: 'autumn-football', label: '秋日足球场', desc: '开阔草皮球场与秋林', url: '/assets/map/tiled/autumn-football/autumn-football.tmj', cols: 19, rows: 20 },
   { id: 'school-play-yard', label: '学校操场', desc: '校园运动场地与器材区', url: '/assets/map/tiled/school-play-yard/school-play-yard.tmj', cols: 15, rows: 17 },
   { id: 'residential-crossing', label: '居民区十字路口', desc: '街道路口与人行道拐角', url: '/assets/map/tiled/residential-crossing/residential-crossing.tmj', cols: 20, rows: 25 },
@@ -144,8 +143,13 @@ export function buildMapDocumentFromTiled(def: StandaloneTiledMapDef, loaded: Lo
   const mapH = rows * tileSize;
   const colliders = extractTiledColliders(loaded.raw);
 
-  const playerPos = findWalkablePoint(mapW * 0.14, mapH * 0.80, mapW, mapH, colliders);
-  const exfilPos = findWalkablePoint(mapW * 0.86, mapH * 0.20, mapW, mapH, colliders);
+  const markers = loaded.raw.layers.find((layer) => layer.name === '战局点位')?.objects;
+  const position = (name: string, fx: number, fy: number) => {
+    const marker = markers?.find((obj) => obj.name === name);
+    return findWalkablePoint(marker?.x ?? mapW * fx, marker?.y ?? mapH * fy, mapW, mapH, colliders);
+  };
+  const playerPos = position('player', 0.14, 0.80);
+  const exfilPos = position('exit', 0.86, 0.20);
 
   const spawns: PlacedSpawn[] = [
     { id: `tmj_sp_player`, kind: 'player_spawn', x: playerPos.x, y: playerPos.y },
@@ -157,9 +161,15 @@ export function buildMapDocumentFromTiled(def: StandaloneTiledMapDef, loaded: Lo
     { kind: 'military_crate' as const, name: '军用补给箱', fx: 0.70, fy: 0.38 },
     { kind: 'high_tier_safe' as const, name: '保险箱', fx: 0.48, fy: 0.22 },
   ].map((c, idx) => {
-    const p = findWalkablePoint(mapW * c.fx, mapH * c.fy, mapW, mapH, colliders);
+    const p = position(c.kind, c.fx, c.fy);
     return { id: `tmj_cnt_${idx}`, kind: c.kind, name: c.name, x: p.x, y: p.y };
   });
+
+  const freight = markers?.find((marker) => marker.name === 'freight_cache');
+  if (freight) {
+    const p = findWalkablePoint(freight.x, freight.y, mapW, mapH, colliders);
+    containers.push({ id: 'tmj_cnt_freight', kind: 'parcel_box', name: '床尾储物箱', x: p.x, y: p.y });
+  }
 
   const extracts: PlacedExtract[] = [
     { id: 'tmj_exfil_0', label: `${def.label}撤离点`, x: exfilPos.x, y: exfilPos.y, radius: 56 },

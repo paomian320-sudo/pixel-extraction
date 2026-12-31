@@ -65,7 +65,7 @@
 | `recruit` | 干员档案 | 干员招募与切换 |
 | `squad` | 组队电台 | 好友联机与小队 |
 | `safebox` | 安全箱 | 安全箱扩容 |
-| `upgrade` | 改枪工作台 | 武器改装与升级 |
+| `upgrade` | 改枪工作台 | （已从安全屋移除，见变更记录） |
 | `trader` | 黑市商人 | 黑市军火交易（游戏内自动生成 `npc_trader.png` 站立 NPC） |
 | `trophy` | 收藏展柜 | 战利品收藏室 |
 | `deploy` | 战区出发 | 打开模式/地图部署弹窗 |
@@ -101,3 +101,6 @@
 | 日期 | 变更类型 | 字段 / 图层 | 说明 |
 | --- | --- | --- | --- |
 | 2026-12-31 | 初始化 | 全量现有协议 + 预留 `destructibles` / `farm_plots` | 建立统一规范文档，覆盖现有安全屋、战局、`collision`、`roofs`、`portals`、`功能点位` 与 LimeZu 角色规范 |
+| 2026-12-31 | 移除 | `stationId = "upgrade"` | 从安全屋 `HideoutScene` 与 `HideoutHubHud` 中移除改枪工作台/武器升级模块 |
+| 2026-12-31 | 新增 | `wind` (bool) / `windStrength` (number) | 物件可选自定义属性：控制是否随天气风速摇摆（默认自动匹配 `外围树林`/`植被`/`foliage` 图层或树/花/草名称）与摆幅倍率（默认 `1`） |
+| 2026-12-31 | 新增 | `lights` 对象层（`color` / `radius` / `intensity` / `flicker` / `indoor`） | 可选灯光点位层：Tiled 仅标位置与参数，Phaser 在黄昏/夜晚/雷暴自动挖洞照亮并叠加暖色光晕（`indoor=true` 仅在揭顶后亮起） |

@@ -17,6 +17,11 @@ import {
   type TimeOfDayId,
 } from '@/game/map/timeOfDay';
 import {
+  WeatherController,
+  WEATHER_PRESETS,
+  type WeatherId,
+} from '@/game/map/weatherSystem';
+import {
   ensureModernExteriorTexturesLoaded,
   isModernExteriorsAnimKey,
   isModernExteriorsKey,
@@ -517,7 +522,8 @@ export class RaidScene extends Phaser.Scene {
     TWO: Phaser.Input.Keyboard.Key;
     FOUR: Phaser.Input.Keyboard.Key;
     FIVE: Phaser.Input.Keyboard.Key;
-    Q: Phaser.Input.Keyboard.Key;
+    F: Phaser.Input.Keyboard.Key;
+    G: Phaser.Input.Keyboard.Key;
     X: Phaser.Input.Keyboard.Key;
   };
   private selectedOperatorId = 'default';
@@ -538,6 +544,9 @@ export class RaidScene extends Phaser.Scene {
     backpack: null,
   };
   private usingKnife = false;
+  private weaponHolstered = false;
+  private baseCameraZoom = 2;
+  private lastMoveAngle = 0;
   private hp = RAID_COMBAT_CONFIG.playerMaxHp;
   private maxHp = RAID_COMBAT_CONFIG.playerMaxHp;
   private headArmorState: ArmorState | null = null;
@@ -820,14 +829,15 @@ export class RaidScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.playerRig, true, 0.12, 0.12);
     const applyResponsiveZoom = () => {
       const compact = this.scale.height < 540 || this.scale.width < 920;
-      this.cameras.main.setZoom(compact ? 1 : 2);
+      this.baseCameraZoom = compact ? 1 : 2;
+      this.cameras.main.setZoom(this.baseCameraZoom);
     };
     applyResponsiveZoom();
     this.scale.on('resize', applyResponsiveZoom);
     this.input.addPointer(2);
 
     if (this.input.keyboard) {
-      this.keys = this.input.keyboard.addKeys('W,A,S,D,R,E,TAB,SHIFT,ONE,TWO,FOUR,FIVE,Q,X') as typeof this.keys;
+      this.keys = this.input.keyboard.addKeys('W,A,S,D,R,E,TAB,SHIFT,ONE,TWO,FOUR,FIVE,F,G,X') as typeof this.keys;
       this.input.keyboard.addCapture([Phaser.Input.Keyboard.KeyCodes.TAB]);
     }
     this.input.mouse?.disableContextMenu();
@@ -894,16 +904,30 @@ export class RaidScene extends Phaser.Scene {
   private todGlowImg?: Phaser.GameObjects.Image;
   private todOverlayImg?: Phaser.GameObjects.Image;
   private todToastText?: Phaser.GameObjects.Text;
+  private weatherController?: WeatherController;
+  private playerIndoors = false;
 
   private initTimeOfDayOverlay(): void {
     const initial = this.registry.get('timeOfDay') as TimeOfDayId | undefined;
     this.timeOfDay = initial && TIME_OF_DAY_PRESETS[initial] ? initial : 'noon';
     this.applyTimeOfDay(this.timeOfDay, false);
 
+    const initialWeather = this.registry.get('weather') as WeatherId | undefined;
+    const validWeather: WeatherId =
+      initialWeather && WEATHER_PRESETS[initialWeather] ? initialWeather : 'clear';
+    this.weatherController?.destroy();
+    this.weatherController = new WeatherController(this, validWeather);
+
     // 按 F8 实时循环切换：早上 → 中午 → 黄昏 → 夜晚
     this.input.keyboard?.on('keydown-F8', () => {
       if (this.raidEnded) return;
       this.applyTimeOfDay(getNextTimeOfDay(this.timeOfDay), true);
+    });
+
+    // 按 F9 实时循环切换天气：晴 → 降雨 → 雷暴 → 浓雾 → 飘雪
+    this.input.keyboard?.on('keydown-F9', () => {
+      if (this.raidEnded) return;
+      this.weatherController?.cycleWeather(true);
     });
 
     this.scale.on('resize', () => {
@@ -1032,12 +1056,16 @@ export class RaidScene extends Phaser.Scene {
   }[] = [];
 
   private updateTiledOccluders(delta: number): void {
-    if (this.tiledOccluders.length === 0 || !this.playerRig) return;
+    if (this.tiledOccluders.length === 0 || !this.playerRig) {
+      this.playerIndoors = false;
+      return;
+    }
     const px = this.playerRig.x;
     const py = this.playerRig.y;
     const pHalfW = 14;
     const pHeight = 32;
     const lerp = Math.min(1, delta * 0.012);
+    let anyIndoors = false;
     for (const occ of this.tiledOccluders) {
       let target = occ.baseAlpha;
       if (occ.isRoof) {
@@ -1047,7 +1075,10 @@ export class RaidScene extends Phaser.Scene {
           px <= occ.right - 4 &&
           py >= occ.top + 12 &&
           py <= occ.bottom - 2;
-        if (inside) target = 0;
+        if (inside) {
+          target = 0;
+          anyIndoors = true;
+        }
       } else {
         // 普通建筑/树/车：玩家在物件北边且贴图重叠 → 半透明（0.38）
         const behind =
@@ -1065,6 +1096,7 @@ export class RaidScene extends Phaser.Scene {
         occ.image.setAlpha(target);
       }
     }
+    this.playerIndoors = anyIndoors;
   }
 
   private activePortals: {
@@ -1461,6 +1493,9 @@ export class RaidScene extends Phaser.Scene {
       const rawTexKey = c.textureKey && this.textures.exists(c.textureKey) ? c.textureKey : `container_${c.kind}`;
       const texKey = this.textures.exists(rawTexKey) ? rawTexKey : 'loot_bag';
       const sprite = this.physics.add.staticImage(c.x, c.y, texKey);
+      if (texKey.startsWith('container_')) {
+        sprite.setScale(0.56).refreshBody();
+      }
       sprite.setDepth(c.y + sprite.displayHeight / 2);
       this.physics.add.collider(this.playerRig, sprite);
       this.containers.push({
@@ -1627,12 +1662,12 @@ export class RaidScene extends Phaser.Scene {
   private updateAimRangeLine(aimAngle: number): void {
     if (!this.playerRig) return;
     if (!this.aimRangeGfx) {
-      this.aimRangeGfx = this.add.graphics().setDepth(-5);
+      this.aimRangeGfx = this.add.graphics().setDepth(8800);
     }
     const g = this.aimRangeGfx;
     g.clear();
 
-    if (this.raidEnded || !this.loadout.weapon || this.usingKnife) return;
+    if (this.raidEnded || this.weaponHolstered || !this.loadout.weapon || this.usingKnife) return;
     const ballistics = this.getActiveWeaponBallistics();
     if (!ballistics) return;
 
@@ -1653,44 +1688,52 @@ export class RaidScene extends Phaser.Scene {
     const sin = Math.sin(aimAngle);
 
     const startDist = 26;
-    const dashLen = 10;
-    const gapLen = 12;
+    const dashLen = 12;
+    const gapLen = 9;
     const step = dashLen + gapLen;
 
-    const effectiveAlpha = isAiming ? 0.28 : 0.16;
-    const tailAlpha = isAiming ? 0.14 : 0.08;
+    const effectiveAlpha = isAiming ? 0.68 : 0.46;
+    const tailAlpha = isAiming ? 0.38 : 0.24;
+    const effectiveWidth = isAiming ? 2.6 : 2.1;
+    const tailWidth = isAiming ? 1.8 : 1.5;
 
     for (let d = startDist; d < maxRangePx; d += step) {
       const segEnd = Math.min(d + dashLen, maxRangePx);
       const inEffective = d < falloffPx;
-      g.lineStyle(1.5, inEffective ? 0xe2e8f0 : 0x94a3b8, inEffective ? effectiveAlpha : tailAlpha);
+      g.lineStyle(
+        inEffective ? effectiveWidth : tailWidth,
+        inEffective ? 0xfbbf24 : 0x38bdf8,
+        inEffective ? effectiveAlpha : tailAlpha
+      );
       g.beginPath();
       g.moveTo(ox + cos * d, oy + sin * d);
       g.lineTo(ox + cos * segEnd, oy + sin * segEnd);
       g.strokePath();
     }
 
-    // Subtle perpendicular tick at max effective range boundary
+    // 有效射程衰减分界刻度
     const px = -sin;
     const py = cos;
     if (falloffPx > startDist && falloffPx < maxRangePx) {
       const fx = ox + cos * falloffPx;
       const fy = oy + sin * falloffPx;
-      g.lineStyle(1.2, 0xe2e8f0, effectiveAlpha * 0.9);
+      g.lineStyle(2, 0xfbbf24, Math.min(0.9, effectiveAlpha + 0.18));
       g.beginPath();
-      g.moveTo(fx - px * 4, fy - py * 4);
-      g.lineTo(fx + px * 4, fy + py * 4);
+      g.moveTo(fx - px * 6, fy - py * 6);
+      g.lineTo(fx + px * 6, fy + py * 6);
       g.strokePath();
     }
 
-    // Subtle end tick at max range cutoff
+    // 最大射程末端刻度与瞄准点
     const ex = ox + cos * maxRangePx;
     const ey = oy + sin * maxRangePx;
-    g.lineStyle(1.2, 0x94a3b8, tailAlpha * 1.4);
+    g.lineStyle(2, 0x38bdf8, Math.min(0.85, tailAlpha + 0.25));
     g.beginPath();
-    g.moveTo(ex - px * 5, ey - py * 5);
-    g.lineTo(ex + px * 5, ey + py * 5);
+    g.moveTo(ex - px * 6, ey - py * 6);
+    g.lineTo(ex + px * 6, ey + py * 6);
     g.strokePath();
+    g.fillStyle(0xfbbf24, effectiveAlpha);
+    g.fillCircle(ex, ey, 2.5);
   }
 
   private updateHeadAmmoUi(): void {
@@ -2289,10 +2332,6 @@ export class RaidScene extends Phaser.Scene {
     }
 
     // Road lane markings & crosswalks overlay
-    for (const ry of [this.roadY1, this.roadY2]) {
-      for (const cx of [960, this.roadX1 - 224, 3200, this.roadX2 + 224, 5440]) {
-      }
-    }
     for (const rx of [this.roadX1, this.roadX2]) {
       for (const ry of [this.roadY1, this.roadY2]) {
         this.add.tileSprite(rx, ry, 128, 128, 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_24').setDepth(-94);
@@ -2353,24 +2392,6 @@ export class RaidScene extends Phaser.Scene {
     const img = this.add.image(x, y, key);
     img.setDepth(depth ?? y + img.displayHeight / 2);
     return img;
-  }
-
-  private tryPlaceObstacle(
-    x: number,
-    y: number,
-    key: string,
-    hitboxW: number,
-    hitboxH: number,
-    pad = 18
-  ): boolean {
-    if (!this.isAreaFree(x, y, hitboxW, hitboxH, pad)) return false;
-    if (!this.navGrid.isDoorClear(x, y, hitboxW, hitboxH, pad)) return false;
-    this.addObstacleProp(x, y, key, hitboxW, hitboxH);
-    this.reserveRect(x, y, hitboxW, hitboxH);
-    if (!LOW_COVER_KEYS.has(key)) {
-      this.navGrid.markBlockedRect(x - hitboxW / 2, y - hitboxH / 2, x + hitboxW / 2, y + hitboxH / 2);
-    }
-    return true;
   }
 
   private stampPrefabCompound(
@@ -2643,7 +2664,11 @@ export class RaidScene extends Phaser.Scene {
     }
 
     lootSpots.forEach((spot, idx) => {
-      const sprite = this.physics.add.staticImage(spot.x, spot.y, `container_${spot.kind}`);
+      const texKey = this.textures.exists(`container_${spot.kind}`) ? `container_${spot.kind}` : 'loot_bag';
+      const sprite = this.physics.add.staticImage(spot.x, spot.y, texKey);
+      if (texKey.startsWith('container_')) {
+        sprite.setScale(0.56).refreshBody();
+      }
       sprite.setDepth(spot.y);
       this.physics.add.collider(this.playerRig, sprite);
       this.containers.push({
@@ -3561,6 +3586,7 @@ export class RaidScene extends Phaser.Scene {
           if (this.activeVicinityData) {
             const remainingUids = new Set(this.activeVicinityData.items.map((it) => it.uid));
             const trackedUids = new Set(this.activeVicinityDrops.map((d) => d.itemUid));
+            const mp = useMultiplayerStore();
             for (const entry of this.activeVicinityDrops) {
               if (!remainingUids.has(entry.itemUid)) {
                 const idx = this.containers.findIndex((c) => c.data.id === entry.containerId);
@@ -3568,6 +3594,12 @@ export class RaidScene extends Phaser.Scene {
                   this.containers[idx].groundShadow?.destroy();
                   this.containers[idx].sprite.destroy();
                   this.containers.splice(idx, 1);
+                }
+                if (mp.isMultiplayerRaid) {
+                  mp.sendWs('raid:container_take', {
+                    containerId: entry.containerId,
+                    itemUid: entry.itemUid,
+                  });
                 }
               }
             }
@@ -3579,13 +3611,15 @@ export class RaidScene extends Phaser.Scene {
             this.activeVicinityData = null;
             this.activeVicinityDrops = [];
           }
-          // 清理已经被捡空的地面丢弃物品
+          // 清理已经被捡空的地面丢弃物品，并刷新普通容器开盖/空箱状态
           for (let i = this.containers.length - 1; i >= 0; i--) {
             const c = this.containers[i];
             if (c.data.id.startsWith('drop_') && c.data.items.length === 0) {
               c.groundShadow?.destroy();
               c.sprite.destroy();
               this.containers.splice(i, 1);
+            } else {
+              this.refreshContainerVisual(c);
             }
           }
         }
@@ -3670,12 +3704,14 @@ export class RaidScene extends Phaser.Scene {
           this.performInteract();
         } else if (type === 'weapon' && this.loadout.weapon) {
           this.usingKnife = false;
-          this.playerRig.setLoadout(this.loadout);
+          this.setWeaponHolstered(false);
           this.syncHud();
         } else if (type === 'knife') {
           this.usingKnife = true;
-          this.playerRig.setLoadout({ ...this.loadout, weapon: null });
+          this.setWeaponHolstered(false);
           this.syncHud();
+        } else if (type === 'holster') {
+          this.setWeaponHolstered(!this.weaponHolstered);
         } else if (type === 'med_ifak') {
           eventBus.emit('player:quick-med', { defId: 'med_ifak' });
         } else if (type === 'med_bandage') {
@@ -3909,9 +3945,23 @@ export class RaidScene extends Phaser.Scene {
       }
 
       if (t === 'raid:death_box_spawned') {
-        const box = msg.box as { id: string; kind: ContainerKind; name: string; x: number; y: number; items: InventoryItem[] };
+        const box = msg.box as {
+          id: string;
+          kind: ContainerKind;
+          name: string;
+          x: number;
+          y: number;
+          items: InventoryItem[];
+          isGroundDrop?: boolean;
+        };
         if (!box) return;
+        if (this.containers.some((c) => c.data.id === box.id)) return;
+        if (box.isGroundDrop && box.items?.[0]) {
+          this.spawnGroundItemSprite(box.id, box.x, box.y, box.name, box.items[0]);
+          return;
+        }
         const sprite = this.physics.add.staticImage(box.x, box.y, 'container_military_crate');
+        sprite.setScale(0.56).refreshBody();
         sprite.setDepth(box.y + sprite.displayHeight / 2);
         this.physics.add.collider(this.playerRig, sprite);
         this.containers.push({
@@ -3930,13 +3980,21 @@ export class RaidScene extends Phaser.Scene {
 
       if (t === 'raid:container_updated') {
         const cid = String(msg.containerId || '');
-        const target = this.containers.find((c) => c.data.id === cid);
-        if (target) {
+        const idx = this.containers.findIndex((c) => c.data.id === cid);
+        if (idx !== -1) {
+          const target = this.containers[idx];
           target.data.items = (msg.items as InventoryItem[]) || [];
           target.data.searched = true;
           const gs = useGameStore();
           if (gs.activeContainer?.id === cid) {
             gs.activeContainer.items = target.data.items;
+          }
+          if (target.data.id.startsWith('drop_') && target.data.items.length === 0) {
+            target.groundShadow?.destroy();
+            target.sprite.destroy();
+            this.containers.splice(idx, 1);
+          } else {
+            this.refreshContainerVisual(target);
           }
         }
         return;
@@ -4086,9 +4144,9 @@ export class RaidScene extends Phaser.Scene {
       mp.sendWs('raid:state', {
         x: Math.round(this.playerRig.x),
         y: Math.round(this.playerRig.y),
-        aimAngle: Number(this.lastAimAngle.toFixed(2)),
+        aimAngle: Number((this.weaponHolstered ? this.lastMoveAngle : this.lastAimAngle).toFixed(2)),
         moving: this.lastPlayerMoving,
-        usingKnife: this.usingKnife,
+        usingKnife: this.usingKnife || this.weaponHolstered,
         hp: this.hp,
         maxHp: this.maxHp,
         armor: armorCur,
@@ -4176,6 +4234,7 @@ export class RaidScene extends Phaser.Scene {
     }
     this.catastrophe?.update(delta);
     this.updateTiledOccluders(delta);
+    this.weatherController?.update(delta, this.playerIndoors);
     this.updatePortals(time);
     if (this.raidEnded) return;
 
@@ -4220,10 +4279,23 @@ export class RaidScene extends Phaser.Scene {
         });
       }
     }
+    // 遇到敌人自动掏出武器（警戒半径 420px）
+    if (this.weaponHolstered && this.enemies.some((en) => Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, en.sprite.x, en.sprite.y) <= 420)) {
+      this.setWeaponHolstered(false, 'auto');
+    }
+
     this.updateOperatorSkills(time, moving);
     const aimAngle = this.handleAimAndShoot(time);
-    this.playerRig.updateRig(time, moving, aimAngle);
-    this.updateAimRangeLine(aimAngle);
+    const bodyNow = this.playerRig.body as Phaser.Physics.Arcade.Body;
+    if (moving && (Math.abs(bodyNow.velocity.x) > 1 || Math.abs(bodyNow.velocity.y) > 1)) {
+      this.lastMoveAngle = Math.atan2(bodyNow.velocity.y, bodyNow.velocity.x);
+    }
+    this.playerRig.updateRig(time, moving, this.weaponHolstered ? this.lastMoveAngle : aimAngle);
+    if (this.weaponHolstered) {
+      this.aimRangeGfx?.clear();
+    } else {
+      this.updateAimRangeLine(aimAngle);
+    }
     this.updateHeadAmmoUi();
     this.updateBushes();
 
@@ -4242,7 +4314,7 @@ export class RaidScene extends Phaser.Scene {
 
     const pointer = this.input.activePointer;
     const isAiming = pointer.rightButtonDown() || this.touchAdsActive;
-    if (this.useTouchAim) {
+    if (this.useTouchAim || this.weaponHolstered) {
       if (this.lastCrosshairVisible) {
         this.hideCrosshair();
       }
@@ -4256,14 +4328,17 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private handleQuickKeys(): void {
+    if (Phaser.Input.Keyboard.JustDown(this.keys.X)) {
+      this.setWeaponHolstered(!this.weaponHolstered);
+    }
     if (Phaser.Input.Keyboard.JustDown(this.keys.ONE) && this.loadout.weapon) {
       this.usingKnife = false;
-      this.playerRig.setLoadout(this.loadout);
+      this.setWeaponHolstered(false);
       this.syncHud();
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.TWO)) {
       this.usingKnife = true;
-      this.playerRig.setLoadout({ ...this.loadout, weapon: null });
+      this.setWeaponHolstered(false);
       this.syncHud();
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.FOUR)) {
@@ -4275,7 +4350,7 @@ export class RaidScene extends Phaser.Scene {
     if (this.selectedOperatorId === 'genzi') {
       const now = this.time.now;
       const gStats = getGenziEffectiveStats(this.selectedOperatorUpgrades);
-      if (Phaser.Input.Keyboard.JustDown(this.keys.Q) && now >= this.opQCdUntil) {
+      if (Phaser.Input.Keyboard.JustDown(this.keys.F) && now >= this.opQCdUntil) {
         this.opQCdUntil = now + gStats.tacticalCooldownMs;
         this.opQActiveUntil = now + gStats.tacticalDurationMs;
         eventBus.emit('raid:log', {
@@ -4284,7 +4359,7 @@ export class RaidScene extends Phaser.Scene {
         });
         this.emitOperatorSkillsHud(now);
       }
-      if (Phaser.Input.Keyboard.JustDown(this.keys.X) && now >= this.opXCdUntil) {
+      if (Phaser.Input.Keyboard.JustDown(this.keys.G) && now >= this.opXCdUntil) {
         this.opXCdUntil = now + gStats.ultimateCooldownMs;
         this.opXActiveUntil = now + gStats.ultimateDurationMs;
         eventBus.emit('raid:log', {
@@ -4294,6 +4369,32 @@ export class RaidScene extends Phaser.Scene {
         this.emitOperatorSkillsHud(now);
       }
     }
+  }
+
+  private setWeaponHolstered(holstered: boolean, reason?: 'auto' | 'manual'): void {
+    if (this.weaponHolstered === holstered) return;
+    this.weaponHolstered = holstered;
+    if (holstered) {
+      this.playerRig.setLoadout({ ...this.loadout, weapon: null });
+      this.aimRangeGfx?.clear();
+      this.hideCrosshair();
+      eventBus.emit('raid:log', { text: '已收起武器（探索视角）', tone: 'info' });
+    } else {
+      this.playerRig.setLoadout(this.usingKnife ? { ...this.loadout, weapon: null } : this.loadout);
+      eventBus.emit('raid:log', {
+        text: reason === 'auto' ? '发现敌情，自动掏出武器！' : '已掏出武器（战斗视角）',
+        tone: reason === 'auto' ? 'warn' : 'info',
+      });
+    }
+    const targetZoom = holstered ? this.baseCameraZoom * 0.88 : this.baseCameraZoom;
+    this.tweens.killTweensOf(this.cameras.main);
+    this.tweens.add({
+      targets: this.cameras.main,
+      zoom: targetZoom,
+      duration: 200,
+      ease: 'Sine.Out',
+    });
+    this.syncHud();
   }
 
   private updateOperatorSkills(time: number, moving: boolean): void {
@@ -4362,12 +4463,12 @@ export class RaidScene extends Phaser.Scene {
       avatarSrc: def.avatarSrc,
       passiveActive,
       passiveLabel: '根之呼吸',
-      tacticalKey: 'Q',
+      tacticalKey: 'F',
       tacticalName: def.tactical?.name ?? '根之隐忍',
       tacticalCdLeftMs: Math.max(0, this.opQCdUntil - now),
       tacticalCdTotalMs: cfg.tacticalCooldownMs,
       tacticalActiveLeftMs: Math.max(0, this.opQActiveUntil - now),
-      ultimateKey: 'X',
+      ultimateKey: 'G',
       ultimateName: def.ultimate?.name ?? '根之愤怒',
       ultimateCdLeftMs: Math.max(0, this.opXCdUntil - now),
       ultimateCdTotalMs: cfg.ultimateCooldownMs,
@@ -4498,6 +4599,11 @@ export class RaidScene extends Phaser.Scene {
 
     if (!leftDown || this.isReloading) return angle;
 
+    if (this.weaponHolstered) {
+      this.setWeaponHolstered(false);
+    }
+
+    const weaponId = this.loadout.weapon;
     const rawBallistics = !this.usingKnife ? this.getActiveWeaponBallistics() : null;
     if (!weaponId || this.usingKnife || !rawBallistics) {
       if (time - this.lastShotAt < RAID_COMBAT_CONFIG.knifeMelee.cooldownMs) return angle;
@@ -5973,6 +6079,7 @@ export class RaidScene extends Phaser.Scene {
       return;
     }
     nearestCrate.data.searched = true;
+    this.refreshContainerVisual(nearestCrate);
     const mp = useMultiplayerStore();
     if (mp.isMultiplayerRaid) {
       mp.sendWs('raid:container_init', {
@@ -6347,6 +6454,17 @@ export class RaidScene extends Phaser.Scene {
     return;
   }
 
+  private refreshContainerVisual(c: WorldContainer): void {
+    if (c.data.id.startsWith('drop_')) return;
+    if (c.data.searched) {
+      const openKey = `container_${c.data.kind}_open`;
+      if (this.textures.exists(openKey) && c.sprite.texture.key !== openKey) {
+        c.sprite.setTexture(openKey);
+      }
+    }
+    c.sprite.setAlpha(c.data.searched && c.data.items.length === 0 ? 0.8 : 1);
+  }
+
   private getNearbyGroundDrops(radius = 104): WorldContainer[] {
     const list: { container: WorldContainer; dist: number }[] = [];
     for (const c of this.containers) {
@@ -6417,11 +6535,14 @@ export class RaidScene extends Phaser.Scene {
     eventBus.emit('loot:open', this.activeVicinityData);
   }
 
-  private dropItemOnGround(item: InventoryItem): void {
-    const def = getItemDef(item.defId);
-    const dropX = Math.round(this.playerRig.x + Phaser.Math.Between(-20, 20));
-    const dropY = Math.round(this.playerRig.y + Phaser.Math.Between(14, 26));
-
+  private spawnGroundItemSprite(
+    boxId: string,
+    dropX: number,
+    dropY: number,
+    displayName: string,
+    dropped: InventoryItem
+  ): void {
+    const def = getItemDef(dropped.defId);
     const texKey =
       def.icon && this.textures.exists(`item_icon:${def.icon}`)
         ? `item_icon:${def.icon}`
@@ -6447,7 +6568,6 @@ export class RaidScene extends Phaser.Scene {
       )
       .setDepth(dropY - 1);
 
-    // 轻微落地弹跳动效
     itemSprite.y = dropY - 14;
     this.tweens.add({
       targets: itemSprite,
@@ -6456,15 +6576,6 @@ export class RaidScene extends Phaser.Scene {
       ease: 'Bounce.Out',
     });
 
-    const dropped: InventoryItem = {
-      ...item,
-      gridX: 0,
-      gridY: 0,
-      rotated: false,
-      revealed: true,
-    };
-    const boxId = `drop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const displayName = item.quantity > 1 ? `${def.name} ×${item.quantity}` : def.name;
     this.containers.push({
       sprite: itemSprite,
       groundShadow: shadow,
@@ -6476,9 +6587,33 @@ export class RaidScene extends Phaser.Scene {
         items: [dropped],
       },
     });
+  }
+
+  private dropItemOnGround(item: InventoryItem): void {
+    const def = getItemDef(item.defId);
+    const dropX = Math.round(this.playerRig.x + Phaser.Math.Between(-20, 20));
+    const dropY = Math.round(this.playerRig.y + Phaser.Math.Between(14, 26));
+    const dropped: InventoryItem = {
+      ...item,
+      gridX: 0,
+      gridY: 0,
+      rotated: false,
+      revealed: true,
+    };
+    const boxId = `drop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const displayName = item.quantity > 1 ? `${def.name} ×${item.quantity}` : def.name;
+    this.spawnGroundItemSprite(boxId, dropX, dropY, displayName, dropped);
+
     const mp = useMultiplayerStore();
     if (mp.isMultiplayerRaid) {
-      mp.sendWs('raid:drop_death_box', { x: dropX, y: dropY, items: [dropped] });
+      mp.sendWs('raid:drop_death_box', {
+        boxId,
+        isGroundDrop: true,
+        name: displayName,
+        x: dropX,
+        y: dropY,
+        items: [dropped],
+      });
     }
     eventBus.emit('raid:log', { text: `已将「${displayName}」丢弃在地上（按 E 可拾回）`, tone: 'info' });
   }
@@ -9616,6 +9751,7 @@ export class RaidScene extends Phaser.Scene {
       maxStamina: this.maxStamina,
       weaponName: weaponDef ? weaponDef.shortName : '战术匕首',
       usingKnife: !weaponDef,
+      weaponHolstered: this.weaponHolstered,
       ammoInMag: this.ammoInMag,
       magSize: this.getActiveWeaponBallistics()?.magSize ?? 0,
       reserveAmmo: this.reserveAmmo,

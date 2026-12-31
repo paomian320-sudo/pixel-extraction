@@ -219,6 +219,7 @@ export interface HudSnapshot {
   maxStamina: number;
   weaponName: string;
   usingKnife: boolean;
+  weaponHolstered?: boolean;
   ammoInMag: number;
   magSize: number;
   reserveAmmo: number;

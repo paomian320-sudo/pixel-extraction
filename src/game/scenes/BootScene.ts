@@ -23,6 +23,13 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet('limezu_scout_sniper', '/assets/characters/limezu/custom_scout_sniper.png', { frameWidth: 32, frameHeight: 64 });
     this.load.spritesheet('limezu_zombie_1', '/assets/characters/limezu/limezu_zombie_1.png', { frameWidth: 32, frameHeight: 64 });
     this.load.spritesheet('limezu_npc_trader', '/assets/characters/limezu/npc_trader.png', { frameWidth: 32, frameHeight: 64 });
+    this.load.image('camp_lantern_off', '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_3.png');
+    this.load.image('camp_lantern_on', '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_4.png');
+    this.load.image('camp_lantern_red_on', '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_2.png');
+    this.load.spritesheet('camp_fire', '/assets/map/modern_exteriors/animated/sheets/Campfire_32x32.png', {
+      frameWidth: 32,
+      frameHeight: 64,
+    });
     this.load.image('enemy', '/assets/sprites/enemy.png');
     this.load.spritesheet('enemy_walk_sheet', '/assets/sprites/enemy_walk_sheet.png', {
       frameWidth: 96,
@@ -239,6 +246,11 @@ export class BootScene extends Phaser.Scene {
 
     // Old container sprites removed; keep loot_bag for enemy death drops.
     this.load.image('loot_bag', '/assets/map/containers/loot_bag.png');
+    const containerKinds = ['trash_bag', 'parcel_box', 'locker_cabinet', 'military_crate', 'high_tier_safe'];
+    for (const kind of containerKinds) {
+      this.load.image(`container_${kind}`, `/assets/map/containers/container_${kind}.png`);
+      this.load.image(`container_${kind}_open`, `/assets/map/containers/container_${kind}_open.png`);
+    }
 
     // 安全屋室内图集（LimeZu Modern Interiors）
     this.load.spritesheet('hideout_floors', '/assets/map/tilesets_interiors/Room_Builder_Floors_32x32.png', {

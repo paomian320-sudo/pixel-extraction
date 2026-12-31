@@ -12,7 +12,8 @@ import {
   type CatastropheSpawnWaveEffect,
   type CatastropheTriggerItem,
 } from '@/data/catastrophe';
-import { MAP_SPAWN_PALETTE, type GearTier, type MapDocument, type SpawnKind } from '@/data/mapCatalog';
+import { MAP_SPAWN_PALETTE, type MapDocument, type SpawnKind } from '@/data/mapCatalog';
+import type { GearTier } from '@/data/armor';
 
 export type CatastrophePickRequest =
   | { kind: 'region'; triggerId: string; conditionId: string }

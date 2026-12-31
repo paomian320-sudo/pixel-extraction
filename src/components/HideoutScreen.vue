@@ -18,13 +18,11 @@ import { useMultiplayerStore } from '@/core/multiplayerStore';
 import {
   getEffSize,
   type GridContainerKind,
-  type RaidMode,
   useGameStore,
 } from '@/core/gameStore';
 import { getItemDef } from '@/data/items';
 import { RAID_COMBAT_CONFIG } from '@/config/gameConfig';
 import { AFFIX_TIER_META, getHighestAffixTier } from '@/data/weaponAffixes';
-import { getUpgradeConfig } from '@/data/weaponUpgrade';
 import type { EquipSlot, InventoryItem } from '@/data/types';
 import type { MapDocument } from '@/data/mapCatalog';
 import type { TimeOfDayId } from '@/game/map/timeOfDay';
@@ -88,34 +86,6 @@ function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
   }
   mp.isMultiplayerRaid = false;
   emit('play-tiled', doc, timeOfDay);
-}
-
-function onSelectMode(modeId: RaidMode, mapId?: string): void {
-  modeSelectOpen.value = false;
-  squadNotice.value = '';
-  if (mp.currentRoom) {
-    if (modeId === 'catastrophe') {
-      squadNotice.value = '灾变模式当前支持单人行动，请退出小队房间后部署。';
-      return;
-    }
-    if (!mp.isHost) {
-      squadNotice.value = '你是队员，请等待队长选择模式并点击出发！';
-      return;
-    }
-    mp.startRoom();
-    return;
-  }
-  mp.isMultiplayerRaid = false;
-  try {
-    store.startRaid(false, modeId, mapId);
-  } catch (error) {
-    squadNotice.value = error instanceof Error ? error.message : '关卡加载失败，请检查灾变地图配置。';
-  }
-}
-
-function isWeaponUpgradable(defId: string): boolean {
-  const def = getItemDef(defId);
-  return def.category === 'weapon' && Boolean(getUpgradeConfig(def.weaponStats?.ballisticsKey));
 }
 
 function openItemDetail(location: GridContainerKind, item: InventoryItem): void {
@@ -509,7 +479,9 @@ function isGridPreviewValid(container: GridContainerKind, x: number, y: number):
       if (other.uid === ignoreUid) return false;
       if (other.defId !== activeDrag.value!.defId || other.quantity >= def.maxStack) return false;
       const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
-      return !(x + iw <= other.gridX || other.gridX + ow <= x || y + ih <= other.gridY || other.gridY + oh <= y);
+      const ox = other.gridX ?? 0;
+      const oy = other.gridY ?? 0;
+      return !(x + iw <= ox || ox + ow <= x || y + ih <= oy || oy + oh <= y);
     });
     if (canMerge) return true;
   }
@@ -517,7 +489,9 @@ function isGridPreviewValid(container: GridContainerKind, x: number, y: number):
   if (activeDrag.value.source !== 'slot' && activeDrag.value.source !== container) {
     const blockers = dstList.filter((other) => {
       const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
-      return !(x + iw <= other.gridX || other.gridX + ow <= x || y + ih <= other.gridY || other.gridY + oh <= y);
+      const ox = other.gridX ?? 0;
+      const oy = other.gridY ?? 0;
+      return !(x + iw <= ox || ox + ow <= x || y + ih <= oy || oy + oh <= y);
     });
     return blockers.length === 1;
   }
@@ -693,7 +667,7 @@ onUnmounted(() => {
         <span v-if="!props.modalMode" class="tag" style="cursor: pointer" title="返回标题页" @click="emit('back-title')">
           返回标题
         </span>
-        <h1>{{ props.modalMode ? '特勤整备仓库 // STASH' : '废土余生 // 特勤整备仓库' }}</h1>
+        <h1>{{ props.modalMode ? '特勤整备仓库 // STASH' : '无限地牢 // 特勤整备仓库' }}</h1>
       </div>
       <div class="topbar-right">
         <button v-if="!props.modalMode && auth.isAdmin" class="quest-open-btn" style="border-color: rgba(243,198,79,0.55); color: #f3c64f;" @click="adminOpen = true">
@@ -1283,7 +1257,6 @@ onUnmounted(() => {
       :open="modeSelectOpen"
       :in-squad="Boolean(mp.currentRoom)"
       @close="modeSelectOpen = false"
-      @select="onSelectMode"
       @select-tiled="onSelectTiled"
     />
     <WeaponUpgradeModal

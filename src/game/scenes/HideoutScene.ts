@@ -1,13 +1,31 @@
 import Phaser from 'phaser';
-import { WEAPON_BALLISTICS, type WeaponBallisticsDef } from '@/config/gameConfig';
+import { useMultiplayerStore, type HideoutPose } from '@/core/multiplayerStore';
+import { RAID_COMBAT_CONFIG, WEAPON_BALLISTICS } from '@/config/gameConfig';
 import { eventBus } from '@/core/eventBus';
 import { soundEngine } from '@/audio/soundEngine';
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
 import { applyDamageToArmorState } from '@/systems/ArmorCombat';
 import { getItemDef } from '@/data/items';
 import { getOperatorDef } from '@/data/operators';
-import type { EquipmentLoadout } from '@/data/types';
+import type { EquipmentLoadout, WeaponBallisticsDef } from '@/data/types';
 import { drawTiledMapToCanvas, extractTiledColliders, extractTiledYSortObjects, renderTiledObjectToCanvas, loadTiledMap, type LoadedTiledMap } from '@/game/map/tiledLoader';
+import {
+  WeatherController,
+  isFoliageObject,
+  getWindStrength,
+  type FoliageSwayEntry,
+} from '@/game/map/weatherSystem';
+import {
+  ensureWindSwayPipeline,
+  padCanvasForWind,
+  WIND_SWAY_PIPELINE_KEY,
+  type WindSwayGameObject,
+} from '@/game/map/windSwayPipeline';
+import {
+  LightingController,
+  extractTiledLights,
+  type WorldLightDef,
+} from '@/game/map/lightingSystem';
 
 function createWhiteOutlineCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   const w = src.width;
@@ -102,6 +120,7 @@ export class HideoutScene extends Phaser.Scene {
     R: Phaser.Input.Keyboard.Key;
     ONE: Phaser.Input.Keyboard.Key;
     TWO: Phaser.Input.Keyboard.Key;
+    X: Phaser.Input.Keyboard.Key;
     UP: Phaser.Input.Keyboard.Key;
     DOWN: Phaser.Input.Keyboard.Key;
     LEFT: Phaser.Input.Keyboard.Key;
@@ -114,6 +133,30 @@ export class HideoutScene extends Phaser.Scene {
   private bullets: RangeBullet[] = [];
   private tentRoofImg?: Phaser.GameObjects.Image;
   private tentRevealRect?: Phaser.Geom.Rectangle;
+  private tentLanternImg?: Phaser.GameObjects.Image;
+  private tentLanternShadow?: Phaser.GameObjects.Ellipse;
+  private tentLanternOutline?: Phaser.GameObjects.Image;
+  private carryingLantern = false;
+  private lanternPos = { x: 314, y: 438 };
+  private tentDeskLanternImg?: Phaser.GameObjects.Image;
+  private redLanternLitImg?: Phaser.GameObjects.Image;
+  private campfireSprite?: Phaser.GameObjects.Sprite;
+  private campfireOutline?: Phaser.GameObjects.Image;
+  private campfireLit = true;
+  private readonly campfirePos = { x: 447, y: 553 };
+  private weather?: WeatherController;
+  private lighting?: LightingController;
+  private foliageTargets: FoliageSwayEntry[] = [];
+  private interactKeyBadge?: Phaser.GameObjects.Text;
+  private nextStepFxAt = 0;
+  private nextEaveDripAt = 0;
+  private readonly teammates = new Map<number, {
+    rig: Phaser.GameObjects.Container;
+    sprite: Phaser.GameObjects.Sprite;
+  }>();
+  private hideoutRoom = '';
+  private lastPose?: HideoutPose;
+  private nextPoseAt = 0;
   private forestOutpostReady = false;
 
   private loadout: EquipmentLoadout = {
@@ -125,12 +168,16 @@ export class HideoutScene extends Phaser.Scene {
   private operatorId = 'default';
   private ammoLevel = 1;
   private usingKnife = false;
+  private weaponHolstered = true;
+  private baseCameraZoom = 1.95;
   private ammoInMag = 0;
   private isReloading = false;
   private reloadTimer: Phaser.Time.TimerEvent | null = null;
   private lastFireAt = 0;
   private lastHitText: string | null = null;
   private aimAngle = 0;
+  private weaponRecoil = 0;
+  private aimRangeGfx?: Phaser.GameObjects.Graphics;
   private isPausedByUi = false;
   private lastPromptKey = '';
   private lastHudSyncAt = 0;
@@ -166,21 +213,54 @@ export class HideoutScene extends Phaser.Scene {
 
     this.buildHideoutMap();
     this.buildStations();
-    this.buildShootingRangeTargets();
+    this.targets = [];
     this.buildPlayer();
     this.bindInputs();
     this.bindEvents();
 
     this.cameras.main.startFollow(this.playerRig, true, 0.14, 0.14);
+    this.weather = new WeatherController(this, 'clear');
+    this.lighting = new LightingController(this, WORLD_W, WORLD_H, 'noon');
+    if (this.foliageTargets.length > 0) {
+      this.weather.setFoliageTargets(this.foliageTargets);
+    }
+    this.interactKeyBadge = this.add
+      .text(0, 0, '[E]', {
+        fontFamily: 'monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#141b17',
+        backgroundColor: '#f0b84e',
+        padding: { x: 4, y: 1 },
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(999)
+      .setVisible(false);
     this.syncRangeHud();
     eventBus.emit('hideout:ready', undefined);
   }
 
   private updateCameraZoom(): void {
-    // 1280x832 林地前哨安全屋：严格使用整数 1x（锐利像素、整片营地视野宽敞）
+    // 1280x832 林地前哨安全屋：基准 1x / 2x，拔枪时略微拉近战斗视角
     const w = this.scale.width || 1280;
     const h = this.scale.height || 800;
-    this.cameras.main.setZoom(w >= 1600 && h >= 920 ? 2 : 1);
+    this.baseCameraZoom = w >= 1600 && h >= 920 ? 2 : 1;
+    this.cameras.main.setZoom(this.weaponHolstered ? this.baseCameraZoom : this.baseCameraZoom * 1.15);
+  }
+
+  private setWeaponHolstered(holstered: boolean): void {
+    if (this.weaponHolstered === holstered) return;
+    this.weaponHolstered = holstered;
+    this.refreshLoadoutVisuals();
+    const targetZoom = holstered ? this.baseCameraZoom : this.baseCameraZoom * 1.15;
+    this.tweens.killTweensOf(this.cameras.main);
+    this.tweens.add({
+      targets: this.cameras.main,
+      zoom: targetZoom,
+      duration: 200,
+      ease: 'Sine.Out',
+    });
+    this.syncRangeHud();
   }
 
   private buildHideoutMap(): void {
@@ -201,6 +281,7 @@ export class HideoutScene extends Phaser.Scene {
       })
       .catch((err) => {
         console.warn('[HideoutScene] 加载林地前哨安全屋失败:', err);
+        eventBus.emit('hideout:map-ready', undefined);
       });
   }
 
@@ -241,22 +322,53 @@ export class HideoutScene extends Phaser.Scene {
       canvas: HTMLCanvasElement;
     }[] = [];
 
+    const foliageTargets: FoliageSwayEntry[] = [];
+    const hasWindShader = ensureWindSwayPipeline(this);
+
     for (const obj of extractTiledYSortObjects(loaded)) {
       if (!sortedLayers.has(obj.layerName)) continue;
-      const key = `__forest_outpost_${obj.gid}_${obj.width}x${obj.height}`;
+      const sway = isFoliageObject(obj.layerName, obj.name, obj.raw.properties);
+      const key = sway
+        ? `__forest_outpost_wind_${obj.gid}_${obj.width}x${obj.height}`
+        : `__forest_outpost_${obj.gid}_${obj.width}x${obj.height}`;
       let objCanvas: HTMLCanvasElement | null = null;
       if (!this.textures.exists(key)) {
         objCanvas = renderTiledObjectToCanvas(loaded, obj);
-        if (!objCanvas || !this.textures.addCanvas(key, objCanvas)) continue;
+        if (!objCanvas) continue;
+        const texCanvas = sway ? padCanvasForWind(objCanvas) : objCanvas;
+        if (!this.textures.addCanvas(key, texCanvas)) continue;
       } else {
         objCanvas = renderTiledObjectToCanvas(loaded, obj);
       }
       const offset = obj.raw.properties?.find((p) => p.name === 'sortOffset')?.value;
       const depth = obj.bottomY + (typeof offset === 'number' ? offset : 0);
-      this.add.image(obj.x, obj.bottomY, key)
-        .setOrigin(0, 1)
-        .setAlpha(obj.opacity)
-        .setDepth(depth);
+      const img = sway
+        ? this.add.image(obj.x + obj.width / 2, obj.bottomY, key)
+            .setOrigin(0.5, 1)
+            .setAlpha(obj.opacity)
+            .setDepth(depth)
+        : this.add.image(obj.x, obj.bottomY, key)
+            .setOrigin(0, 1)
+            .setAlpha(obj.opacity)
+            .setDepth(depth);
+      if (sway) {
+        const wStrength = getWindStrength(obj.raw.properties);
+        const wPhase = obj.x * 0.017 + obj.bottomY * 0.013;
+        if (hasWindShader) {
+          const wObj = img as WindSwayGameObject;
+          wObj.__windPhase = wPhase;
+          wObj.__windStrength = wStrength;
+          wObj.__windTexW = img.width;
+          wObj.setPipeline(WIND_SWAY_PIPELINE_KEY);
+        }
+        foliageTargets.push({
+          image: img,
+          phase: wPhase,
+          strength: wStrength,
+          baseScaleX: img.scaleX,
+          baseScaleY: img.scaleY,
+        });
+      }
       if (objCanvas && (obj.layerName === '帐内陈设' || obj.layerName === '营地设施')) {
         placedProps.push({
           x: obj.x,
@@ -269,6 +381,8 @@ export class HideoutScene extends Phaser.Scene {
         });
       }
     }
+    this.foliageTargets = foliageTargets;
+    this.weather?.setFoliageTargets(foliageTargets);
 
     for (const rect of extractTiledColliders(loaded.raw)) {
       const box = this.add.rectangle(rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w, rect.h, 0x000000, 0);
@@ -347,7 +461,117 @@ export class HideoutScene extends Phaser.Scene {
       }
     }
 
+    this.buildShootingRangeTargets(loaded);
+
+    // 帐篷门口摆放现有 LimeZu 露营黄铜提灯（可按 E 提起随身照明，再次按 E 放到地面）
+    const lx = this.lanternPos.x;
+    const ly = this.lanternPos.y;
+    if (this.textures.exists('camp_lantern_off')) {
+      this.tentLanternShadow = this.add.ellipse(lx, ly + 1, 18, 6, 0x000000, 0.32).setDepth(ly - 1);
+      this.tentLanternImg = this.add
+        .image(lx, ly, 'camp_lantern_off')
+        .setOrigin(0.5, 1)
+        .setScale(0.9)
+        .setDepth(ly);
+      const lSrc = this.textures.get('camp_lantern_off').getSourceImage() as HTMLImageElement;
+      if (lSrc && lSrc.width > 0 && lSrc.height > 0) {
+        const tmp = document.createElement('canvas');
+        tmp.width = lSrc.width;
+        tmp.height = lSrc.height;
+        const tctx = tmp.getContext('2d');
+        if (tctx) {
+          tctx.drawImage(lSrc, 0, 0);
+          const oKey = '__outline_camp_lantern';
+          if (this.textures.exists(oKey)) this.textures.remove(oKey);
+          if (this.textures.addCanvas(oKey, createWhiteOutlineCanvas(tmp))) {
+            this.tentLanternOutline = this.add
+              .image(lx, ly + 1, oKey)
+              .setOrigin(0.5, 1)
+              .setScale(0.9)
+              .setDepth(ly + 0.05)
+              .setVisible(false);
+          }
+        }
+      }
+    }
+
+    // 以柴堆底部为锚点，连续播放同一簇火焰的燃烧帧。
+    if (this.textures.exists('camp_fire')) {
+      if (!this.anims.exists('camp_fire_burn')) {
+        this.anims.create({
+          key: 'camp_fire_burn',
+          frames: this.anims.generateFrameNumbers('camp_fire', { start: 0, end: 5 }),
+          frameRate: 8,
+          repeat: -1,
+        });
+      }
+      this.campfireSprite = this.add
+        .sprite(this.campfirePos.x, this.campfirePos.y, 'camp_fire', 0)
+        .setOrigin(0.5, 1)
+        .setDepth(554)
+        .play('camp_fire_burn');
+      const fSrc = this.textures.get('camp_fire').getSourceImage() as HTMLImageElement;
+      if (fSrc && fSrc.width >= 32 && fSrc.height >= 64) {
+        const tmp = document.createElement('canvas');
+        tmp.width = 32;
+        tmp.height = 64;
+        const fctx = tmp.getContext('2d');
+        if (fctx) {
+          fctx.drawImage(fSrc, 0, 0, 32, 64, 0, 0, 32, 64);
+          const oKey = '__outline_campfire';
+          if (this.textures.exists(oKey)) this.textures.remove(oKey);
+          if (this.textures.addCanvas(oKey, createWhiteOutlineCanvas(tmp))) {
+            this.campfireOutline = this.add
+              .image(this.campfirePos.x, this.campfirePos.y + 1, oKey)
+              .setOrigin(0.5, 1)
+              .setDepth(554.05)
+              .setVisible(false);
+          }
+        }
+      }
+    }
+    if (this.textures.exists('camp_lantern_red_on')) {
+      this.redLanternLitImg = this.add
+        .image(451 + 16, 567, 'camp_lantern_red_on')
+        .setOrigin(0.5, 1)
+        .setDepth(568)
+        .setVisible(false);
+    }
+
+    // 大帐篷内办公桌 (id:137, 308,347, 64x64) 放置黄铜桌灯（揭顶且黄昏/夜晚/雷暴自动点亮）
+    const dlx = 344;
+    const dly = 314;
+    if (this.textures.exists('camp_lantern_off')) {
+      this.tentDeskLanternImg = this.add
+        .image(dlx, dly, 'camp_lantern_off')
+        .setOrigin(0.5, 1)
+        .setScale(0.75)
+        .setDepth(348);
+    }
+
+    // 灯光系统：优先读取 Tiled `lights` 对象层，未配置时仅保留画面中真实存在的物理光源
+    const tiledLights = extractTiledLights(loaded.raw);
+    const defaultCampLights: WorldLightDef[] = [
+      // 3 盏真实路灯
+      { x: 511, y: 646, color: 0xffd27a, radius: 138, intensity: 0.92, flicker: false },
+      { x: 797, y: 653, color: 0xffd27a, radius: 138, intensity: 0.92, flicker: false },
+      { x: 1186, y: 204, color: 0xffd27a, radius: 132, intensity: 0.88, flicker: false },
+      // 大帐篷门口露营提灯（可提起移动）
+      ...(this.tentLanternImg
+        ? [{ id: 'tent_lantern', x: lx, y: ly - 12, color: 0xffc460, radius: 128, intensity: 0.94, flicker: true }]
+        : []),
+      // 帐内办公桌提灯（揭顶后温暖亮起）
+      ...(this.tentDeskLanternImg
+        ? [{ x: dlx, y: dly - 10, color: 0xffda8e, radius: 145, intensity: 0.9, flicker: true, indoor: true }]
+        : []),
+      // 营地中央真实篝火（带上升橙色火星，可按 E 点燃/熄灭）+ 旁边红提灯
+      { id: 'campfire', x: 447, y: 540, color: 0xff9d4a, radius: 136, intensity: 0.92, flicker: true, ember: true },
+      { x: 467, y: 556, color: 0xffb85c, radius: 74, intensity: 0.72, flicker: true },
+    ];
+    this.lighting?.setLights(tiledLights.length > 0 ? tiledLights : defaultCampLights);
+
     this.forestOutpostReady = true;
+    eventBus.emit('hideout:map-ready', undefined);
   }
 
   private buildStations(): void {
@@ -365,7 +589,6 @@ export class HideoutScene extends Phaser.Scene {
       { id: 'recruit', label: '干员招募与切换', shortTitle: '干员档案', x: 331, y: 355, accent: 0xa78bfa, icon: 'AGENT' },
       { id: 'squad', label: '好友组队联机', shortTitle: '组队电台', x: 547, y: 269, accent: 0x60a5fa, icon: 'SQUAD' },
       { id: 'safebox', label: '安全箱扩容', shortTitle: '安全箱', x: 714, y: 280, accent: 0xf59e0b, icon: 'SAFE' },
-      { id: 'upgrade', label: '武器改装与升级', shortTitle: '改枪工作台', x: 875, y: 274, accent: 0xf97316, icon: 'BENCH' },
       { id: 'trader', label: '黑市军火交易', shortTitle: '黑市商人', x: 227, y: 660, accent: 0xfacc15, icon: 'SHOP' },
       { id: 'trophy', label: '查看战利品收藏室', shortTitle: '收藏展柜', x: 919, y: 650, accent: 0xf472b6, icon: 'TROPHY' },
       { id: 'deploy', label: '选择战区出发', shortTitle: '战区出发', x: 633, y: 712, accent: 0x22c55e, icon: 'DEPLOY' },
@@ -441,29 +664,20 @@ export class HideoutScene extends Phaser.Scene {
     });
   }
 
-  private buildShootingRangeTargets(): void {
-    // 靶场位于林地前哨东侧
-    const configs: {
-      id: string;
-      label: string;
-      armorLevel: GearTier;
-      x: number;
-      y: number;
-      cropX: number;
-    }[] = [
-      { id: 't1', label: 'Lv1 轻甲靶', armorLevel: 1, x: 1120, y: 310, cropX: 224 },
-      { id: 't3', label: 'Lv3 战术靶', armorLevel: 3, x: 1120, y: 385, cropX: 256 },
-      { id: 't5', label: 'Lv5 重甲靶', armorLevel: 5, x: 1120, y: 460, cropX: 288 },
-    ];
-
-    this.targets = configs.map((c) => {
-      const { x, y } = c;
-      // 使用 25_Shooting_Range_32x32.png 中的靶子立绘 (32x64)
-      const sprite = this.add
-        .image(x, y, 'hideout_range')
-        .setOrigin(0.5, 0.72)
-        .setCrop(c.cropX, 24, 32, 56)
-        .setDepth(y);
+  private buildShootingRangeTargets(loaded: LoadedTiledMap): void {
+    const configs: Record<string, { label: string; armorLevel: GearTier; cropX: number }> = {
+      t1: { label: 'Lv1 轻甲靶', armorLevel: 1, cropX: 224 },
+      t3: { label: 'Lv3 战术靶', armorLevel: 3, cropX: 256 },
+      t5: { label: 'Lv5 重甲靶', armorLevel: 5, cropX: 288 },
+    };
+    const markers = loaded.raw.layers.find((layer) => layer.name === '靶位')?.objects ?? [];
+    const texture = this.textures.get('hideout_range');
+    this.targets = markers.filter((marker) => marker.name && configs[marker.name]).map((marker) => {
+      const id = marker.name!;
+      const c = configs[id];
+      const { x, y } = marker;
+      if (!texture.has(id)) texture.add(id, 0, c.cropX, 24, 32, 56);
+      const sprite = this.add.image(x, y, texture.key, id).setOrigin(0.5, 0.72).setDepth(y);
       this.add.ellipse(x, y + 8, 22, 8, 0x000000, 0.4).setDepth(y - 1);
 
       this.add
@@ -485,7 +699,7 @@ export class HideoutScene extends Phaser.Scene {
       const hpFill = this.add.rectangle(x - 16, y - 27, 32, 3, 0xef4444).setOrigin(0, 0.5).setDepth(651);
 
       return {
-        id: c.id,
+        id,
         label: c.label,
         armorLevel: c.armorLevel,
         armorState: createArmorState(c.armorLevel),
@@ -515,6 +729,7 @@ export class HideoutScene extends Phaser.Scene {
     const opDef = getOperatorDef(this.operatorId);
     const sheetKey = this.textures.exists(opDef.sheetKey) ? opDef.sheetKey : 'operator_base_sheet';
     const isLmz = sheetKey.startsWith('limezu_');
+    const playerShadow = this.add.ellipse(0, isLmz ? 11 : 10, 22, 8, 0x000000, 0.32);
     this.playerBody = this.add.sprite(0, isLmz ? 4 : 0, sheetKey, isLmz ? 3 : 0);
     if (isLmz) {
       this.playerBody.setOrigin(0.5, 0.85).setScale(1.0);
@@ -527,6 +742,7 @@ export class HideoutScene extends Phaser.Scene {
     this.playerWeaponSprite = this.add.image(8, 2, 'weapon_knife').setScale(0.32);
 
     this.playerRig.add([
+      playerShadow,
       this.playerBagOverlay,
       this.playerBody,
       this.playerBodyOverlay,
@@ -578,10 +794,13 @@ export class HideoutScene extends Phaser.Scene {
     }
     const wDef = !this.usingKnife && this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
     if (wDef?.rigVisual) {
-      this.playerWeaponSprite.setTexture(wDef.rigVisual.texture).setScale((wDef.rigVisual.scale ?? 0.4) * 0.68);
+      this.playerWeaponSprite
+        .setTexture(wDef.rigVisual.textureKey)
+        .setScale((wDef.rigVisual.scale ?? 0.4) * 0.68);
     } else {
-      this.playerWeaponSprite.setTexture('weapon_knife').setScale(0.28);
+      this.playerWeaponSprite.setTexture('weapon_knife').setScale(0.26);
     }
+    this.playerWeaponSprite.setVisible(!this.weaponHolstered && !this.usingKnife && Boolean(this.loadout.weapon));
   }
 
   private getActiveBallistics(): WeaponBallisticsDef | null {
@@ -605,6 +824,7 @@ export class HideoutScene extends Phaser.Scene {
       D: kb.addKey(Phaser.Input.Keyboard.KeyCodes.D),
       E: kb.addKey(Phaser.Input.Keyboard.KeyCodes.E),
       R: kb.addKey(Phaser.Input.Keyboard.KeyCodes.R),
+      X: kb.addKey(Phaser.Input.Keyboard.KeyCodes.X),
       ONE: kb.addKey(Phaser.Input.Keyboard.KeyCodes.ONE),
       TWO: kb.addKey(Phaser.Input.Keyboard.KeyCodes.TWO),
       UP: kb.addKey(Phaser.Input.Keyboard.KeyCodes.UP),
@@ -612,17 +832,31 @@ export class HideoutScene extends Phaser.Scene {
       LEFT: kb.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
       RIGHT: kb.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
     };
+    kb.on('keydown-F9', () => {
+      if (this.isPausedByUi || !this.sys?.isActive()) return;
+      this.weather?.cycleWeather(true);
+    });
+    kb.on('keydown-F8', () => {
+      if (this.isPausedByUi || !this.sys?.isActive()) return;
+      this.lighting?.cycleTimeOfDay(true);
+    });
+    kb.on('keydown-F', () => {
+      if (this.isPausedByUi || !this.sys?.isActive()) return;
+      this.lighting?.toggleFlashlight(true);
+    });
   }
 
   private bindEvents(): void {
     this.unbindFns.push(
       eventBus.on('hideout:paused', (paused) => {
+        if (!this.sys?.isActive()) return;
         this.isPausedByUi = paused;
         if (paused && this.playerRig?.body) {
           (this.playerRig.body as Phaser.Physics.Arcade.Body).setVelocity(0, 0);
         }
       }),
       eventBus.on('hideout:loadout-updated', ({ loadout, ammoLevel, operatorId }) => {
+        if (!this.sys?.isActive() || !this.playerBody) return;
         this.loadout = { ...loadout };
         this.ammoLevel = ammoLevel;
         this.operatorId = operatorId;
@@ -652,18 +886,37 @@ export class HideoutScene extends Phaser.Scene {
         } else if (type === 'weapon') {
           if (this.loadout.weapon) {
             this.usingKnife = false;
-            this.refreshLoadoutVisuals();
+            this.setWeaponHolstered(false);
             this.syncRangeHud();
           }
         } else if (type === 'knife') {
           this.usingKnife = true;
-          this.refreshLoadoutVisuals();
+          this.setWeaponHolstered(false);
           this.syncRangeHud();
+        } else if (type === 'holster') {
+          this.setWeaponHolstered(!this.weaponHolstered);
         }
       })
     );
 
+    const clearPresence = () => {
+      const mp = useMultiplayerStore();
+      const room = mp.currentRoom;
+      if (room && this.hideoutRoom === `${room.code}/${room.hostId}`) {
+        mp.sendWs('hideout:pose', { code: room.code, hostId: room.hostId, pose: null });
+      }
+      this.teammates.clear();
+      this.hideoutRoom = '';
+      this.lastPose = undefined;
+      this.events.off('destroy', clearPresence);
+    };
+    this.events.once('destroy', clearPresence);
     this.events.once('shutdown', () => {
+      clearPresence();
+      this.weather?.destroy();
+      this.weather = undefined;
+      this.lighting?.destroy();
+      this.lighting = undefined;
       for (const fn of this.unbindFns) fn();
       this.unbindFns = [];
     });
@@ -682,11 +935,117 @@ export class HideoutScene extends Phaser.Scene {
     return best;
   }
 
+  private isNearLantern(): boolean {
+    if (!this.tentLanternImg || this.carryingLantern || !this.playerRig) return false;
+    return (
+      Phaser.Math.Distance.Between(
+        this.playerRig.x,
+        this.playerRig.y,
+        this.lanternPos.x,
+        this.lanternPos.y - 6
+      ) <= 50
+    );
+  }
+
+  private isNearCampfire(): boolean {
+    if (!this.campfireSprite || !this.playerRig) return false;
+    return (
+      Phaser.Math.Distance.Between(
+        this.playerRig.x,
+        this.playerRig.y,
+        this.campfirePos.x,
+        this.campfirePos.y - 8
+      ) <= 54
+    );
+  }
+
+  private setCampfireLit(lit: boolean, withSteam = false): void {
+    this.campfireLit = lit;
+    if (this.campfireSprite) {
+      this.campfireSprite.setVisible(lit);
+      if (lit) {
+        this.campfireSprite.play('camp_fire_burn');
+      } else {
+        this.campfireSprite.stop();
+      }
+    }
+    this.lighting?.setLightEnabled('campfire', lit);
+    if (withSteam) {
+      for (let i = 0; i < 6; i++) {
+        const puff = this.add
+          .circle(
+            this.campfirePos.x + Phaser.Math.Between(-10, 10),
+            this.campfirePos.y - 10,
+            Phaser.Math.Between(3, 5),
+            0xe2e8f0,
+            0.65
+          )
+          .setDepth(560);
+        this.tweens.add({
+          targets: puff,
+          y: puff.y - Phaser.Math.Between(18, 32),
+          scale: 2.1,
+          alpha: 0,
+          duration: 620,
+          ease: 'Sine.Out',
+          onComplete: () => puff.destroy(),
+        });
+      }
+    }
+  }
+
   private tryInteractNearest(): void {
+    // 1) 未提灯且靠近提灯 → 优先提起提灯
+    if (!this.carryingLantern && this.isNearLantern()) {
+      this.carryingLantern = true;
+      this.tentLanternShadow?.setVisible(false);
+      this.tentLanternOutline?.setVisible(false);
+      soundEngine.playHit?.(true);
+      eventBus.emit('hideout:prompt', { stationId: 'lantern_drop', label: '放下露营提灯' });
+      return;
+    }
+
+    // 2) 靠近篝火 → 按 E 切换燃烧/熄灭（下雨/雷暴无法点燃）
+    if (this.isNearCampfire()) {
+      const wId = this.weather?.getWeather() ?? 'clear';
+      if (!this.campfireLit && (wId === 'rain' || wId === 'storm')) {
+        soundEngine.playHit?.(false);
+        this.lighting?.notify('下雨天潮湿，无法点燃篝火');
+        return;
+      }
+      const nextLit = !this.campfireLit;
+      this.setCampfireLit(nextLit, !nextLit);
+      soundEngine.playHit?.(nextLit);
+      eventBus.emit('hideout:prompt', {
+        stationId: 'campfire_toggle',
+        label: nextLit ? '熄灭篝火' : '点燃篝火',
+      });
+      return;
+    }
+
+    // 2) 优先交互靠近的设施
     const nearest = this.getNearestStation();
-    if (!nearest) return;
-    soundEngine.playHit?.(true);
-    eventBus.emit('hideout:open-station', { stationId: nearest.id });
+    if (nearest) {
+      soundEngine.playHit?.(true);
+      eventBus.emit('hideout:open-station', { stationId: nearest.id });
+      return;
+    }
+
+    // 3) 手里提着灯且不在设施旁 → 按 E 把提灯放到地面
+    if (this.carryingLantern && this.tentLanternImg) {
+      const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
+      const side = this.lastFacingDir === 'left' ? -1 : this.lastFacingDir === 'right' ? 1 : 0;
+      const dx = side !== 0 ? side * 14 : 0;
+      const dy = side === 0 ? (this.lastFacingDir === 'up' ? -10 : 12) : 4;
+      this.lanternPos.x = Math.round(body.center.x + dx);
+      this.lanternPos.y = Math.round(body.bottom + dy);
+      this.carryingLantern = false;
+      this.tentLanternImg.setPosition(this.lanternPos.x, this.lanternPos.y).setDepth(this.lanternPos.y);
+      this.tentLanternShadow?.setPosition(this.lanternPos.x, this.lanternPos.y + 1).setDepth(this.lanternPos.y - 1).setVisible(true);
+      this.tentLanternOutline?.setPosition(this.lanternPos.x, this.lanternPos.y + 1).setDepth(this.lanternPos.y + 0.05);
+      this.lighting?.updateLightPosition('tent_lantern', this.lanternPos.x, this.lanternPos.y - 12);
+      soundEngine.playHit?.(false);
+    }
   }
 
   private startReload(): void {
@@ -728,7 +1087,44 @@ export class HideoutScene extends Phaser.Scene {
       this.ammoInMag = Math.max(0, this.ammoInMag - 1);
     }
 
-    soundEngine.playGunshot?.(this.loadout.weapon || 'weapon_pistol');
+    soundEngine.playShot?.(this.loadout.weapon || 'weapon_pistol');
+    this.weaponRecoil = 4;
+    this.cameras.main.shake(55, 0.0022);
+
+    // 抛出黄铜小弹壳落地反弹后淡出
+    const shell = this.add
+      .rectangle(this.playerRig.x + this.playerWeaponSprite.x, this.playerRig.y - 6, 3, 1.8, 0xf2c94c)
+      .setDepth(705);
+    const side = Math.cos(this.aimAngle) >= 0 ? -1 : 1;
+    this.tweens.add({
+      targets: shell,
+      x: shell.x + side * Phaser.Math.Between(10, 20),
+      y: shell.y + 12,
+      angle: side * 240,
+      duration: 280,
+      ease: 'Quad.Out',
+      onComplete: () => {
+        this.tweens.add({
+          targets: shell,
+          alpha: 0,
+          delay: 420,
+          duration: 380,
+          onComplete: () => shell.destroy(),
+        });
+      },
+    });
+
+    const muzzleX = this.playerRig.x + this.playerWeaponSprite.x + Math.cos(this.aimAngle) * 12;
+    const muzzleY = this.playerRig.y + this.playerWeaponSprite.y + Math.sin(this.aimAngle) * 12;
+    this.lighting?.triggerMuzzleFlash(muzzleX, muzzleY, 108);
+    const flash = this.add.circle(muzzleX, muzzleY, 3.8, 0xfef08a, 0.92).setDepth(710);
+    this.tweens.add({
+      targets: flash,
+      scale: 1.6,
+      alpha: 0,
+      duration: 55,
+      onComplete: () => flash.destroy(),
+    });
 
     const count = b.pelletCount ?? 1;
     const dmg = b.pelletDamage ?? b.damage;
@@ -737,8 +1133,8 @@ export class HideoutScene extends Phaser.Scene {
 
     for (let i = 0; i < count; i++) {
       const ang = this.aimAngle + Phaser.Math.FloatBetween(-spread, spread);
-      const bx = this.playerRig.x + Math.cos(ang) * 14;
-      const by = this.playerRig.y + Math.sin(ang) * 14;
+      const bx = muzzleX;
+      const by = muzzleY;
       const bullet = this.add.circle(bx, by, 2.2, 0xfbbf24).setDepth(700);
       this.bullets.push({
         sprite: bullet,
@@ -757,12 +1153,87 @@ export class HideoutScene extends Phaser.Scene {
     }
   }
 
+  private syncTeammates(time: number, delta: number): void {
+    const mp = useMultiplayerStore();
+    const room = mp.currentRoom?.status === 'lobby' ? mp.currentRoom : null;
+    const self = mp.selfMember;
+    const key = room ? `${room.code}/${room.hostId}` : '';
+    if (key !== this.hideoutRoom) {
+      if (!room || self?.userId !== room.hostId) {
+        const slot = self?.spawnIndex ?? 0;
+        (this.playerRig.body as Phaser.Physics.Arcade.Body).reset(630 + 26 * (slot % 4), 540 + 26 * Math.floor(slot / 4));
+      }
+      this.hideoutRoom = key;
+      this.lastPose = undefined;
+    }
+
+    for (const [id, peer] of this.teammates) {
+      if (!room?.members.some((m) => m.userId === id && m.hideoutPose)) {
+        peer.rig.destroy();
+        this.teammates.delete(id);
+      }
+    }
+    if (!room || !self) return;
+    if (time >= this.nextPoseAt) {
+      this.nextPoseAt = time + 80;
+      const pose = { x: Math.round(this.playerRig.x), y: Math.round(this.playerRig.y), frame: Number(this.playerBody.frame.name) };
+      if (pose.x !== this.lastPose?.x || pose.y !== this.lastPose?.y || pose.frame !== this.lastPose?.frame) {
+        mp.sendWs('hideout:pose', { code: room.code, hostId: room.hostId, pose });
+        this.lastPose = pose;
+      }
+    }
+
+    for (const member of room.members) {
+      const pose = member.hideoutPose;
+      if (!pose || member.userId === self.userId) continue;
+      const sheet = getOperatorDef(member.operatorId).sheetKey;
+      const texture = this.textures.exists(sheet) ? sheet : 'operator_base_sheet';
+      let peer = this.teammates.get(member.userId);
+      if (!peer) {
+        const sprite = this.add.sprite(0, 0, texture);
+        const name = this.add.text(0, -48, member.username, { fontSize: '12px', color: '#bbf7d0', stroke: '#142119', strokeThickness: 3 }).setOrigin(0.5, 1);
+        peer = { sprite, rig: this.add.container(pose.x, pose.y, [sprite, name]) };
+        this.teammates.set(member.userId, peer);
+      }
+      const limezu = texture.startsWith('limezu_');
+      const frame = this.textures.get(texture).has(String(pose.frame)) ? pose.frame : 0;
+      peer.sprite.setTexture(texture, frame).setOrigin(0.5, limezu ? 0.85 : 0.5)
+        .setScale(limezu ? 1 : 0.55).setY(limezu ? 4 : 0);
+      const blend = 1 - Math.exp(-delta / 45);
+      peer.rig.x += (pose.x - peer.rig.x) * blend;
+      peer.rig.y += (pose.y - peer.rig.y) * blend;
+      peer.rig.setDepth(peer.rig.y + 18);
+    }
+  }
+
   update(time: number, delta: number): void {
+    this.syncTeammates(time, delta);
     const dt = delta / 1000;
     this.updateRangeTargets(time);
     this.updateBullets(time, dt);
 
     if (this.isPausedByUi || !this.forestOutpostReady) return;
+
+    // 瞄准角（触控模式下保留右摇杆方向，避免左摇杆触摸点抢夺瞄准）
+    if (this.useTouchAim) {
+      if (this.touchAimState.active && this.touchAimState.angle !== null) {
+        this.aimAngle = this.touchAimState.angle;
+        if (this.weaponHolstered && this.loadout.weapon) {
+          this.setWeaponHolstered(false);
+        }
+      } else if (Math.hypot(this.touchMoveVec.x, this.touchMoveVec.y) > 0.15) {
+        this.aimAngle = Math.atan2(this.touchMoveVec.y, this.touchMoveVec.x);
+      }
+    } else {
+      const ptr = this.input.activePointer;
+      const wp = this.cameras.main.getWorldPoint(ptr.x, ptr.y);
+      this.aimAngle = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, wp.x, wp.y);
+    }
+
+    // 进入靶场区域自动拔枪，X 键手动收/拔枪
+    if (this.weaponHolstered && this.loadout.weapon && this.playerRig.x >= 870) {
+      this.setWeaponHolstered(false);
+    }
 
     // 移动
     let vx = this.touchMoveVec.x;
@@ -775,14 +1246,26 @@ export class HideoutScene extends Phaser.Scene {
     const mag = Math.hypot(vx, vy);
     const speed = 175;
     const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
-    if (mag > 0.05) {
-      body.setVelocity((vx / mag) * speed, (vy / mag) * speed);
-      this.walkAnimPhase += dt * 10;
+    // 拔枪状态：朝向跟随瞄准方向（支持边左退边右射）；收枪状态：朝向跟随移动方向
+    if (!this.weaponHolstered) {
+      const ax = Math.cos(this.aimAngle);
+      const ay = Math.sin(this.aimAngle);
+      if (Math.abs(ax) >= Math.abs(ay)) {
+        this.lastFacingDir = ax < 0 ? 'left' : 'right';
+      } else {
+        this.lastFacingDir = ay < 0 ? 'up' : 'down';
+      }
+    } else if (mag > 0.05) {
       if (Math.abs(vx) >= Math.abs(vy)) {
         this.lastFacingDir = vx < 0 ? 'left' : 'right';
       } else {
         this.lastFacingDir = vy < 0 ? 'up' : 'down';
       }
+    }
+
+    if (mag > 0.05) {
+      body.setVelocity((vx / mag) * speed, (vy / mag) * speed);
+      this.walkAnimPhase += dt * 10;
       const isLmz = this.playerBody.texture.key.startsWith('limezu_');
       if (isLmz) {
         const walkStart =
@@ -834,8 +1317,10 @@ export class HideoutScene extends Phaser.Scene {
     this.playerRig.setDepth(body.bottom);
 
     // 走进左侧大帐篷（帐内透视区域）平滑揭开「帐篷顶盖」，走出平滑盖回
+    let isIndoors = false;
     if (this.tentRoofImg && this.tentRevealRect) {
       const inside = this.tentRevealRect.contains(body.center.x, body.center.y);
+      isIndoors = inside;
       const targetAlpha = inside ? 0 : 1;
       const cur = this.tentRoofImg.alpha;
       const lerp = Math.min(1, delta * 0.014);
@@ -845,36 +1330,141 @@ export class HideoutScene extends Phaser.Scene {
         this.tentRoofImg.setAlpha(targetAlpha);
       }
     }
-
-    // 瞄准角（触控模式下保留右摇杆方向，避免左摇杆触摸点抢夺瞄准）
-    if (this.useTouchAim) {
-      if (this.touchAimState.active && this.touchAimState.angle !== null) {
-        this.aimAngle = this.touchAimState.angle;
-      } else if (Math.hypot(this.touchMoveVec.x, this.touchMoveVec.y) > 0.15) {
-        this.aimAngle = Math.atan2(this.touchMoveVec.y, this.touchMoveVec.x);
-      }
-    } else {
-      const ptr = this.input.activePointer;
-      const wp = this.cameras.main.getWorldPoint(ptr.x, ptr.y);
-      this.aimAngle = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, wp.x, wp.y);
+    this.weather?.update(delta, isIndoors);
+    // 玩家提起提灯时，灯具与真实光源随手跟随（微幅轻晃）
+    if (this.carryingLantern && this.tentLanternImg) {
+      const handSide = this.lastFacingDir === 'left' ? -12 : 12;
+      const swayY = mag > 0.05 ? Math.sin(time * 0.012) * 1.5 : 0;
+      const lx = body.center.x + handSide;
+      const ly = body.center.y + 8 + swayY;
+      this.tentLanternImg.setPosition(lx, ly).setDepth(body.bottom + 1);
+      this.lighting?.updateLightPosition('tent_lantern', lx, ly - 12);
     }
 
+    const curWeather = this.weather?.getWeather() ?? 'clear';
+    const curTod = this.lighting?.getTimeOfDay() ?? 'noon';
+    // 下雨 / 雷暴会自动浇灭正在燃烧的篝火
+    if (this.campfireLit && (curWeather === 'rain' || curWeather === 'storm')) {
+      this.setCampfireLit(false, true);
+      this.lighting?.notify('雨水浇灭了篝火');
+    }
+    this.lighting?.update(delta, body.center.x, body.center.y, isIndoors, curWeather, this.aimAngle);
+    const lit = curTod === 'evening' || curTod === 'night' || curWeather === 'storm';
+    if (this.tentLanternImg && this.textures.exists('camp_lantern_on')) {
+      const targetKey = lit ? 'camp_lantern_on' : 'camp_lantern_off';
+      if (this.tentLanternImg.texture.key !== targetKey) {
+        this.tentLanternImg.setTexture(targetKey);
+      }
+    }
+    if (this.tentDeskLanternImg && this.textures.exists('camp_lantern_on')) {
+      const targetKey = lit ? 'camp_lantern_on' : 'camp_lantern_off';
+      if (this.tentDeskLanternImg.texture.key !== targetKey) {
+        this.tentDeskLanternImg.setTexture(targetKey);
+      }
+      // 跟随帐篷顶盖同步显隐，避免盖顶时看到桌灯穿模
+      this.tentDeskLanternImg.setAlpha(1 - (this.tentRoofImg?.alpha ?? 1));
+    }
+    if (this.redLanternLitImg) {
+      this.redLanternLitImg.setVisible(lit);
+    }
+
+    // 雨天 / 雷暴时大帐篷前檐滴水落到台阶溅起小水花
+    if (
+      (curWeather === 'rain' || curWeather === 'storm') &&
+      (this.tentRoofImg?.alpha ?? 0) > 0.5 &&
+      time >= this.nextEaveDripAt
+    ) {
+      this.nextEaveDripAt = time + (curWeather === 'storm' ? 140 : 280);
+      const dx = Phaser.Math.Between(118, 412);
+      const drop = this.add.rectangle(dx, 412, 1.5, 4, 0xcbe5ff, 0.72).setDepth(450);
+      this.tweens.add({
+        targets: drop,
+        y: 446,
+        duration: 240,
+        ease: 'Quad.In',
+        onComplete: () => {
+          drop.destroy();
+          const sp = this.add.ellipse(dx, 447, 5, 2).setStrokeStyle(1, 0xdbeeff, 0.5).setDepth(449);
+          this.tweens.add({
+            targets: sp,
+            width: 12,
+            height: 4,
+            alpha: 0,
+            duration: 220,
+            onComplete: () => sp.destroy(),
+          });
+        },
+      });
+    }
+
+    // 走路脚底扬尘 / 雨天踩水波纹
+    if (mag > 0.05 && time >= this.nextStepFxAt) {
+      this.nextStepFxAt = time + 145;
+      const wId = this.weather?.getWeather() ?? 'clear';
+      if (!isIndoors && (wId === 'rain' || wId === 'storm')) {
+        const rip = this.add
+          .ellipse(body.center.x, body.bottom + 1, 6, 2.5)
+          .setStrokeStyle(1, 0xdbeeff, 0.58)
+          .setDepth(Math.max(0, body.bottom - 1));
+        this.tweens.add({
+          targets: rip,
+          width: 18,
+          height: 7,
+          alpha: 0,
+          duration: 360,
+          ease: 'Sine.Out',
+          onComplete: () => rip.destroy(),
+        });
+      } else {
+        const dust = this.add
+          .rectangle(
+            body.center.x + Phaser.Math.Between(-5, 5),
+            body.bottom + 1,
+            3,
+            3,
+            0xdcc6a0,
+            0.62
+          )
+          .setDepth(Math.max(0, body.bottom - 1));
+        this.tweens.add({
+          targets: dust,
+          y: dust.y - 5,
+          scale: 1.5,
+          alpha: 0,
+          duration: 280,
+          onComplete: () => dust.destroy(),
+        });
+      }
+    }
+
+    this.weaponRecoil = Phaser.Math.Linear(this.weaponRecoil, 0, 0.25);
+    const facingLeft = Math.cos(this.aimAngle) < 0;
+    const aimingUp = Math.sin(this.aimAngle) < -0.35;
+    const reach = Math.max(1, 5 - this.weaponRecoil);
     this.playerWeaponSprite.setPosition(
-      Math.cos(this.aimAngle) * 10,
-      Math.sin(this.aimAngle) * 8 + 1
+      (facingLeft ? -9 : 9) + Math.cos(this.aimAngle) * reach,
+      -8 + Math.sin(this.aimAngle) * reach
     );
     this.playerWeaponSprite.setRotation(this.aimAngle);
-    this.playerWeaponSprite.setFlipY(Math.cos(this.aimAngle) < 0);
+    this.playerWeaponSprite.setFlipY(facingLeft);
+    if (aimingUp) {
+      this.playerRig.sendToBack(this.playerWeaponSprite);
+    } else {
+      this.playerRig.bringToTop(this.playerWeaponSprite);
+    }
+    this.updateAimRangeLine();
 
-    // 切换主武器 / 匕首 / 换弹 / 交互
+    if (Phaser.Input.Keyboard.JustDown(this.keys.X)) {
+      this.setWeaponHolstered(!this.weaponHolstered);
+    }
     if (Phaser.Input.Keyboard.JustDown(this.keys.ONE) && this.loadout.weapon) {
       this.usingKnife = false;
-      this.refreshLoadoutVisuals();
+      this.setWeaponHolstered(false);
       this.syncRangeHud();
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.TWO)) {
       this.usingKnife = true;
-      this.refreshLoadoutVisuals();
+      this.setWeaponHolstered(false);
       this.syncRangeHud();
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.R)) {
@@ -887,29 +1477,105 @@ export class HideoutScene extends Phaser.Scene {
     // 射击（触控模式下仅由右摇杆触发，避免左摇杆误触开火）
     const pointerDown = this.useTouchAim ? false : this.input.activePointer.leftButtonDown();
     if (pointerDown || this.touchAimState.firing) {
+      if (this.weaponHolstered) {
+        this.setWeaponHolstered(false);
+      }
       this.fireRangeWeapon(time);
     }
 
-    // 靠近交互点提示
+    // 靠近交互点提示（支持提灯拾取/放下 + 篝火点燃/熄灭 + 各营地设施）
+    const nearLantern = this.isNearLantern();
+    const nearCampfire = !nearLantern && this.isNearCampfire();
     const nearest = this.getNearestStation();
-    const promptKey = nearest ? nearest.id : '';
+    const promptKey = nearLantern
+      ? 'lantern_pick'
+      : nearCampfire
+      ? `campfire_${this.campfireLit ? 'off' : 'on'}`
+      : nearest
+      ? nearest.id
+      : this.carryingLantern
+      ? 'lantern_drop'
+      : '';
     if (promptKey !== this.lastPromptKey) {
       this.lastPromptKey = promptKey;
-      eventBus.emit(
-        'hideout:prompt',
-        nearest ? { stationId: nearest.id, label: nearest.label } : null
-      );
+      if (nearLantern) {
+        eventBus.emit('hideout:prompt', { stationId: 'lantern_pick', label: '提起露营提灯' });
+      } else if (nearCampfire) {
+        eventBus.emit('hideout:prompt', {
+          stationId: 'campfire_toggle',
+          label: this.campfireLit ? '熄灭篝火' : '点燃篝火',
+        });
+      } else if (nearest) {
+        eventBus.emit('hideout:prompt', { stationId: nearest.id, label: nearest.label });
+      } else if (this.carryingLantern) {
+        eventBus.emit('hideout:prompt', { stationId: 'lantern_drop', label: '放下露营提灯' });
+      } else {
+        eventBus.emit('hideout:prompt', null);
+      }
     }
+    this.tentLanternOutline?.setVisible(nearLantern);
+    this.campfireOutline?.setVisible(nearCampfire);
     for (const s of this.stations) {
       if (s.indoors) s.title.setAlpha(1 - (this.tentRoofImg?.alpha ?? 1));
-      const active = nearest?.id === s.id;
+      const active = !nearLantern && !nearCampfire && nearest?.id === s.id;
       s.outlineImg?.setVisible(active);
       s.title.setColor(active ? '#fef08a' : '#f8fafc');
+    }
+    if (this.interactKeyBadge) {
+      if (nearLantern && this.tentLanternImg) {
+        const bob = Math.sin(time * 0.008) * 2;
+        this.interactKeyBadge
+          .setPosition(this.lanternPos.x, this.lanternPos.y - 32 + bob)
+          .setVisible(true);
+      } else if (nearCampfire && this.campfireSprite) {
+        const bob = Math.sin(time * 0.008) * 2;
+        this.interactKeyBadge
+          .setPosition(this.campfirePos.x, this.campfirePos.y - 34 + bob)
+          .setVisible(true);
+      } else if (nearest) {
+        const bob = Math.sin(time * 0.008) * 2;
+        this.interactKeyBadge
+          .setPosition(nearest.title.x, nearest.title.y - 16 + bob)
+          .setVisible(true);
+      } else {
+        this.interactKeyBadge.setVisible(false);
+      }
     }
 
     if (time - this.lastHudSyncAt > 250) {
       this.lastHudSyncAt = time;
       this.syncRangeHud();
+    }
+  }
+
+  private updateAimRangeLine(): void {
+    if (!this.aimRangeGfx) {
+      this.aimRangeGfx = this.add.graphics().setDepth(690);
+    }
+    const g = this.aimRangeGfx;
+    g.clear();
+    if (this.weaponHolstered || this.usingKnife || !this.loadout.weapon) return;
+    const b = this.getActiveBallistics();
+    if (!b) return;
+
+    const pxPerM = RAID_COMBAT_CONFIG.pxPerMeter;
+    const falloffPx = Math.max(0, b.falloffStartM * pxPerM);
+    const maxRangePx = Math.min(480, Math.max(0, b.maxRangeM * pxPerM));
+    if (maxRangePx <= 28) return;
+
+    const ox = this.playerRig.x + this.playerWeaponSprite.x;
+    const oy = this.playerRig.y + this.playerWeaponSprite.y;
+    const cos = Math.cos(this.aimAngle);
+    const sin = Math.sin(this.aimAngle);
+    const step = 20;
+    for (let d = 18; d < maxRangePx; d += step) {
+      const segEnd = Math.min(d + 11, maxRangePx);
+      const inEffective = d < falloffPx;
+      g.lineStyle(inEffective ? 2.1 : 1.5, inEffective ? 0xfbbf24 : 0x38bdf8, inEffective ? 0.5 : 0.28);
+      g.beginPath();
+      g.moveTo(ox + cos * d, oy + sin * d);
+      g.lineTo(ox + cos * segEnd, oy + sin * segEnd);
+      g.strokePath();
     }
   }
 

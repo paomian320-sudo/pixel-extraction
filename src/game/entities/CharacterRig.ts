@@ -196,11 +196,11 @@ export class CharacterRig extends Phaser.GameObjects.Container {
       }
     } else {
       // Bare-handed fallback: Tactical Knife
-      this.weaponHandReach = 10;
+      this.weaponHandReach = 7;
       this.weaponSprite
         .setTexture('weapon_knife')
-        .setScale(0.24)
-        .setOrigin(0.25, 0.55)
+        .setScale(this.isLimezu ? 0.28 : 0.26)
+        .setOrigin(0.28, 0.52)
         .setVisible(true);
     }
   }
@@ -248,14 +248,23 @@ export class CharacterRig extends Phaser.GameObjects.Container {
 
       this.recoilOffset = Phaser.Math.Linear(this.recoilOffset, 0, 0.28);
       this.slashOffset = Phaser.Math.Linear(this.slashOffset, 0, 0.24);
-      const sideX = this.facingLeft ? -6 : 6;
-      const reach = Math.max(4, this.weaponHandReach - 2) + this.slashOffset - this.recoilOffset;
+      const isKnifeNow = this.weaponSprite.texture.key === 'weapon_knife';
+      const sideX = this.facingLeft ? -11 : 11;
+      const reach = (isKnifeNow ? 4 : Math.max(4, this.weaponHandReach - 2)) + this.slashOffset - this.recoilOffset;
+      // 匕首/武器锚定在腰际手腕高度，不再横挡脸部
       const wx = sideX + ax * reach;
-      const wy = -12 + ay * reach;
+      const wy = (isKnifeNow ? -6 : -8) + ay * (isKnifeNow ? reach * 0.45 : reach);
 
       this.weaponSprite.setPosition(wx, wy);
       this.weaponSprite.setFlipY(this.facingLeft);
-      this.weaponSprite.setRotation(aimAngleRad + (this.slashOffset > 1 ? 0.45 : 0));
+      if (isKnifeNow) {
+        // 待机时斜向收在身侧，挥砍瞬间往前突刺划弧
+        const idleTilt = this.facingLeft ? Math.PI - 0.55 : 0.55;
+        const rot = this.slashOffset > 0.8 ? aimAngleRad + (this.facingLeft ? -0.35 : 0.35) : idleTilt;
+        this.weaponSprite.setRotation(rot);
+      } else {
+        this.weaponSprite.setRotation(aimAngleRad + (this.slashOffset > 1 ? 0.45 : 0));
+      }
       this.handGrip.setPosition(wx, wy + 1);
       return;
     }

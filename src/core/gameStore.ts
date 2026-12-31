@@ -840,7 +840,9 @@ function addItemToGrid(
         if (other.defId !== item.defId || other.quantity >= def.maxStack) return false;
         if (to === 'container' && other.revealed === false) return false;
         const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
-        return !(gx + iw <= other.gridX || other.gridX + ow <= gx || gy + ih <= other.gridY || other.gridY + oh <= gy);
+        const ox = other.gridX ?? 0;
+        const oy = other.gridY ?? 0;
+        return !(gx + iw <= ox || ox + ow <= gx || gy + ih <= oy || oy + oh <= gy);
       });
       if (mergeTarget) {
         const space = def.maxStack - mergeTarget.quantity;
@@ -871,7 +873,9 @@ function addItemToGrid(
       const { w: iw, h: ih } = getEffSize(item.defId, nextRot);
       const blockers = dst.list.filter((other) => {
         const { w: ow, h: oh } = getEffSize(other.defId, Boolean(other.rotated));
-        return !(gx + iw <= other.gridX || other.gridX + ow <= gx || gy + ih <= other.gridY || other.gridY + oh <= gy);
+        const ox = other.gridX ?? 0;
+        const oy = other.gridY ?? 0;
+        return !(gx + iw <= ox || ox + ow <= gx || gy + ih <= oy || oy + oh <= gy);
       });
       if (blockers.length !== 1) return false;
       const blocker = blockers[0];
@@ -879,8 +883,8 @@ function addItemToGrid(
       const blockerIdx = dst.list.findIndex((i) => i.uid === blocker.uid);
       if (blockerIdx === -1) return false;
 
-      const origX = item.gridX;
-      const origY = item.gridY;
+      const origX = item.gridX ?? 0;
+      const origY = item.gridY ?? 0;
       const bRot = Boolean(blocker.rotated);
       src.list.splice(idx, 1);
       dst.list.splice(blockerIdx, 1);

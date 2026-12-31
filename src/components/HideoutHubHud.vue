@@ -7,18 +7,15 @@ import QuestShowcaseModal from '@/components/QuestShowcaseModal.vue';
 import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
 import SquadPanel from '@/components/SquadPanel.vue';
 import TraderModal from '@/components/TraderModal.vue';
-import WeaponUpgradeModal from '@/components/WeaponUpgradeModal.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { useAuthStore } from '@/core/authStore';
 import { eventBus } from '@/core/eventBus';
 import { isFullscreenActive, toggleGameFullscreen } from '@/core/fullscreen';
-import { type RaidMode, useGameStore } from '@/core/gameStore';
+import { useGameStore } from '@/core/gameStore';
 import { useMultiplayerStore } from '@/core/multiplayerStore';
 import { soundEngine } from '@/audio/soundEngine';
-import { getItemDef } from '@/data/items';
 import type { MapDocument } from '@/data/mapCatalog';
 import { getOperatorDef } from '@/data/operators';
-import { getUpgradeConfig } from '@/data/weaponUpgrade';
 import type { TimeOfDayId } from '@/game/map/timeOfDay';
 
 const ConfigSettingsModal = SHOW_DEV_TOOLS
@@ -35,12 +32,15 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const store = useGameStore();
 const mp = useMultiplayerStore();
+const hideoutOwner = computed(() => {
+  const room = mp.currentRoom;
+  return room?.status === 'lobby' ? room.members.find((m) => m.userId === room.hostId)?.username : '';
+});
 
 type StationModalId =
   | null
   | 'stash'
   | 'safebox'
-  | 'upgrade'
   | 'deploy'
   | 'trader'
   | 'squad'
@@ -66,35 +66,17 @@ const notice = ref('');
 
 const operatorName = computed(() => getOperatorDef(store.selectedOperatorId).name);
 
-const upgradeTarget = computed<{ location: 'equipped' | 'stash' | 'pocket' | 'backpack'; uid: string } | null>(() => {
-  if (store.loadout.weapon) {
-    const def = getItemDef(store.loadout.weapon);
-    if (getUpgradeConfig(def.weaponStats?.ballisticsKey)) {
-      return { location: 'equipped', uid: store.loadout.weapon };
-    }
-  }
-  for (const item of store.stashItems) {
-    const def = getItemDef(item.defId);
-    if (def.category === 'weapon' && getUpgradeConfig(def.weaponStats?.ballisticsKey)) {
-      return { location: 'stash', uid: item.uid };
-    }
-  }
-  return null;
-});
-
 function setPaused(paused: boolean): void {
   eventBus.emit('hideout:paused', paused);
 }
 
 function openStation(stationId: string): void {
-  escMenuOpen.value = false;
-  notice.value = '';
-  if (stationId === 'upgrade' && !upgradeTarget.value) {
-    notice.value = '当前无可用于改装的枪械，已为你打开特勤仓库。';
-    activeModal.value = 'stash';
-    setPaused(true);
+  if (stationId === 'lantern_pick' || stationId === 'lantern_drop' || stationId === 'campfire_toggle') {
+    eventBus.emit('touch:action', { type: 'interact' });
     return;
   }
+  escMenuOpen.value = false;
+  notice.value = '';
   activeModal.value = stationId as StationModalId;
   setPaused(true);
 }
@@ -113,29 +95,6 @@ function toggleEscMenu(): void {
   }
   escMenuOpen.value = !escMenuOpen.value;
   setPaused(escMenuOpen.value);
-}
-
-function onSelectMode(modeId: RaidMode, mapId?: string): void {
-  activeModal.value = null;
-  setPaused(false);
-  if (mp.currentRoom) {
-    if (modeId === 'catastrophe') {
-      notice.value = '灾变模式当前支持单人行动，请退出小队房间后部署。';
-      return;
-    }
-    if (!mp.isHost) {
-      notice.value = '你是队员，请等待队长选择模式并点击出发！';
-      return;
-    }
-    mp.startRoom();
-    return;
-  }
-  mp.isMultiplayerRaid = false;
-  try {
-    store.startRaid(false, modeId, mapId);
-  } catch (error) {
-    notice.value = error instanceof Error ? error.message : '关卡加载失败，请检查灾变地图配置。';
-  }
 }
 
 function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
@@ -279,8 +238,47 @@ watch(
 
 const unbindFns: (() => void)[] = [];
 
+// 安全屋进入加载进度遮罩（避免黑屏等待 forest-outpost.tmj 异步加载）
+const hideoutLoading = ref(true);
+const hideoutFading = ref(false);
+const hideoutProgress = ref(18);
+let loadTickTimer: number | null = null;
+let loadDoneTimer: number | null = null;
+let loadFallbackTimer: number | null = null;
+
+function finishHideoutLoading(): void {
+  if (!hideoutLoading.value || hideoutFading.value) return;
+  if (loadTickTimer !== null) {
+    window.clearInterval(loadTickTimer);
+    loadTickTimer = null;
+  }
+  if (loadFallbackTimer !== null) {
+    window.clearTimeout(loadFallbackTimer);
+    loadFallbackTimer = null;
+  }
+  hideoutProgress.value = 100;
+  hideoutFading.value = true;
+  loadDoneTimer = window.setTimeout(() => {
+    hideoutLoading.value = false;
+  }, 280);
+}
+
+const hideoutLoadStatus = computed(() => {
+  if (hideoutProgress.value < 40) return '正在加载营地地形与资源...';
+  if (hideoutProgress.value < 72) return '正在同步建筑、碰撞框与帐篷顶盖...';
+  if (hideoutProgress.value < 99) return '正在准备干员与功能点位...';
+  return '前哨安全屋已就绪';
+});
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
+  loadTickTimer = window.setInterval(() => {
+    if (hideoutProgress.value < 92) {
+      hideoutProgress.value = Math.min(92, hideoutProgress.value + Math.round(4 + Math.random() * 8));
+    }
+  }, 110);
+  loadFallbackTimer = window.setTimeout(() => finishHideoutLoading(), 6000);
+
   unbindFns.push(
     eventBus.on('hideout:ready', () => {
       eventBus.emit('hideout:loadout-updated', {
@@ -289,6 +287,9 @@ onMounted(() => {
         ammoName: store.activeAmmoDef.shortName,
         operatorId: store.selectedOperatorId,
       });
+    }),
+    eventBus.on('hideout:map-ready', () => {
+      finishHideoutLoading();
     }),
     eventBus.on('hideout:prompt', (p) => {
       prompt.value = p;
@@ -304,6 +305,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
+  if (loadTickTimer !== null) window.clearInterval(loadTickTimer);
+  if (loadDoneTimer !== null) window.clearTimeout(loadDoneTimer);
+  if (loadFallbackTimer !== null) window.clearTimeout(loadFallbackTimer);
   for (const fn of unbindFns) fn();
 });
 </script>
@@ -313,6 +317,7 @@ onUnmounted(() => {
     <!-- 极简左上状态胶囊 -->
     <div class="hub-top-left">
       <div class="hub-pill">
+        <span v-if="hideoutOwner">{{ hideoutOwner }}的安全屋</span>
         <span class="agent-name">{{ operatorName }}</span>
         <span class="sep">|</span>
         <span class="gold tabular-nums">{{ store.roubles.toLocaleString() }} G</span>
@@ -336,6 +341,9 @@ onUnmounted(() => {
 
     <!-- 极简右上入口：仅仓库快捷键 + ESC 菜单 -->
     <div class="hub-top-right">
+      <button type="button" class="hub-btn" @click="eventBus.emit('touch:action', { type: 'holster' })">
+        [X] 拔/收枪
+      </button>
       <button type="button" class="hub-btn" @click="activeModal === 'stash' ? closeAllModals() : openStation('stash')">
         [TAB] 仓库
       </button>
@@ -354,7 +362,22 @@ onUnmounted(() => {
 
     <!-- 移动操作提示（极简一行） -->
     <div v-if="!activeModal && !escMenuOpen && !isTouchDevice" class="hub-hint">
-      WASD 移动 · 靠近设施按 E 互动 · 右侧靶场可左键实弹试枪
+      WASD 移动 · 靠近设施按 E 互动 · X 拔枪/收枪 · F 手电 · F8 时段 · F9 天气
+    </div>
+
+    <!-- 安全屋加载进度遮罩 -->
+    <div v-if="hideoutLoading" class="hub-loading" :class="{ 'is-fading': hideoutFading }">
+      <div class="hub-load-card">
+        <span class="hub-load-kicker">INFINITE DUNGEON // 安全屋</span>
+        <div class="hub-load-title">正在进入林地前哨</div>
+        <div class="hub-load-track">
+          <div class="hub-load-fill" :style="{ width: `${hideoutProgress}%` }"></div>
+        </div>
+        <div class="hub-load-meta">
+          <span>{{ hideoutLoadStatus }}</span>
+          <span>{{ hideoutProgress }}%</span>
+        </div>
+      </div>
     </div>
 
     <!-- 移动端双摇杆（左移动 + 右瞄准开火）与交互按钮 -->
@@ -466,17 +489,11 @@ onUnmounted(() => {
         @play-tiled="onSelectTiled"
       />
       <TraderModal v-if="activeModal === 'trader'" @close="closeAllModals" />
-      <WeaponUpgradeModal
-        v-if="activeModal === 'upgrade' && upgradeTarget"
-        :target="upgradeTarget"
-        @close="closeAllModals"
-      />
       <ModeSelectModal
         v-if="activeModal === 'deploy'"
         :open="activeModal === 'deploy'"
         :in-squad="Boolean(mp.currentRoom)"
         @close="closeAllModals"
-        @select="onSelectMode"
         @select-tiled="onSelectTiled"
       />
       <div v-if="activeModal === 'squad'" class="esc-backdrop" @click.self="closeAllModals">
@@ -503,6 +520,64 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.hub-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: radial-gradient(circle at center, rgba(24, 34, 28, 0.96) 0%, rgba(11, 16, 13, 0.99) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  transition: opacity 0.28s ease;
+  pointer-events: auto;
+}
+.hub-loading.is-fading {
+  opacity: 0;
+  pointer-events: none;
+}
+.hub-load-card {
+  width: min(380px, 90vw);
+  padding: 20px 22px;
+  background: rgba(20, 27, 23, 0.96);
+  border: 2px solid #596f55;
+  outline: 2px solid #101612;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hub-load-kicker {
+  font-family: monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #d9a441;
+}
+.hub-load-title {
+  font-size: 18px;
+  font-weight: 900;
+  color: #f4f7f1;
+}
+.hub-load-track {
+  width: 100%;
+  height: 10px;
+  background: #0e1411;
+  border: 2px solid #40523d;
+  overflow: hidden;
+}
+.hub-load-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #c08624 0%, #f6c453 100%);
+  transition: width 0.14s ease-out;
+}
+.hub-load-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #b7c8b2;
+  font-variant-numeric: tabular-nums;
+}
 .hub-hud {
   position: fixed;
   inset: 0;
@@ -558,15 +633,16 @@ onUnmounted(() => {
 }
 .hub-btn {
   cursor: pointer;
-  background: rgba(12, 16, 24, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.32);
-  color: #e2e8f0;
+  background: rgba(20, 27, 23, 0.9);
+  border: 2px solid #495d47;
+  color: #e4ede0;
   padding: 6px 12px;
   font-size: 12px;
   font-weight: 700;
+  box-shadow: 0 3px 0 rgba(10, 15, 12, 0.8);
 }
-.hub-btn:hover { border-color: #fbbf24; color: #fbbf24; }
-.esc-btn { border-color: rgba(251, 191, 36, 0.45); }
+.hub-btn:hover { border-color: #d9a441; color: #fde68a; }
+.esc-btn { border-color: #7d6b3b; color: #fde68a; }
 
 .hub-prompt-wrap {
   position: fixed;
@@ -580,17 +656,18 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(12, 16, 24, 0.92);
-  border: 2px solid #fbbf24;
-  color: #fff;
+  background: rgba(20, 27, 23, 0.95);
+  border: 2px solid #d9a441;
+  outline: 2px solid #101612;
+  color: #f4f7f1;
   padding: 7px 14px;
   font-size: 13px;
   font-weight: 800;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
 }
 .key-badge {
-  background: #fbbf24;
-  color: #111827;
+  background: linear-gradient(180deg, #e0aa43 0%, #c08624 100%);
+  color: #16140d;
   padding: 1px 6px;
   font-size: 12px;
   font-weight: 900;
@@ -601,8 +678,9 @@ onUnmounted(() => {
   bottom: 14px;
   transform: translateX(-50%);
   font-size: 11px;
-  color: rgba(203, 213, 225, 0.65);
-  background: rgba(10, 14, 20, 0.6);
+  color: rgba(212, 224, 208, 0.78);
+  background: rgba(16, 22, 18, 0.76);
+  border: 1px solid rgba(73, 93, 71, 0.55);
   padding: 3px 10px;
 }
 

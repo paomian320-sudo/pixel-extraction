@@ -48,7 +48,7 @@ async function quickLogin(u: string, p: string): Promise<void> {
         <span>SHD CLOUD AUTH // 战区身份认证</span>
       </div>
 
-      <h2 class="login-title">废土余生 · 云端存档系统</h2>
+      <h2 class="login-title">无限地牢 · 云端存档系统</h2>
       <p class="login-sub">
         登录后自动同步云端仓库、任务进度与装备；管理员账号可管理全服玩家存档及开发配置。
       </p>

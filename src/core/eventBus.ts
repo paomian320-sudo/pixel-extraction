@@ -99,11 +99,12 @@ export interface GameEvents {
   'touch:aim': { angle: number | null; active: boolean; firing: boolean };
   'touch:ads': boolean;
   'touch:action': {
-    type: 'reload' | 'interact' | 'weapon' | 'knife' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x';
+    type: 'reload' | 'interact' | 'weapon' | 'knife' | 'holster' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x';
   };
   'mp:raid-start': undefined;
   'mp:container-take': { containerId: string; itemUid: string };
   'hideout:ready': undefined;
+  'hideout:map-ready': undefined;
   'hideout:prompt': { stationId: string; label: string } | null;
   'hideout:open-station': { stationId: string };
   'hideout:paused': boolean;

@@ -27,7 +27,14 @@ export interface SquadInvite {
   fromUsername: string;
 }
 
+export interface HideoutPose {
+  x: number;
+  y: number;
+  frame: number;
+}
+
 export interface RoomMemberInfo {
+  hideoutPose?: HideoutPose | null;
   userId: number;
   username: string;
   ready: boolean;
@@ -112,12 +119,15 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
       };
 
       socket.onclose = () => {
+        if (ws !== socket) return;
+        currentRoom.value = null;
         connected.value = false;
         connecting.value = false;
         if (ws === socket) ws = null;
       };
 
       socket.onmessage = (ev) => {
+        if (ws !== socket) return;
         let msg: Record<string, unknown>;
         try {
           msg = JSON.parse(ev.data as string) as Record<string, unknown>;
@@ -158,6 +168,13 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         if (t === 'room:joined' || t === 'room:updated') {
           errorMsg.value = '';
           currentRoom.value = msg.room as ActiveRoomState;
+          return;
+        }
+        if (t === 'hideout:pose') {
+          const room = currentRoom.value;
+          if (room?.status !== 'lobby' || room.code !== msg.code || room.hostId !== msg.hostId) return;
+          const member = room.members.find((m) => m.userId === msg.userId);
+          if (member) member.hideoutPose = msg.pose as HideoutPose | null;
           return;
         }
         if (t === 'room:error') {

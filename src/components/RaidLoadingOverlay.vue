@@ -17,16 +17,10 @@ const fading = ref(false);
 const minElapsed = ref(false);
 
 const statusText = computed(() => {
-  if (props.mode === 'catastrophe') {
-    if (progress.value < 32) return '正在加载灾变关卡地形与区域...';
-    if (progress.value < 62) return '正在配置阶段目标、触发事件与闸门...';
-    if (progress.value < 90) return '正在部署感染者刷怪组、交互终端与售卖机...';
-    return '灾变行动准备就绪，正在进入关卡...';
-  }
-  if (progress.value < 32) return '正在生成随机荒野地形与道路...';
-  if (progress.value < 62) return '正在随机投放物资箱与战利品...';
-  if (progress.value < 90) return '正在部署敌对武装与撤离点...';
-  return '空降准备就绪，正在进入战区...';
+  if (progress.value < 32) return '正在打开位面裂隙并加载地图...';
+  if (progress.value < 62) return '正在校准空气墙、遮挡与光影...';
+  if (progress.value < 90) return '正在同步物资箱、传送门与撤离点...';
+  return '裂隙稳定，正在穿越进入...';
 });
 
 let tickTimer: number | null = null;
@@ -73,15 +67,15 @@ onUnmounted(() => {
         <div class="radar-dot"></div>
       </div>
 
-      <div class="loading-kicker">DEPLOYING // {{ mode === 'catastrophe' ? '灾变' : '荒野狩猎' }}</div>
-      <h2 class="loading-title">{{ mapName ? `正在部署至${mapName}` : '正在空降随机荒野战区' }}</h2>
+      <div class="loading-kicker">INFINITE DUNGEON // 位面穿越</div>
+      <h2 class="loading-title">{{ mapName ? `正在穿越至「${mapName}」` : '正在穿越位面裂隙' }}</h2>
       <p class="loading-status">{{ statusText }}</p>
 
       <div class="progress-track">
         <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
       </div>
       <div class="progress-meta">
-        <span>{{ mode === 'catastrophe' ? '灾变关卡部署' : '荒野战区部署' }}</span>
+        <span>位面通道同步</span>
         <span>{{ progress }}%</span>
       </div>
     </div>

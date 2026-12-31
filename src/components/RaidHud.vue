@@ -85,7 +85,7 @@ function onGlobalPointerTypeCheck(e: PointerEvent): void {
 }
 
 function emitTouchAction(
-  type: 'reload' | 'interact' | 'weapon' | 'knife' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x'
+  type: 'reload' | 'interact' | 'weapon' | 'knife' | 'holster' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x'
 ): void {
   eventBus.emit('touch:action', { type });
 }
@@ -571,6 +571,15 @@ async function onToggleFullscreen(): Promise<void> {
           <span class="q-lbl">绷带</span>
           <span class="q-count">×{{ store.medBandageCount }}</span>
         </button>
+        <button
+          type="button"
+          class="q-slot"
+          :class="{ active: Boolean(store.hud.weaponHolstered) }"
+          @click="emitTouchAction('holster')"
+        >
+          <span class="q-key">X</span>
+          <span class="q-lbl">{{ store.hud.weaponHolstered ? '拔枪' : '收枪' }}</span>
+        </button>
         <template v-if="operatorSkills && operatorSkills.tacticalKey">
           <button
             type="button"
@@ -846,6 +855,13 @@ async function onToggleFullscreen(): Promise<void> {
           @click="toggleAds"
         >
           瞄准
+        </button>
+        <button
+          type="button"
+          class="touch-btn"
+          @click="emitTouchAction('holster')"
+        >
+          {{ store.hud.weaponHolstered ? '拔枪' : '收枪' }}
         </button>
         <button
           type="button"
