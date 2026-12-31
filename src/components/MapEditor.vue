@@ -12,10 +12,18 @@ import {
   resolveModernExteriorsUrl,
   type ModernExteriorsManifest,
 } from '@/data/modernExteriors';
+import {
+  loadCustomStamps,
+  ME_SHOWCASE_STAMPS,
+  saveCustomStamps,
+  stampToPlacedProps,
+  type MeStampDef,
+} from '@/data/meStamps';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import CatastropheEditor, { type CatastrophePickRequest } from './CatastropheEditor.vue';
 import { createDefaultCatastropheMap, validateCatastropheDefinition } from '@/data/catastrophe';
 import { drawMacroVariation, drawRotatedImage, drawTileBlendEdges, parseTileKey } from '@/game/map/terrainBlend';
+import { applyMeAutotileRegion } from '@/game/map/meAutotile';
 import {
   createEmptyMapDocument,
   DEFAULT_FACTIONS,
@@ -38,6 +46,7 @@ import {
   type MapDocument,
   type PalettePropDef,
   type PlacedCollider,
+  type PlacedProp,
   type PlacedSpawn,
   type PlaytestOptions,
   type PropCategory,
@@ -95,6 +104,18 @@ import {
   loadSavedMaps,
   saveMapToStorage,
 } from '@/game/map/tiledAdapter';
+import {
+  drawTiledMapToCanvas,
+  extractTiledColliders,
+  extractTiledPortals,
+  hydrateTiledMap,
+  loadTiledMap,
+  PRESET_TILED_BACKDROPS,
+  STANDALONE_TILED_MAPS,
+  type LoadedTiledMap,
+  type RawTiledMap,
+  type TiledPortalRect,
+} from '@/game/map/tiledLoader';
 
 type GroundSubMode = 'brush' | 'rect' | 'fill' | 'street';
 type WallSubMode = 'line' | 'box' | 'room';
@@ -119,6 +140,136 @@ initialDoc.prefabMeta = { ...DEFAULT_PREFAB_META };
 ensureWallGrid(initialDoc);
 
 const doc = ref<MapDocument>(initialDoc);
+const loadedTiledBackdrop = ref<LoadedTiledMap | null>(null);
+const showTiledBackdropModal = ref(false);
+const tiledBackdropLoading = ref(false);
+const tiledBackdropUrlInput = ref('/assets/map/tiled/country_villa_demo.tmj');
+const showPortalLinksModal = ref(false);
+const targetPortalOptionsMap = ref<Record<string, TiledPortalRect[]>>({});
+
+const activeTiledPortals = computed<TiledPortalRect[]>(() =>
+  loadedTiledBackdrop.value ? extractTiledPortals(loadedTiledBackdrop.value.raw) : []
+);
+
+function getPortalLink(portalName: string) {
+  return doc.value.portalLinks?.find((l) => l.portalName === portalName);
+}
+
+async function ensureTargetPortalsLoaded(url: string): Promise<void> {
+  if (!url || targetPortalOptionsMap.value[url]) return;
+  try {
+    const loaded = await loadTiledMap(url);
+    targetPortalOptionsMap.value[url] = extractTiledPortals(loaded.raw);
+  } catch {
+    targetPortalOptionsMap.value[url] = [];
+  }
+}
+
+function updatePortalLink(
+  portalName: string,
+  patch: { targetMapUrl?: string; targetPortalName?: string; trigger?: 'touch' | 'interact' },
+): void {
+  if (!doc.value.portalLinks) doc.value.portalLinks = [];
+  const idx = doc.value.portalLinks.findIndex((l) => l.portalName === portalName);
+  if (idx >= 0) {
+    const next = { ...doc.value.portalLinks[idx], ...patch };
+    if (!next.targetMapUrl) {
+      doc.value.portalLinks.splice(idx, 1);
+    } else {
+      doc.value.portalLinks[idx] = next;
+    }
+  } else if (patch.targetMapUrl) {
+    doc.value.portalLinks.push({
+      portalName,
+      targetMapUrl: patch.targetMapUrl,
+      targetPortalName: patch.targetPortalName ?? '',
+      trigger: patch.trigger ?? 'interact',
+    });
+  }
+  if (patch.targetMapUrl) void ensureTargetPortalsLoaded(patch.targetMapUrl);
+  draw();
+}
+
+watch(showPortalLinksModal, (open) => {
+  if (!open) return;
+  for (const l of doc.value.portalLinks ?? []) {
+    if (l.targetMapUrl) void ensureTargetPortalsLoaded(l.targetMapUrl);
+  }
+});
+
+async function ensureTiledBackdropLoaded(url?: string): Promise<void> {
+  if (!url) {
+    loadedTiledBackdrop.value = null;
+    return;
+  }
+  tiledBackdropLoading.value = true;
+  try {
+    const loaded = await loadTiledMap(url);
+    loadedTiledBackdrop.value = loaded;
+    draw();
+  } catch (err) {
+    notify(`加载 Tiled 底图失败：${err instanceof Error ? err.message : '未知错误'}`);
+  } finally {
+    tiledBackdropLoading.value = false;
+  }
+}
+
+async function applyTiledBackdropFromUrl(url: string): Promise<void> {
+  const cleanUrl = url.trim();
+  if (!cleanUrl) return;
+  tiledBackdropLoading.value = true;
+  try {
+    const loaded = await loadTiledMap(cleanUrl);
+    applyHydratedTiledBackdrop(loaded, cleanUrl);
+    showTiledBackdropModal.value = false;
+    notify(`已载入 Tiled 底图：${cleanUrl}（${loaded.raw.width}×${loaded.raw.height}，导入 ${extractTiledColliders(loaded.raw).length} 个碰撞框）`);
+  } catch (err) {
+    notify(`加载 Tiled 底图失败：${err instanceof Error ? err.message : '未知错误'}`);
+  } finally {
+    tiledBackdropLoading.value = false;
+  }
+}
+
+function applyHydratedTiledBackdrop(loaded: LoadedTiledMap, urlOrEmpty?: string): void {
+  pushHistory();
+  const cols = loaded.raw.width;
+  const rows = loaded.raw.height;
+  const ts = loaded.raw.tilewidth || 32;
+  doc.value.cols = cols;
+  doc.value.rows = rows;
+  doc.value.tileSize = ts;
+  doc.value.ground = new Array<string>(cols * rows).fill('');
+  doc.value.wallGrid = new Array<number>(cols * rows).fill(0);
+  doc.value.walls = [];
+  doc.value.doors = [];
+  doc.value.props = [];
+  doc.value.colliders = extractTiledColliders(loaded.raw);
+  doc.value.tiledBackdrop = urlOrEmpty;
+  loadedTiledBackdrop.value = loaded;
+  fitView();
+  draw();
+}
+
+function clearTiledBackdrop(): void {
+  pushHistory();
+  doc.value.tiledBackdrop = undefined;
+  loadedTiledBackdrop.value = null;
+  showTiledBackdropModal.value = false;
+  draw();
+  notify('已清除 Tiled 底图');
+}
+
+watch(
+  () => doc.value.tiledBackdrop,
+  (url) => {
+    if (url && loadedTiledBackdrop.value?.url !== url) {
+      void ensureTiledBackdropLoaded(url);
+    } else if (!url && loadedTiledBackdrop.value && !loadedTiledBackdrop.value.url.startsWith('local:')) {
+      loadedTiledBackdrop.value = null;
+    }
+  },
+  { immediate: true },
+);
 const savedList = ref<MapDocument[]>(loadSavedMaps());
 const prefabDb = ref<PrefabDatabaseEntry[]>(getMergedPrefabDatabase());
 const dbTab = ref<'prefabs' | 'maps'>('prefabs');
@@ -234,24 +385,25 @@ function redo(): void {
 // Tool state
 const activeTool = ref<EditorToolLayer>('ground');
 const groundSubMode = ref<GroundSubMode>('brush');
+const meAutoTile = ref(true);
 const streetRoadWidth = ref<2 | 4 | 6>(4);
 const streetAddProps = ref(true);
 const propWireMode = ref(false);
 
 const ME_ASPHALT_KEYS = [
-  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1.png'),
-  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_2.png'),
-  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_3.png'),
-  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_5.png'),
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_24.png'),
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_26.png'),
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_21.png'),
+  makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_25.png'),
 ];
-const ME_SIDEWALK_KEY = makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Sidewalk_1_1.png');
+const ME_SIDEWALK_KEY = makeModernExteriorsKey('city_terrains', 'ME_Singles_City_Terrains_32x32_Sidewalk_1_9.png');
 const ME_WIRE_H_KEY = makeModernExteriorsKey('military', '23_MIlitary_Base_32x32_Barbed_Wire_1_Horizontal.png');
 const ME_WIRE_V_KEY = makeModernExteriorsKey('military', '23_MIlitary_Base_32x32_Barbed_Wire_1_Vertical.png');
+// Compact 1x1 street props that fit cleanly inside a single sidewalk tile without protruding into asphalt
 const ME_STREET_PROP_KEYS = [
-  makeModernExteriorsKey('city_props', 'ME_Singles_City_Props_32x32_Dumpster_1.png'),
-  makeModernExteriorsKey('city_props', 'ME_Singles_City_Props_32x32_Bench_1.png'),
   makeModernExteriorsKey('city_props', 'ME_Singles_City_Props_32x32_Hydrant_1.png'),
   makeModernExteriorsKey('worksite', 'ME_Singles_Worksite_32x32_Cone_1.png'),
+  makeModernExteriorsKey('city_props', 'ME_Singles_City_Props_32x32_Barrel_1.png'),
 ];
 
 function computeStreetSpan(
@@ -273,7 +425,7 @@ const brushSize = ref<1 | 3 | 5>(1);
 const wallSubMode = ref<WallSubMode>('room');
 const roomAutoDoor = ref(true);
 
-const selectedTile = ref('me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1');
+const selectedTile = ref('me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22');
 const groundRotDeg = ref<0 | 90 | 180 | 270>(0);
 const selectedTileEncoded = computed(() =>
   groundRotDeg.value ? `${selectedTile.value}@${groundRotDeg.value}` : selectedTile.value
@@ -299,6 +451,58 @@ const meThemeShort = ref<string>(MODERN_EXTERIORS_THEMES[0].short);
 const meSearch = ref('');
 const mePageLimit = ref(72);
 const mePlacementMode = ref<'ground' | 'low' | 'cover'>('cover');
+const customStamps = ref<MeStampDef[]>(loadCustomStamps());
+const allStamps = computed<MeStampDef[]>(() => [...ME_SHOWCASE_STAMPS, ...customStamps.value]);
+const expandedStampParentId = ref<string | null>(null);
+const expandedStampParent = computed<MeStampDef | null>(() =>
+  expandedStampParentId.value ? allStamps.value.find((s) => s.id === expandedStampParentId.value) ?? null : null
+);
+const displayedStamps = computed<MeStampDef[]>(() =>
+  expandedStampParent.value?.children ?? allStamps.value
+);
+const stampCaptureMode = ref(false);
+const activeStampId = ref<string | null>(null);
+const activeStamp = computed<MeStampDef | null>(() => {
+  if (!activeStampId.value) return null;
+  for (const s of allStamps.value) {
+    if (s.id === activeStampId.value) return s;
+    const child = s.children?.find((c) => c.id === activeStampId.value);
+    if (child) return child;
+  }
+  return null;
+});
+
+function selectStamp(stamp: MeStampDef): void {
+  propWireMode.value = false;
+  stampCaptureMode.value = false;
+  arrangement.value = null;
+  activeStampId.value = stamp.id;
+  notify(`已选预设「${stamp.label}」(${stamp.wCells}×${stamp.hCells} 格)，点击画布一键盖章`);
+  draw();
+}
+
+function openStampChildren(stamp: MeStampDef): void {
+  if (!stamp.children?.length) return;
+  expandedStampParentId.value = stamp.id;
+  resetPaletteScroll();
+}
+
+function toggleStampCapture(): void {
+  stampCaptureMode.value = !stampCaptureMode.value;
+  if (stampCaptureMode.value) {
+    propWireMode.value = false;
+    activeStampId.value = null;
+    notify('请在画布上按住左键框选要保存的区域（松手输入名称）');
+  }
+  draw();
+}
+
+function removeCustomStamp(id: string): void {
+  customStamps.value = customStamps.value.filter((s) => s.id !== id);
+  saveCustomStamps(customStamps.value);
+  if (activeStampId.value === id) activeStampId.value = null;
+  notify('已删除自定义预设');
+}
 
 async function ensureMeManifest(): Promise<void> {
   if (!meManifest.value && !meLoading.value) {
@@ -311,23 +515,97 @@ async function ensureMeManifest(): Promise<void> {
 watch(
   activeTool,
   (tool) => {
-    if (tool === 'props') void ensureMeManifest();
+    if (tool === 'props' || tool === 'ground') void ensureMeManifest();
   },
   { immediate: true }
 );
+
+// Ground tile theme browser (all Modern Exteriors terrain themes, lazy loaded)
+const GROUND_THEME_TABS: { key: string; label: string }[] = [
+  { key: '__common__', label: '常用地表' },
+  { key: 'city_terrains', label: '城市道路' },
+  { key: 'terrains', label: '地形围栏' },
+  { key: 'subway', label: '地铁铁轨' },
+  { key: 'beach', label: '海滩沙地' },
+  { key: 'pool', label: '泳池水面' },
+];
+const groundThemeKey = ref<string>('__common__');
+const groundSearch = ref('');
+const groundPageLimit = ref(72);
+
+const groundFilteredEntries = computed(() => {
+  const q = groundSearch.value.trim().toLowerCase();
+  if (groundThemeKey.value === '__common__') {
+    const base = MAP_TILE_PALETTE;
+    return q ? base.filter((t) => t.label.toLowerCase().includes(q) || t.key.toLowerCase().includes(q)) : base;
+  }
+  const theme = meManifest.value?.themes.find((t) => t.short === groundThemeKey.value);
+  if (!theme) return [];
+  // 剔除透明底围栏/墙体/贴花叠加件，避免误画在「地表」层擦掉底图（这些物件仍可在「道具」中正常选用）
+  const SOLID_GROUND_EXCLUDE = /(^|_)(Fence|Wall|Props|Grass_Fenced|Mound|Others)(_|\.|$)|Chair|Bench|Table|Trash|Lamp|Sign|Car|Truck|Tree|Bush|Flower|Graffiti|Door|Window|Barrier|Cone|Barrel|Box|Dumpster/i;
+  const solidFiles = theme.files.filter((f) => !SOLID_GROUND_EXCLUDE.test(f));
+  const files = (q
+    ? solidFiles.filter((f) => f.toLowerCase().includes(q) || formatModernExteriorsLabel(f).toLowerCase().includes(q))
+    : solidFiles
+  ).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return files.map((file) => {
+    const key = makeModernExteriorsKey(theme.short, file);
+    return {
+      key,
+      label: formatModernExteriorsLabel(file),
+      src: resolveModernExteriorsUrl(key) ?? '',
+    };
+  });
+});
+
+const groundVisibleEntries = computed(() =>
+  groundFilteredEntries.value.slice(0, groundPageLimit.value)
+);
+
+watch([groundThemeKey, groundSearch], () => {
+  groundPageLimit.value = 72;
+  resetPaletteScroll();
+});
 
 const meActiveTheme = computed(() =>
   meManifest.value?.themes.find((t) => t.short === meThemeShort.value) ?? null
 );
 
+const paletteScrollRef = ref<HTMLElement | null>(null);
+const showAllPropThemes = ref(false);
+const visiblePropThemes = computed(() =>
+  showAllPropThemes.value ? MODERN_EXTERIORS_THEMES : MODERN_EXTERIORS_THEMES.slice(0, 6)
+);
+function fitView(): void {
+  const wrap = canvasWrapRef.value;
+  if (!wrap) return;
+  const pad = 48;
+  const zx = (wrap.clientWidth - pad) / Math.max(1, worldW.value);
+  const zy = (wrap.clientHeight - pad) / Math.max(1, worldH.value);
+  zoom.value = Math.max(0.25, Math.min(2.5, Math.floor(Math.min(zx, zy) * 100) / 100));
+  panX.value = Math.round((wrap.clientWidth - worldW.value * zoom.value) / 2);
+  panY.value = Math.round((wrap.clientHeight - worldH.value * zoom.value) / 2);
+  draw();
+}
+
+const dragTick = ref(0);
+
+function resetPaletteScroll(): void {
+  nextTick(() => {
+    if (paletteScrollRef.value) paletteScrollRef.value.scrollTop = 0;
+  });
+}
+
 const meFilteredFiles = computed(() => {
   const theme = meActiveTheme.value;
   if (!theme) return [];
   const q = meSearch.value.trim().toLowerCase();
-  if (!q) return theme.files;
-  return theme.files.filter(
-    (f) => f.toLowerCase().includes(q) || formatModernExteriorsLabel(f).toLowerCase().includes(q)
-  );
+  const list = q
+    ? theme.files.filter(
+        (f) => f.toLowerCase().includes(q) || formatModernExteriorsLabel(f).toLowerCase().includes(q)
+      )
+    : [...theme.files];
+  return list.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 });
 
 const meVisibleEntries = computed(() => {
@@ -346,10 +624,17 @@ const meVisibleEntries = computed(() => {
 
 watch([meThemeShort, meSearch], () => {
   mePageLimit.value = 72;
+  resetPaletteScroll();
+});
+
+watch(activeTool, () => {
+  resetPaletteScroll();
 });
 
 function selectMeProp(key: string): void {
   arrangement.value = null;
+  propWireMode.value = false;
+  activeStampId.value = null;
   selectedPropKey.value = key;
   draw();
 }
@@ -421,12 +706,17 @@ function resolveAnyPropDef(key: string): PalettePropDef | undefined {
     if (!src) return undefined;
     const isGround = mePlacementMode.value === 'ground';
     const isLow = mePlacementMode.value === 'low';
+    const img = getImage(src);
+    const natW = img && img.naturalWidth > 0 ? img.naturalWidth : 32;
+    const natH = img && img.naturalHeight > 0 ? img.naturalHeight : 32;
+    const hitboxW = isGround ? 0 : Math.max(16, Math.round(natW * 0.88));
+    const hitboxH = isGround ? 0 : Math.max(12, Math.round(natH * (isLow ? 0.35 : 0.5)));
     return {
       key,
       label: formatModernExteriorsLabel(key.split('__').slice(2).join('__')),
       src,
-      hitboxW: isGround ? 0 : 28,
-      hitboxH: isGround ? 0 : isLow ? 16 : 24,
+      hitboxW,
+      hitboxH,
       group: isGround ? 'decor' : isLow ? 'low' : 'cover',
       isGround,
       isLowCover: isLow,
@@ -952,6 +1242,7 @@ const worldH = computed(() => doc.value.rows * doc.value.tileSize);
 const wallCount = computed(() => ensureWallGrid(doc.value).reduce((s, v) => s + (v > 0 ? 1 : 0), 0));
 
 const dragSizeBadge = computed(() => {
+  void dragTick.value;
   if (activeTool.value === 'colliders' && colliderSubMode.value === 'draw' && isDrawing.value && colliderDragStart && colliderDragEnd) {
     const rw = Math.round(Math.abs(colliderDragEnd.x - colliderDragStart.x));
     const rh = Math.round(Math.abs(colliderDragEnd.y - colliderDragStart.y));
@@ -999,7 +1290,7 @@ function switchMode(mode: MapDocMode): void {
 
 function loadDefaultCatastrophe(): void {
   const current = doc.value;
-  const defaultGround = current.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+  const defaultGround = current.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_9' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
   const hasContent = current.spawns.length > 0 || current.props.length > 0 || current.containers.length > 0
     || current.doors.length > 0 || current.walls.length > 0 || (current.colliders?.length ?? 0) > 0
     || current.wallGrid?.some((cell) => cell !== 0) || !!current.catastrophe
@@ -1071,7 +1362,7 @@ function drawCatastropheOverlay(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = con.shop ? '#9a720b' : '#6b31a0';
     ctx.fillRect(con.x - size, con.y - size, size * 2, size * 2);
     ctx.strokeRect(con.x - size, con.y - size, size * 2, size * 2);
-    label(`${con.shop ? '🛒' : '💻'} ${con.name}`, con.x + size, con.y - size, color);
+    label(`${con.shop ? '' : ''} ${con.name}`, con.x + size, con.y - size, color);
   }
 
   // 触发器条件区域（高亮当前选中触发器）
@@ -1135,7 +1426,7 @@ function applyResize(): void {
   pushHistory();
   const newCols = Math.max(8, Math.min(120, Math.round(editCols.value)));
   const newRows = Math.max(8, Math.min(90, Math.round(editRows.value)));
-  const fill = doc.value.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+  const fill = doc.value.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_9' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
   const oldWalls = ensureWallGrid(doc.value);
   const nextGround = new Array<string>(newCols * newRows).fill(fill);
   const nextWalls = new Array<number>(newCols * newRows).fill(0);
@@ -1167,7 +1458,7 @@ function buildNavGrid(): NavGrid {
     }
   }
   for (const p of doc.value.props) {
-    if (!p.isGround && !p.isLowCover && !p.ignoreCollision && p.hitboxW > 0 && p.hitboxH > 0) {
+    if (!p.isGround && !p.isLowCover && !p.ignoreCollision && !p.attachedTo && p.hitboxW > 0 && p.hitboxH > 0) {
       nav.markBlockedRect(p.x - p.hitboxW / 2, p.y - p.hitboxH / 2, p.x + p.hitboxW / 2, p.y + p.hitboxH / 2);
     }
   }
@@ -1235,11 +1526,22 @@ function snapCoord(wx: number, wy: number): { x: number; y: number } {
 
 function paintBrushStroke(from: GridPoint, to: GridPoint): void {
   const line = bresenhamLine(from.gx, from.gy, to.gx, to.gy);
+  let minX = doc.value.cols;
+  let minY = doc.value.rows;
+  let maxX = -1;
+  let maxY = -1;
   for (const pt of line) {
     const cells = getBrushCells(pt.gx, pt.gy, brushSize.value, doc.value.cols, doc.value.rows);
     for (const c of cells) {
       doc.value.ground[c.gy * doc.value.cols + c.gx] = selectedTileEncoded.value;
+      if (c.gx < minX) minX = c.gx;
+      if (c.gy < minY) minY = c.gy;
+      if (c.gx > maxX) maxX = c.gx;
+      if (c.gy > maxY) maxY = c.gy;
     }
+  }
+  if (meAutoTile.value && maxX >= minX && maxY >= minY) {
+    applyMeAutotileRegion(doc.value.ground, doc.value.cols, doc.value.rows, minX, minY, maxX, maxY);
   }
 }
 
@@ -1262,11 +1564,26 @@ function eraseAt(wx: number, wy: number): void {
     }
     return false;
   };
+  // Hit-test props by their actual rendered image rectangle (fixes deleting large tents/tanks/cars)
+  for (let i = doc.value.props.length - 1; i >= 0; i--) {
+    const p = doc.value.props[i];
+    const animDef = isModernExteriorsAnimKey(p.key) ? getModernExteriorsAnimDef(p.key) : undefined;
+    const def = resolveAnyPropDef(p.key);
+    const img = def ? getImage(def.src) : null;
+    const rw = animDef ? animDef.frameW : img && img.naturalWidth > 0 ? img.naturalWidth : Math.max(32, p.hitboxW || 32);
+    const rh = animDef ? animDef.frameH : img && img.naturalHeight > 0 ? img.naturalHeight : Math.max(32, p.hitboxH || 32);
+    if (wx >= p.x - rw / 2 && wx <= p.x + rw / 2 && wy >= p.y - rh / 2 && wy <= p.y + rh / 2) {
+      for (const child of doc.value.props) if (child.attachedTo === p.id) delete child.attachedTo;
+      doc.value.props.splice(i, 1);
+      bfsReport.value.ran = false;
+      draw();
+      return;
+    }
+  }
   if (
     rmClosest(doc.value.spawns) ||
     rmClosest(doc.value.containers) ||
     rmClosest(doc.value.doors) ||
-    rmClosest(doc.value.props) ||
     rmClosest(doc.value.extracts)
   ) {
     bfsReport.value.ran = false;
@@ -1295,7 +1612,7 @@ function eraseAt(wx: number, wy: number): void {
   if (canEraseWall && wg[idx] > 0) {
     wg[idx] = 0;
   } else if (canEraseGround) {
-    doc.value.ground[idx] = 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+    doc.value.ground[idx] = 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
   } else {
     return;
   }
@@ -1361,6 +1678,27 @@ function placeSingleAt(wx: number, wy: number): void {
     const cell = worldToCell(wx, wy);
     placeDoorAtCell(cell.gx, cell.gy);
   } else if (activeTool.value === 'props') {
+    // 整组预设（Stamp）一键盖章：多层地表 + 自动拼接 + 贴花 + 建筑/物件/动态精灵
+    if (activeStamp.value) {
+      const st = activeStamp.value;
+      const cell = worldToCell(wx, wy);
+      const ox = Math.max(0, Math.min(doc.value.cols - st.wCells, cell.gx - Math.floor(st.wCells / 2)));
+      const oy = Math.max(0, Math.min(doc.value.rows - st.hCells, cell.gy - Math.floor(st.hCells / 2)));
+      pushHistory();
+      for (const t of st.tiles) {
+        const gx = ox + t.dx;
+        const gy = oy + t.dy;
+        if (gx >= 0 && gy >= 0 && gx < doc.value.cols && gy < doc.value.rows) {
+          doc.value.ground[gy * doc.value.cols + gx] = t.key;
+        }
+      }
+      // 保留预设自带的手工过渡切片，不再用自动拼接覆盖
+      doc.value.props.push(...stampToPlacedProps(st, ox, oy, ts));
+      bfsReport.value.ran = false;
+      notify(`已盖章「${st.label}」（可按 Ctrl+Z 一步撤销）`);
+      draw();
+      return;
+    }
     const p = snapCoord(wx, wy);
     const parts = plannedProps(p);
     if (!parts.length) return;
@@ -1503,6 +1841,13 @@ function commitDragShape(): void {
     for (const c of cells) {
       doc.value.ground[c.gy * cols + c.gx] = selectedTileEncoded.value;
     }
+    if (meAutoTile.value && cells.length > 0) {
+      const minX = Math.min(dragStartCell.gx, dragCurrentCell.gx);
+      const maxX = Math.max(dragStartCell.gx, dragCurrentCell.gx);
+      const minY = Math.min(dragStartCell.gy, dragCurrentCell.gy);
+      const maxY = Math.max(dragStartCell.gy, dragCurrentCell.gy);
+      applyMeAutotileRegion(doc.value.ground, cols, doc.value.rows, minX, minY, maxX, maxY);
+    }
   } else if (activeTool.value === 'ground' && groundSubMode.value === 'street') {
     pushHistory();
     const rows = doc.value.rows;
@@ -1556,6 +1901,54 @@ function commitDragShape(): void {
       }
     }
     notify(`已拉出${sp.horiz ? '横向' : '竖向'}街道（路面 ${streetRoadWidth.value} 格 + 两侧人行道）`);
+  } else if (activeTool.value === 'props' && stampCaptureMode.value) {
+    const minX = Math.min(dragStartCell.gx, dragCurrentCell.gx);
+    const maxX = Math.max(dragStartCell.gx, dragCurrentCell.gx);
+    const minY = Math.min(dragStartCell.gy, dragCurrentCell.gy);
+    const maxY = Math.max(dragStartCell.gy, dragCurrentCell.gy);
+    const wCells = maxX - minX + 1;
+    const hCells = maxY - minY + 1;
+    const label = window.prompt(`给这个 ${wCells}×${hCells} 格预设起个名字：`, `自定义预设 ${customStamps.value.length + 1}`)?.trim();
+    stampCaptureMode.value = false;
+    if (label) {
+      const tiles: MeStampDef['tiles'] = [];
+      for (let gy = minY; gy <= maxY; gy++) {
+        for (let gx = minX; gx <= maxX; gx++) {
+          const k = doc.value.ground[gy * cols + gx];
+          if (k) tiles.push({ dx: gx - minX, dy: gy - minY, key: k });
+        }
+      }
+      const x0 = minX * ts;
+      const y0 = minY * ts;
+      const x1 = (maxX + 1) * ts;
+      const y1 = (maxY + 1) * ts;
+      const captured = doc.value.props
+        .filter((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
+      const props: MeStampDef['props'] = captured.map((p) => ({
+          parentIndex: p.attachedTo ? captured.findIndex(q => q.id === p.attachedTo) : undefined,
+          key: p.key,
+          dx: (p.x - x0) / ts,
+          dy: (p.y - y0) / ts,
+          hitboxW: p.hitboxW,
+          hitboxH: p.hitboxH,
+          isGround: p.isGround,
+          isLowCover: p.isLowCover,
+        }));
+      const created: MeStampDef = {
+        id: `custom_stamp_${Date.now()}`,
+        label,
+        desc: `${wCells}×${hCells} 格 · ${props.length} 个物件`,
+        wCells,
+        hCells,
+        tiles,
+        props,
+        isCustom: true,
+      };
+      customStamps.value = [...customStamps.value, created];
+      saveCustomStamps(customStamps.value);
+      activeStampId.value = created.id;
+      notify(`已保存自定义预设「${label}」（${wCells}×${hCells} 格，${props.length} 个物件）`);
+    }
   } else if (activeTool.value === 'props' && propWireMode.value) {
     pushHistory();
     const horiz = Math.abs(dragCurrentCell.gx - dragStartCell.gx) >= Math.abs(dragCurrentCell.gy - dragStartCell.gy);
@@ -1629,6 +2022,51 @@ function commitDragShape(): void {
   bfsReport.value.ran = false;
 }
 
+const editingProps = ref(false);
+const selectedPlacedId = ref('');
+const pickingParent = ref(false);
+const selectedPlaced = computed(() => doc.value.props.find(p => p.id === selectedPlacedId.value));
+let movingProp: { x: number; y: number; moved: boolean } | null = null;
+
+function exitPropEdit() {
+  editingProps.value = false;
+  pickingParent.value = false;
+  selectedPlacedId.value = '';
+  movingProp = null;
+}
+
+watch([activeTool, doc], exitPropEdit);
+
+function propDimensions(p: PlacedProp) {
+  const anim = getModernExteriorsAnimDef(p.key);
+  const def = resolveAnyPropDef(p.key);
+  const image = def && getImage(def.src);
+  return { w: anim?.frameW || image?.naturalWidth || 32, h: anim?.frameH || image?.naturalHeight || 32 };
+}
+
+function editPropAt(x: number, y: number) {
+  const selected = selectedPlaced.value;
+  const hits = doc.value.props.filter(p => !p.isGround && (!pickingParent.value || p !== selected))
+    .map(p => ({ p, ...propDimensions(p) }))
+    .filter(q => Math.abs(q.p.x - x) <= q.w / 2 && Math.abs(q.p.y - y) <= q.h / 2)
+    .sort((a,b) => a.w * a.h - b.w * b.h);
+  const target = hits[0]?.p;
+  if (pickingParent.value && selected) {
+    if (!target || target.attachedTo || doc.value.props.some(p => p.attachedTo === selected.id)) {
+      notify('请选择独立的承载物件，组合之间不能嵌套');
+      return;
+    }
+    pushHistory();
+    selected.attachedTo = target.id;
+    pickingParent.value = false;
+    notify('已附着，可拖动物件调整位置');
+  } else {
+    selectedPlacedId.value = target?.id ?? '';
+    movingProp = target ? { x, y, moved: false } : null;
+  }
+  draw();
+}
+
 function onPointerDown(e: MouseEvent): void {
   if (e.button === 1 || (e.button === 0 && spaceHeld.value)) {
     isPanning.value = true;
@@ -1639,6 +2077,7 @@ function onPointerDown(e: MouseEvent): void {
     return;
   }
   const wp = screenToWorld(e.clientX, e.clientY);
+  if (e.button === 2 && editingProps.value) { exitPropEdit(); draw(); return; }
   if (e.button === 2) {
     if (catPickRequest.value) {
       catPickRequest.value = null;
@@ -1655,6 +2094,8 @@ function onPointerDown(e: MouseEvent): void {
   }
   if (e.button !== 0) return;
   if (wp.x < 0 || wp.y < 0 || wp.x >= worldW.value || wp.y >= worldH.value) return;
+
+  if (editingProps.value) { editPropAt(wp.x, wp.y); return; }
 
   // AoE2 触发器画布直接拾取（区域/闸门拉框、终端点选、出生点连点）
   const pick = catPickRequest.value;
@@ -1716,15 +2157,16 @@ function onPointerDown(e: MouseEvent): void {
     return;
   }
 
-  // Drag shapes (rect floor, street brush, barbed wire line, wall line, wall box, room tool)
+  // Drag shapes (rect floor, street brush, barbed wire line, stamp capture box, wall line, wall box, room tool)
   if (
     (activeTool.value === 'ground' && (groundSubMode.value === 'rect' || groundSubMode.value === 'street')) ||
-    (activeTool.value === 'props' && propWireMode.value) ||
+    (activeTool.value === 'props' && (propWireMode.value || stampCaptureMode.value)) ||
     activeTool.value === 'walls'
   ) {
     isDrawing.value = true;
     dragStartCell = cell;
     dragCurrentCell = cell;
+    dragTick.value++;
     draw();
     return;
   }
@@ -1753,6 +2195,20 @@ function onPointerMove(e: MouseEvent): void {
     return;
   }
   const wp = screenToWorld(e.clientX, e.clientY);
+  if (movingProp && selectedPlaced.value) {
+    const dx = Math.round(wp.x - movingProp.x);
+    const dy = Math.round(wp.y - movingProp.y);
+    if (dx || dy) {
+      if (!movingProp.moved) pushHistory();
+      movingProp.moved = true;
+      for (const p of doc.value.props) {
+        if (p.id === selectedPlacedId.value || p.attachedTo === selectedPlacedId.value) { p.x += dx; p.y += dy; }
+      }
+      movingProp.x += dx; movingProp.y += dy;
+      draw();
+    }
+    return;
+  }
   hoverWorld.value = wp;
   const cell =
     wp.x >= 0 && wp.y >= 0 && wp.x < worldW.value && wp.y < worldH.value
@@ -1784,12 +2240,14 @@ function onPointerMove(e: MouseEvent): void {
       eraseAt(wp.x, wp.y);
     } else if (cell) {
       dragCurrentCell = cell;
+      dragTick.value++;
     }
   }
   draw();
 }
 
 function onPointerUp(): void {
+  movingProp = null;
   if (catPickDragStart && catPickDragEnd && catPickRequest.value && doc.value.catastrophe) {
     const x = Math.min(catPickDragStart.x, catPickDragEnd.x);
     const y = Math.min(catPickDragStart.y, catPickDragEnd.y);
@@ -1856,12 +2314,14 @@ function onPointerUp(): void {
   lastBrushCell = null;
   dragStartCell = null;
   dragCurrentCell = null;
+  dragTick.value++;
   colliderDragStart = null;
   colliderDragEnd = null;
   draw();
 }
 
 function onWindowBlur(): void {
+  movingProp = null;
   spaceHeld.value = false;
   shiftHeld.value = false;
   isPanning.value = false;
@@ -1879,6 +2339,7 @@ function onWindowBlur(): void {
     lastBrushCell = null;
     dragStartCell = null;
     dragCurrentCell = null;
+  dragTick.value++;
     draw();
   }
 }
@@ -1908,9 +2369,10 @@ function onWheel(e: WheelEvent): void {
 }
 
 function clearCurrentLayer(): void {
+  if (!window.confirm('确定清空当前图层的所有内容吗？（之后仍可按 Ctrl+Z 撤销）')) return;
   pushHistory();
   if (activeTool.value === 'ground') {
-    const fill = doc.value.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+    const fill = doc.value.mode === 'prefab' ? 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_9' : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
     doc.value.ground.fill(fill);
   } else if (activeTool.value === 'walls') {
     doc.value.wallGrid = new Array<number>(doc.value.cols * doc.value.rows).fill(0);
@@ -2025,13 +2487,27 @@ function triggerImport(): void {
   fileInput.value?.click();
 }
 
-function handleFileImport(e: Event): void {
+async function handleFileImport(e: Event): Promise<void> {
   const file = (e.target as HTMLInputElement).files?.[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const parsed = JSON.parse(String(reader.result));
+      // 识别标准 Tiled .tmj（带图集 image 或多图层 tilelayer），直接作为底图导入
+      const looksLikeStandardTmj =
+        parsed &&
+        typeof parsed === 'object' &&
+        parsed.type === 'map' &&
+        Array.isArray(parsed.tilesets) &&
+        parsed.tilesets.some((ts: { image?: string; name?: string }) => Boolean(ts.image) || ts.name !== 'pixel_extraction_tiles');
+      if (looksLikeStandardTmj) {
+        const loaded = await hydrateTiledMap(parsed as RawTiledMap, '/assets/map/tiled/');
+        const guessUrl = `/assets/map/tiled/${file.name}`;
+        applyHydratedTiledBackdrop(loaded, guessUrl);
+        notify(`已作为 Tiled 底图导入：${file.name}（提取 ${doc.value.colliders?.length ?? 0} 个碰撞框）`);
+        return;
+      }
       const imported = importMapJson(parsed);
       loadDoc(imported);
     } catch (err) {
@@ -2119,31 +2595,62 @@ function draw(): void {
   const ts = doc.value.tileSize;
   const wg = ensureWallGrid(doc.value);
 
-  // 1. Ground tiles (AoE2 式层级边缘自动混合)
   const getGroundKey = (nx: number, ny: number): string | undefined => {
     if (nx < 0 || ny < 0 || nx >= doc.value.cols || ny >= doc.value.rows) return undefined;
     return doc.value.ground[ny * doc.value.cols + nx];
   };
   const getGroundImg = (tKey: string): CanvasImageSource | null => {
-    const src = tileSrcMap.get(tKey);
+    const src = tileSrcMap.get(tKey) ?? (isModernExteriorsKey(tKey) ? resolveModernExteriorsUrl(tKey) : null);
     return src ? getImage(src) : null;
   };
-  for (let r = 0; r < doc.value.rows; r++) {
-    for (let c = 0; c < doc.value.cols; c++) {
-      const rawKey = doc.value.ground[r * doc.value.cols + c];
-      const { baseKey, rotDeg } = parseTileKey(rawKey);
-      const img = getGroundImg(baseKey);
-      if (img) {
-        drawRotatedImage(ctx, img, c * ts, r * ts, ts, rotDeg);
-        drawTileBlendEdges(ctx, c, r, ts, rawKey, getGroundKey, getGroundImg);
-      } else {
-        ctx.fillStyle = '#23272c';
-        ctx.fillRect(c * ts, r * ts, ts, ts);
+
+  // 1. Ground tiles (优先渲染 Tiled .tmj 底图；否则使用传统 Ground 块)
+  if (loadedTiledBackdrop.value) {
+    drawTiledMapToCanvas(ctx, loadedTiledBackdrop.value, 'all');
+    // 在编辑器画布上高亮显示 Tiled `portals` 对象层的传送门矩形与当前连线
+    for (const pt of activeTiledPortals.value) {
+      const link = getPortalLink(pt.name);
+      ctx.save();
+      ctx.fillStyle = link ? 'rgba(56, 189, 248, 0.22)' : 'rgba(148, 163, 184, 0.16)';
+      ctx.strokeStyle = link ? '#38bdf8' : '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 3]);
+      ctx.fillRect(pt.x, pt.y, pt.w, pt.h);
+      ctx.strokeRect(pt.x, pt.y, pt.w, pt.h);
+      ctx.setLineDash([]);
+      ctx.font = 'bold 11px monospace';
+      ctx.fillStyle = '#e0f2fe';
+      const targetDef = link ? STANDALONE_TILED_MAPS.find((m) => m.url === link.targetMapUrl) : undefined;
+      const tag = link ? `${pt.name} → ${targetDef?.label ?? '已连线'}` : `${pt.name} (未连线)`;
+      ctx.fillText(tag, pt.x + 2, Math.max(12, pt.y - 4));
+      ctx.restore();
+    }
+  } else {
+    for (let r = 0; r < doc.value.rows; r++) {
+      for (let c = 0; c < doc.value.cols; c++) {
+        const rawKey = doc.value.ground[r * doc.value.cols + c];
+        const { baseKey, rotDeg } = parseTileKey(rawKey);
+        const img = getGroundImg(baseKey);
+        if (img) {
+          drawRotatedImage(ctx, img, c * ts, r * ts, ts, rotDeg);
+          drawTileBlendEdges(ctx, c, r, ts, rawKey, getGroundKey, getGroundImg);
+        } else {
+          ctx.fillStyle = '#23272c';
+          ctx.fillRect(c * ts, r * ts, ts, ts);
+        }
       }
     }
+    // 世界级大尺度脏污/明暗斑块（消除重复格感）
+    drawMacroVariation(ctx, 0, 0, doc.value.cols * ts, doc.value.rows * ts);
   }
-  // 世界级大尺度脏污/明暗斑块（消除重复格感）
-  drawMacroVariation(ctx, 0, 0, doc.value.cols * ts, doc.value.rows * ts);
+
+  // 1.5 Decal layer: transparent ground overlays (isGround === true) drawn ABOVE ground, BELOW shadows/props/walls
+  for (const p of doc.value.props) {
+    if (!p.isGround) continue;
+    const def = resolveAnyPropDef(p.key);
+    const img = def ? getImage(def.src) : null;
+    if (img) drawPropOnCanvas(ctx, p.key, img, p.x, p.y);
+  }
 
   // 2. Grid lines
   if (showGrid.value) {
@@ -2224,6 +2731,7 @@ function draw(): void {
   }
 
   const STRIP_H = 16;
+  const propParents = new Map(doc.value.props.map(p => [p.id, p]));
   const ySortList: { sortY: number; draw: () => void }[] = [];
   for (let gy = 0; gy < doc.value.rows; gy++) {
     let hasWall = false;
@@ -2250,13 +2758,25 @@ function draw(): void {
   }
 
   for (const p of doc.value.props) {
+    if (p.isGround) continue;
     const def = resolveAnyPropDef(p.key);
     const img = def ? getImage(def.src) : null;
     const animDef = isModernExteriorsAnimKey(p.key) ? getModernExteriorsAnimDef(p.key) : undefined;
-    const halfH = animDef ? animDef.frameH / 2 : img ? img.naturalHeight / 2 : 16;
+    const sprW = animDef ? animDef.frameW : img && img.naturalWidth > 0 ? img.naturalWidth : 32;
+    const sprH = animDef ? animDef.frameH : img && img.naturalHeight > 0 ? img.naturalHeight : 32;
+    const parent = p.attachedTo && propParents.get(p.attachedTo);
     ySortList.push({
-      sortY: p.y + halfH,
+      sortY: parent ? parent.y + propDimensions(parent).h / 2 + 0.001 : p.y + sprH / 2,
       draw: () => {
+        // 统一左上→右下柔和接地阴影（与游戏内 Zero Sievert 阴影风格一致）
+        const sw = Math.max(18, Math.min(260, (p.hitboxW > 0 ? p.hitboxW : sprW) * 0.92));
+        const sh = Math.max(8, Math.min(48, (p.hitboxH > 0 ? p.hitboxH : sprH * 0.34) * 0.58));
+        ctx.save();
+        ctx.fillStyle = 'rgba(5, 7, 9, 0.34)';
+        ctx.beginPath();
+        if (!parent) ctx.ellipse(p.x + 5, p.y + sprH / 2 - sh * 0.25, sw / 2, sh / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
         if (img) {
           drawPropOnCanvas(ctx, p.key, img, p.x, p.y);
         } else {
@@ -2271,13 +2791,24 @@ function draw(): void {
   for (const item of ySortList) {
     item.draw();
   }
+  if (editingProps.value && selectedPlaced.value) {
+    const p = selectedPlaced.value;
+    const { w, h } = propDimensions(p);
+    ctx.save(); ctx.strokeStyle = '#ffc856'; ctx.strokeRect(p.x-w/2,p.y-h/2,w,h); ctx.restore();
+  }
 
-  // 7.2 Prop hitboxes overlay (drawn above walls & props for clear editing)
+  // 7.2 Prop hitboxes overlay (bottom-aligned to sprite foot for 3/4 top-down props)
   if (showHitboxes.value) {
     for (const p of doc.value.props) {
       if (p.isGround || p.hitboxW <= 0 || p.hitboxH <= 0) continue;
+      const animDef = isModernExteriorsAnimKey(p.key) ? getModernExteriorsAnimDef(p.key) : undefined;
+      const def = resolveAnyPropDef(p.key);
+      const img = def ? getImage(def.src) : null;
+      const sprH = animDef ? animDef.frameH : img && img.naturalHeight > 0 ? img.naturalHeight : p.hitboxH;
       const rx = p.x - p.hitboxW / 2;
-      const ry = p.y - p.hitboxH / 2;
+      const ry = (isModernExteriorsKey(p.key) || isModernExteriorsAnimKey(p.key))
+        ? p.y + sprH / 2 - p.hitboxH
+        : p.y - p.hitboxH / 2;
       if (p.ignoreCollision) {
         ctx.save();
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
@@ -2658,6 +3189,19 @@ function draw(): void {
         ctx.fillRect((sp.horiz ? t : sp.swTop) * ts, (sp.horiz ? sp.swTop : t) * ts, ts, ts);
         ctx.fillRect((sp.horiz ? t : sp.swBot) * ts, (sp.horiz ? sp.swBot : t) * ts, ts, ts);
       }
+    } else if (activeTool.value === 'props' && stampCaptureMode.value) {
+      const minX = Math.min(dragStartCell.gx, dragCurrentCell.gx) * ts;
+      const minY = Math.min(dragStartCell.gy, dragCurrentCell.gy) * ts;
+      const w = (Math.abs(dragCurrentCell.gx - dragStartCell.gx) + 1) * ts;
+      const h = (Math.abs(dragCurrentCell.gy - dragStartCell.gy) + 1) * ts;
+      ctx.save();
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.25)';
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.fillRect(minX, minY, w, h);
+      ctx.strokeRect(minX, minY, w, h);
+      ctx.restore();
     } else if (activeTool.value === 'props' && propWireMode.value) {
       const horiz = Math.abs(dragCurrentCell.gx - dragStartCell.gx) >= Math.abs(dragCurrentCell.gy - dragStartCell.gy);
       const min = horiz ? Math.min(dragStartCell.gx, dragCurrentCell.gx) : Math.min(dragStartCell.gy, dragCurrentCell.gy);
@@ -2713,7 +3257,29 @@ function draw(): void {
       ctx.strokeStyle = activeTool.value === 'erase' ? '#ef4444' : activeTool.value === 'doors' ? '#10b981' : '#38bdf8';
       ctx.lineWidth = 2;
       ctx.strokeRect(hoverCell.value.gx * ts, hoverCell.value.gy * ts, ts, ts);
-    } else if (activeTool.value === 'props' && hoverWorld.value) {
+    } else if (activeTool.value === 'props' && !editingProps.value && hoverWorld.value && activeStamp.value) {
+      const st = activeStamp.value;
+      const cell = worldToCell(hoverWorld.value.x, hoverWorld.value.y);
+      const ox = Math.max(0, Math.min(doc.value.cols - st.wCells, cell.gx - Math.floor(st.wCells / 2)));
+      const oy = Math.max(0, Math.min(doc.value.rows - st.hCells, cell.gy - Math.floor(st.hCells / 2)));
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      for (const t of st.tiles) {
+        const img = getGroundImg(t.key);
+        if (img) ctx.drawImage(img, (ox + t.dx) * ts, (oy + t.dy) * ts, ts, ts);
+      }
+      for (const sp of st.props) {
+        const def = resolveAnyPropDef(sp.key);
+        const img = def ? getImage(def.src) : null;
+        if (img) drawPropOnCanvas(ctx, sp.key, img, (ox + sp.dx) * ts, (oy + sp.dy) * ts);
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(ox * ts, oy * ts, st.wCells * ts, st.hCells * ts);
+      ctx.restore();
+    } else if (activeTool.value === 'props' && !editingProps.value && hoverWorld.value) {
       const p = snapCoord(hoverWorld.value.x, hoverWorld.value.y);
       for (const { def, x, y } of plannedProps(p)) {
         const img = def ? getImage(def.src) : null;
@@ -2846,6 +3412,7 @@ function isTypingInInput(target: EventTarget | null): boolean {
 
 function onKeyDown(e: KeyboardEvent): void {
   if (isTypingInInput(e.target)) return;
+  if (e.key === 'Escape' && editingProps.value) { exitPropEdit(); draw(); return; }
   if (e.code === 'Space') {
     e.preventDefault();
     spaceHeld.value = true;
@@ -2927,10 +3494,27 @@ onUnmounted(() => {
       </div>
 
       <div class="tb-right">
-        <button class="tb-btn catastrophe-toggle" :class="{ selected: showCatastropheEditor }" @click="showCatastropheEditor = !showCatastropheEditor">⚡ 触发器</button>
+        <button class="tb-btn catastrophe-toggle" :class="{ selected: showCatastropheEditor }" @click="showCatastropheEditor = !showCatastropheEditor">触发器</button>
         <button class="tb-btn" @click="showFactionModal = true">阵营 ({{ factions.length }})</button>
         <button class="tb-btn accent-blue" @click="openDatabaseModal">
           蓝图库 ({{ prefabDb.length }})
+        </button>
+        <button
+          class="tb-btn"
+          :class="{ 'accent-green': Boolean(doc.tiledBackdrop) }"
+          title="选择 Tiled .tmj 作为只读美术底图并自动提取碰撞框"
+          @click="showTiledBackdropModal = true"
+        >
+          {{ doc.tiledBackdrop ? 'Tiled 底图 ✓' : 'Tiled 底图' }}
+        </button>
+        <button
+          v-if="doc.tiledBackdrop"
+          class="tb-btn"
+          :class="{ 'accent-blue': activeTiledPortals.length > 0 }"
+          title="编辑 Tiled portals 对象层的跨图传送门连线"
+          @click="showPortalLinksModal = true"
+        >
+          传送门 ({{ activeTiledPortals.length }})
         </button>
         <button class="tb-btn" @click="saveToBrowser">保存</button>
         <button class="tb-btn" @click="triggerImport">导入 JSON/Tiled</button>
@@ -2966,6 +3550,9 @@ onUnmounted(() => {
             <button :class="{ active: groundSubMode === 'fill' }" @click="groundSubMode = 'fill'">油漆桶</button>
             <button :class="{ active: groundSubMode === 'street' }" @click="groundSubMode = 'street'">拉街道</button>
             <button title="快捷键 R 旋转地砖 90°" @click="rotateGroundTile">↻ {{ groundRotDeg }}°</button>
+            <label class="chk-mini" style="margin-left: 4px" title="开启后笔刷/拉矩形会自动把草地、人行道、深水拼接成边缘与纯色内部">
+              <input v-model="meAutoTile" type="checkbox" /> 自动拼接
+            </label>
           </div>
           <div v-if="groundSubMode === 'brush'" class="submode-row">
             <span class="sub-lbl">笔刷</span>
@@ -2981,6 +3568,25 @@ onUnmounted(() => {
             <label class="chk-mini" style="margin-left: 4px">
               <input v-model="streetAddProps" type="checkbox" /> 街景
             </label>
+          </div>
+          <div class="me-browser-head">
+            <div class="me-theme-pills">
+              <button
+                v-for="tab in GROUND_THEME_TABS"
+                :key="tab.key"
+                class="me-theme-pill"
+                :class="{ active: groundThemeKey === tab.key }"
+                @click="groundThemeKey = tab.key"
+              >
+                {{ tab.label }}
+              </button>
+            </div>
+            <input
+              v-model="groundSearch"
+              class="me-search-input"
+              type="text"
+              placeholder="搜地表：柏油 / 草地 / sidewalk"
+            />
           </div>
         </div>
 
@@ -3009,37 +3615,57 @@ onUnmounted(() => {
         </div>
 
         <div v-else-if="activeTool === 'props'" class="submode-bar">
+          <button
+            type="button"
+            class="me-theme-pill"
+            :class="{ active: editingProps }"
+            @click="editingProps ? exitPropEdit() : (editingProps = true); draw()"
+          >
+            {{ editingProps ? '✓ 退出物件编辑' : '编辑已放置物件' }}
+          </button>
+          <template v-if="editingProps">
+            <span>{{ pickingParent ? '点击承载物件 · Esc 退出' : '点击选中，拖动调整位置' }}</span>
+            <button :disabled="!selectedPlaced" @click="pickingParent = true">附着到物件</button>
+            <button v-if="selectedPlaced?.attachedTo" @click="pushHistory(); delete selectedPlaced.attachedTo; pickingParent = false; draw()">解除附着</button>
+          </template>
           <div class="me-browser-head">
             <div class="me-theme-pills">
               <button
+                class="me-theme-pill me-stamp-pill"
+                :class="{ active: meThemeShort === '__stamps__' }"
+                @click="propWireMode = false; meThemeShort = '__stamps__'"
+              >
+                整组预设
+              </button>
+              <button
                 class="me-theme-pill me-anim-pill"
                 :class="{ active: meThemeShort === '__animated__' }"
-                @click="meThemeShort = '__animated__'"
+                @click="propWireMode = false; activeStampId = null; meThemeShort = '__animated__'"
               >
                 动态元素
               </button>
               <button
-                v-for="th in MODERN_EXTERIORS_THEMES"
+                v-for="th in visiblePropThemes"
                 :key="th.short"
                 class="me-theme-pill"
                 :class="{ active: meThemeShort === th.short }"
-                @click="meThemeShort = th.short"
+                @click="propWireMode = false; activeStampId = null; meThemeShort = th.short"
               >
                 {{ th.label }}
+              </button>
+              <button
+                class="me-theme-pill me-expand-pill"
+                @click="showAllPropThemes = !showAllPropThemes"
+              >
+                {{ showAllPropThemes ? '收起 ▲' : `全部 ${MODERN_EXTERIORS_THEMES.length} ▼` }}
               </button>
             </div>
             <input
               v-model="meSearch"
               class="me-search-input"
               type="text"
-              placeholder="搜索中文或英文（如 铁丝网 / 坦克 / car）"
+              placeholder="搜道具：铁丝网 / 坦克 / car"
             />
-            <div class="submode-row me-mode-row">
-              <button :class="{ active: !propWireMode && mePlacementMode === 'cover' }" @click="propWireMode = false; mePlacementMode = 'cover'">实体掩体</button>
-              <button :class="{ active: !propWireMode && mePlacementMode === 'low' }" @click="propWireMode = false; mePlacementMode = 'low'">低矮掩体</button>
-              <button :class="{ active: !propWireMode && mePlacementMode === 'ground' }" @click="propWireMode = false; mePlacementMode = 'ground'">地面装饰</button>
-              <button :class="{ active: propWireMode }" @click="propWireMode = !propWireMode">拉铁丝网</button>
-            </div>
           </div>
         </div>
 
@@ -3070,18 +3696,31 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div class="palette-scroll">
-          <div v-if="activeTool === 'ground' || (activeTool === 'walls' && wallSubMode === 'room')" class="pal-grid">
-            <button
-              v-for="t in MAP_TILE_PALETTE"
-              :key="t.key"
-              class="pal-item"
-              :class="{ selected: selectedTile === t.key }"
-              @click="selectedTile = t.key"
-            >
-              <img :src="t.src" class="pixel-art pal-img" />
-              <span>{{ t.label }}</span>
-            </button>
+        <div ref="paletteScrollRef" class="palette-scroll">
+          <div v-if="activeTool === 'ground' || (activeTool === 'walls' && wallSubMode === 'room')" class="me-browser-body">
+            <div v-if="groundThemeKey !== '__common__' && meLoading" class="pal-hint">正在读取地表素材索引...</div>
+            <template v-else>
+              <div class="pal-grid">
+                <button
+                  v-for="t in groundVisibleEntries"
+                  :key="t.key"
+                  class="pal-item"
+                  :class="{ selected: selectedTile === t.key }"
+                  :title="t.label"
+                  @click="selectedTile = t.key"
+                >
+                  <img :src="t.src" loading="lazy" class="pixel-art pal-img" />
+                  <span class="pal-name">{{ t.label }}</span>
+                </button>
+              </div>
+              <button
+                v-if="groundFilteredEntries.length > groundPageLimit"
+                class="me-load-more"
+                @click="groundPageLimit += 72"
+              >
+                加载更多（{{ groundVisibleEntries.length }} / {{ groundFilteredEntries.length }}）
+              </button>
+            </template>
           </div>
 
           <div v-else-if="activeTool === 'walls'" class="pal-hint">
@@ -3103,6 +3742,64 @@ onUnmounted(() => {
               </div>
               <span>{{ door.label }}</span>
             </button>
+          </div>
+
+          <div v-else-if="activeTool === 'props' && showMeBrowser && meThemeShort === '__stamps__'" class="me-browser-body">
+            <button
+              v-if="expandedStampParent"
+              type="button"
+              class="stamp-back-btn"
+              @click="expandedStampParentId = null; resetPaletteScroll()"
+            >
+              ← 返回大预设（当前：{{ expandedStampParent.label }}）
+            </button>
+            <button
+              v-else
+              type="button"
+              class="stamp-capture-btn"
+              :class="{ active: stampCaptureMode }"
+              @click="toggleStampCapture"
+            >
+              {{ stampCaptureMode ? '正在框选…（再次点击取消）' : '+ 框选画布存为自定义预设' }}
+            </button>
+            <div class="stamp-list">
+              <div
+                v-for="st in displayedStamps"
+                :key="st.id"
+                class="stamp-card"
+                :class="{ selected: activeStampId === st.id }"
+                @click="selectStamp(st)"
+              >
+                <div class="stamp-card-head">
+                  <span class="stamp-name">
+                    {{ st.label }}
+                    <em v-if="st.isCustom" class="stamp-custom-tag">自定义</em>
+                  </span>
+                  <span class="stamp-head-right">
+                    <button
+                      v-if="st.children && st.children.length > 0"
+                      type="button"
+                      class="stamp-split-btn"
+                      title="进入二级分类查看拆分的小预设"
+                      @click.stop="openStampChildren(st)"
+                    >
+                      拆分 ({{ st.children.length }})
+                    </button>
+                    <span class="stamp-size">{{ st.wCells }}×{{ st.hCells }} 格</span>
+                    <button
+                      v-if="st.isCustom"
+                      type="button"
+                      class="stamp-del-btn"
+                      title="删除此预设"
+                      @click.stop="removeCustomStamp(st.id)"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+                <div class="stamp-desc">{{ st.desc }}</div>
+              </div>
+            </div>
           </div>
 
           <div v-else-if="activeTool === 'props' && showMeBrowser && meThemeShort === '__animated__'" class="me-browser-body">
@@ -3216,8 +3913,8 @@ onUnmounted(() => {
           <div v-else-if="activeTool === 'colliders'" class="pal-hint">
             <template v-if="colliderSubMode === 'draw'">
               左键在画布上<strong>拖拉矩形</strong>创建空气墙（局内隐形）。<br />
-              · <strong>实心</strong>：挡人 + 挡子弹 + 参与寻路<br />
-              · <strong>仅挡人</strong>：子弹可穿，大壮冲锋撞上会停下眩晕<br />
+             · <strong>实心</strong>：挡人 + 挡子弹 + 参与寻路<br />
+             · <strong>仅挡人</strong>：子弹可穿，大壮冲锋撞上会停下眩晕<br />
               右键点击或使用橡皮可删除空气墙。
             </template>
             <template v-else>
@@ -3255,7 +3952,13 @@ onUnmounted(() => {
           {{ dragSizeBadge }}
         </div>
         <div class="canvas-hud">
-          <span>缩放 {{ Math.round(zoom * 100) }}%</span>
+          <div class="hud-zoom-ctrl" @mousedown.stop @click.stop @mouseup.stop>
+            <button type="button" class="hz-btn" title="缩小" @click="zoom = Math.max(0.25, +(zoom - 0.15).toFixed(2)); draw()">-</button>
+            <span class="hz-val">{{ Math.round(zoom * 100) }}%</span>
+            <button type="button" class="hz-btn" title="放大" @click="zoom = Math.min(3, +(zoom + 0.15).toFixed(2)); draw()">+</button>
+            <button type="button" class="hz-btn" title="100%" @click="zoom = 1; draw()">1:1</button>
+            <button type="button" class="hz-btn" title="适应画布" @click="fitView()">适应</button>
+          </div>
           <span v-if="hoverWorld">坐标 {{ Math.round(hoverWorld.x) }}, {{ Math.round(hoverWorld.y) }}</span>
           <span v-if="selectedPropHasVariants" class="hud-highlight">滚轮切视角 · Ctrl+滚轮缩放 · Space+拖拽平移 · 右键擦除</span>
           <span v-else>Space+拖拽 / 中键 平移 · 滚轮缩放 · Ctrl+Z 撤销 · [ / ] 笔刷大小 · 右键擦除</span>
@@ -3544,10 +4247,10 @@ onUnmounted(() => {
           <button class="ins-btn accent-green" @click="runBfsCheck">一键 BFS 连通性校验</button>
           <div v-if="bfsReport.ran" class="bfs-status" :class="bfsReport.unreachableContainers + bfsReport.unreachableExtracts === 0 ? 'ok' : 'bad'">
             <template v-if="bfsReport.unreachableContainers + bfsReport.unreachableExtracts === 0">
-              ✅ 全部可达
+              全部可达
             </template>
             <template v-else>
-              ⚠️ 物资不可达: {{ bfsReport.unreachableContainers }} · 撤离不可达: {{ bfsReport.unreachableExtracts }}
+              物资不可达: {{ bfsReport.unreachableContainers }} · 撤离不可达: {{ bfsReport.unreachableExtracts }}
             </template>
           </div>
         </div>
@@ -3588,7 +4291,7 @@ onUnmounted(() => {
     <div v-if="showFactionModal" class="load-backdrop" @click.self="showFactionModal = false">
       <div class="load-card db-card">
         <div class="load-head">
-          <h3>🚩 全局阵营分组管理（非同阵营即互殴）</h3>
+          <h3>全局阵营分组管理（非同阵营即互殴）</h3>
           <div class="db-head-actions">
             <button class="tb-btn accent-green" @click="addFaction">+ 新增阵营</button>
             <button class="tb-btn" @click="resetDefaultFactions">恢复默认</button>
@@ -3755,6 +4458,130 @@ onUnmounted(() => {
         <button class="tb-btn accent-green pt-launch-btn" @click="confirmPlaytest">
           ▶ 保存并开始试玩
         </button>
+      </div>
+    </div>
+
+    <!-- Tiled .tmj 底图选择弹窗 -->
+    <div v-if="showTiledBackdropModal" class="modal-backdrop" @click.self="showTiledBackdropModal = false">
+      <div class="modal-card" style="width: 480px; max-width: 92vw;">
+        <div class="modal-head">
+          <h3>选择 Tiled 底图 (.tmj)</h3>
+          <button class="tb-btn" @click="showTiledBackdropModal = false">关闭</button>
+        </div>
+        <p style="font-size: 12px; color: #9aa7b4; margin: 4px 0 12px; line-height: 1.5;">
+          载入后，Tiled 负责渲染地形、建筑、围栏和前景遮挡，并自动把 <code>collision</code> 层提取为空气墙；你可以在底图上继续摆出生点、刷怪、物资、撤离点和触发器。
+        </p>
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;">
+          <button
+            v-for="preset in PRESET_TILED_BACKDROPS"
+            :key="preset.url"
+            class="tb-btn"
+            :class="{ 'accent-blue': doc.tiledBackdrop === preset.url }"
+            style="text-align: left; justify-content: flex-start;"
+            :disabled="tiledBackdropLoading"
+            @click="applyTiledBackdropFromUrl(preset.url)"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 12px;">
+          <input
+            v-model="tiledBackdropUrlInput"
+            type="text"
+            placeholder="/assets/map/tiled/your_map.tmj"
+            style="flex: 1; padding: 6px 8px; background: #10161d; color: #e6edf3; border: 1px solid #2d3a48; border-radius: 4px; font-size: 12px;"
+          />
+          <button
+            class="tb-btn accent-green"
+            :disabled="tiledBackdropLoading"
+            @click="applyTiledBackdropFromUrl(tiledBackdropUrlInput)"
+          >
+            {{ tiledBackdropLoading ? '加载中...' : '载入路径' }}
+          </button>
+        </div>
+        <div style="display: flex; gap: 8px; justify-content: space-between; align-items: center;">
+          <button class="tb-btn" @click="showTiledBackdropModal = false; triggerImport();">
+            从本地选择 .tmj 文件
+          </button>
+          <button v-if="doc.tiledBackdrop" class="tb-btn" style="color: #f87171;" @click="clearTiledBackdrop">
+            清除当前底图
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tiled 传送门跨图连线弹窗 -->
+    <div v-if="showPortalLinksModal" class="modal-backdrop" @click.self="showPortalLinksModal = false">
+      <div class="modal-card" style="width: 580px; max-width: 94vw; max-height: 82vh; overflow-y: auto;">
+        <div class="modal-head">
+          <h3>传送门连线（Tiled portals 对象层）</h3>
+          <button class="tb-btn" @click="showPortalLinksModal = false">关闭</button>
+        </div>
+        <p style="font-size: 12px; color: #9aa7b4; margin: 4px 0 12px; line-height: 1.5;">
+          在 Tiled 里新建名为 <code>portals</code> 的对象层，在门口/路口画矩形并起个短名（如 <code>east_exit</code>）。在这里用下拉框把门连到任意另一张 <code>.tmj</code> 地图，<b>不会改动原 .tmj 文件</b>。
+        </p>
+
+        <div v-if="activeTiledPortals.length === 0" style="padding: 18px; text-align: center; color: #94a3b8; font-size: 13px; background: #0f141a; border: 1px dashed #2d3a48; border-radius: 6px;">
+          当前底图未检测到 <code>portals</code> 对象层。<br />
+          请先在 Tiled 中新增对象层 <code>portals</code> 并拉一个门框矩形，保存后重新载入底图。
+        </div>
+
+        <div v-else style="display: flex; flex-direction: column; gap: 10px;">
+          <div
+            v-for="pt in activeTiledPortals"
+            :key="pt.id"
+            style="padding: 10px 12px; background: #0f141a; border: 1px solid #2d3a48; border-radius: 6px; display: flex; flex-direction: column; gap: 8px;"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <strong style="color: #7dd3fc; font-size: 13px;">{{ pt.name }}</strong>
+              <span style="font-size: 11px; color: #64748b;">({{ pt.x }}, {{ pt.y }}) {{ pt.w }}×{{ pt.h }}</span>
+            </div>
+            <div style="display: grid; grid-template-columns: 1.4fr 1fr 0.9fr; gap: 8px;">
+              <label style="font-size: 11px; color: #9aa7b4; display: flex; flex-direction: column; gap: 4px;">
+                目标地图
+                <select
+                  :value="getPortalLink(pt.name)?.targetMapUrl ?? pt.targetMap ?? ''"
+                  style="padding: 5px; background: #161d26; color: #e6edf3; border: 1px solid #354456; border-radius: 4px; font-size: 12px;"
+                  @change="(e) => updatePortalLink(pt.name, { targetMapUrl: (e.target as HTMLSelectElement).value, targetPortalName: '' })"
+                >
+                  <option value="">（未连接）</option>
+                  <option v-for="m in STANDALONE_TILED_MAPS" :key="m.id" :value="m.url">
+                    {{ m.label }}（{{ m.cols }}×{{ m.rows }}）
+                  </option>
+                </select>
+              </label>
+              <label style="font-size: 11px; color: #9aa7b4; display: flex; flex-direction: column; gap: 4px;">
+                目标入口门名
+                <select
+                  :value="getPortalLink(pt.name)?.targetPortalName ?? pt.targetSpawn ?? ''"
+                  :disabled="!(getPortalLink(pt.name)?.targetMapUrl ?? pt.targetMap)"
+                  style="padding: 5px; background: #161d26; color: #e6edf3; border: 1px solid #354456; border-radius: 4px; font-size: 12px;"
+                  @change="(e) => updatePortalLink(pt.name, { targetMapUrl: getPortalLink(pt.name)?.targetMapUrl ?? pt.targetMap ?? '', targetPortalName: (e.target as HTMLSelectElement).value })"
+                >
+                  <option value="">（默认出生点）</option>
+                  <option
+                    v-for="tp in targetPortalOptionsMap[getPortalLink(pt.name)?.targetMapUrl ?? pt.targetMap ?? ''] ?? []"
+                    :key="tp.id"
+                    :value="tp.name"
+                  >
+                    {{ tp.name }}
+                  </option>
+                </select>
+              </label>
+              <label style="font-size: 11px; color: #9aa7b4; display: flex; flex-direction: column; gap: 4px;">
+                触发方式
+                <select
+                  :value="getPortalLink(pt.name)?.trigger ?? pt.trigger ?? 'interact'"
+                  style="padding: 5px; background: #161d26; color: #e6edf3; border: 1px solid #354456; border-radius: 4px; font-size: 12px;"
+                  @change="(e) => updatePortalLink(pt.name, { targetMapUrl: getPortalLink(pt.name)?.targetMapUrl ?? pt.targetMap ?? '', trigger: (e.target as HTMLSelectElement).value as 'touch' | 'interact' })"
+                >
+                  <option value="interact">按 E 进门</option>
+                  <option value="touch">踩到自动切</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -4111,7 +4938,9 @@ onUnmounted(() => {
   position: absolute;
   left: 10px;
   bottom: 10px;
+  z-index: 20;
   display: flex;
+  align-items: center;
   gap: 12px;
   background: rgba(12, 16, 22, 0.84);
   border: 1px solid #28323f;
@@ -4539,6 +5368,38 @@ onUnmounted(() => {
   border-color: #38bdf8;
   color: #e0f2fe;
 }
+.submode-row button {
+  white-space: nowrap;
+}
+.hud-zoom-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: auto;
+}
+.hz-btn {
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hz-btn:hover {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: #38bdf8;
+}
+.hz-val {
+  min-width: 36px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.me-expand-pill {
+  border-color: rgba(148, 163, 184, 0.4);
+  color: #93c5fd;
+}
 .me-browser-body .pal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4557,6 +5418,133 @@ onUnmounted(() => {
   white-space: nowrap;
   font-size: 11px;
   text-align: center;
+}
+.me-stamp-pill {
+  border-color: rgba(168, 85, 247, 0.55);
+  color: #d8b4fe;
+}
+.me-stamp-pill.active {
+  background: #7e22ce;
+  border-color: #c084fc;
+  color: #fff;
+}
+.stamp-back-btn {
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  text-align: left;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.14);
+  color: #bae6fd;
+  cursor: pointer;
+}
+.stamp-back-btn:hover {
+  background: rgba(14, 165, 233, 0.28);
+}
+.stamp-split-btn {
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  border-radius: 3px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(2, 132, 199, 0.28);
+  color: #e0f2fe;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.stamp-split-btn:hover {
+  background: #0284c7;
+  color: #fff;
+}
+.stamp-capture-btn {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px dashed rgba(192, 132, 252, 0.7);
+  background: rgba(126, 34, 206, 0.16);
+  color: #e9d5ff;
+  cursor: pointer;
+}
+.stamp-capture-btn.active {
+  background: #7e22ce;
+  border-style: solid;
+  color: #fff;
+}
+.stamp-custom-tag {
+  margin-left: 5px;
+  padding: 0 4px;
+  font-style: normal;
+  font-size: 10px;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+.stamp-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.stamp-del-btn {
+  padding: 0 4px;
+  font-size: 11px;
+  border: none;
+  border-radius: 3px;
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  cursor: pointer;
+}
+.stamp-del-btn:hover {
+  background: #ef4444;
+  color: #fff;
+}
+.stamp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stamp-card {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.stamp-card:hover {
+  border-color: #a855f7;
+  background: rgba(88, 28, 135, 0.28);
+}
+.stamp-card.selected {
+  border-color: #c084fc;
+  background: rgba(126, 34, 206, 0.35);
+}
+.stamp-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 3px;
+}
+.stamp-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f3e8ff;
+}
+.stamp-size {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(168, 85, 247, 0.25);
+  color: #d8b4fe;
+}
+.stamp-desc {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.35;
 }
 .me-anim-pill {
   border-color: rgba(245, 158, 11, 0.5);

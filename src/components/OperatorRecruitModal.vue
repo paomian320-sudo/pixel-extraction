@@ -138,7 +138,7 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
           <p class="sub">点击上方头像切换查看干员属性与技能；招募与技能升级永久保留，阵亡/失踪不会丢失。</p>
         </div>
         <div v-if="!props.embedded" class="header-right">
-          <span class="gold-pill">🪙 {{ store.roubles.toLocaleString() }}</span>
+          <span class="gold-pill">{{ store.roubles.toLocaleString() }}</span>
           <button type="button" class="close-btn" @click="emit('close')">关闭</button>
         </div>
       </header>
@@ -178,7 +178,7 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
                 <span class="op-name">{{ previewOp.name }}</span>
                 <span v-if="isSelected(previewOp)" class="badge active">出战中</span>
                 <span v-else-if="isUnlocked(previewOp)" class="badge owned">已招募</span>
-                <span v-else class="badge cost">🪙 {{ previewOp.recruitCost.toLocaleString() }}</span>
+                <span v-else class="badge cost">{{ previewOp.recruitCost.toLocaleString() }}</span>
               </div>
               <div class="op-title">{{ previewOp.title }}</div>
             </div>
@@ -216,10 +216,10 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
             <template v-if="isSelected(previewOp)">当前出战干员</template>
             <template v-else-if="isUnlocked(previewOp)">选择出战</template>
             <template v-else-if="store.roubles < previewOp.recruitCost">
-              金币不足（需要 🪙 {{ previewOp.recruitCost.toLocaleString() }}）
+              金币不足（需要 {{ previewOp.recruitCost.toLocaleString() }}）
             </template>
             <template v-else>
-              招募干员（🪙 {{ previewOp.recruitCost.toLocaleString() }}）
+              招募干员（{{ previewOp.recruitCost.toLocaleString() }}）
             </template>
           </button>
         </div>
@@ -311,7 +311,7 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
               class="cost-gold"
               :class="{ short: store.roubles < (getNextStep(confirmSkillSlot)?.goldCost ?? 0) }"
             >
-              🪙 {{ getNextStep(confirmSkillSlot)?.goldCost.toLocaleString() }}
+              {{ getNextStep(confirmSkillSlot)?.goldCost.toLocaleString() }}
             </span>
             <span
               v-for="m in getNextStep(confirmSkillSlot)?.materials"

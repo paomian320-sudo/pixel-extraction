@@ -1,0 +1,432 @@
+{
+  "type": "tileset",
+  "name": "residential-crossing",
+  "version": "1.10",
+  "tilewidth": 192,
+  "tileheight": 352,
+  "tilecount": 70,
+  "columns": 0,
+  "tiles": [
+    {
+      "id": 0,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_3_9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 1,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_3_15.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 2,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_2_6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 3,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Others_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 4,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 5,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_6_8.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 6,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Others_9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 7,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_1_10.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 8,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_4_7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 9,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_5_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 10,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_17.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 11,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Others_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 12,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_3_6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 13,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_2_12.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 14,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_3_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 15,
+      "image": "../../modern_exteriors/2_City_Terrains_Singles_32x32/ME_Singles_City_Terrains_32x32_Sidewalk_3_13.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 16,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_3.png",
+      "imagewidth": 96,
+      "imageheight": 352
+    },
+    {
+      "id": 17,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_45.png",
+      "imagewidth": 192,
+      "imageheight": 320
+    },
+    {
+      "id": 18,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_1.png",
+      "imagewidth": 32,
+      "imageheight": 352
+    },
+    {
+      "id": 19,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_4.png",
+      "imagewidth": 32,
+      "imageheight": 352
+    },
+    {
+      "id": 20,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Tree_13.png",
+      "imagewidth": 96,
+      "imageheight": 128
+    },
+    {
+      "id": 21,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Tree_12.png",
+      "imagewidth": 96,
+      "imageheight": 128
+    },
+    {
+      "id": 22,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Tree_10.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 23,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_11.png",
+      "imagewidth": 96,
+      "imageheight": 96
+    },
+    {
+      "id": 24,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Tree_11.png",
+      "imagewidth": 96,
+      "imageheight": 128
+    },
+    {
+      "id": 25,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Dumpster_5.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 26,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_28.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 27,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Light_5.png",
+      "imagewidth": 32,
+      "imageheight": 160
+    },
+    {
+      "id": 28,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_27.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 29,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Light_2.png",
+      "imagewidth": 32,
+      "imageheight": 160
+    },
+    {
+      "id": 30,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Bench_1.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 31,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_42.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 32,
+      "image": "../../modern_exteriors/6_Garage_Sales_Singles_32x32/ME_Singles_Garage_Sales_32x32_Air_Conditioner_Unit_3.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 33,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Street_Lamp_1.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 34,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_8.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 35,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Tree_2.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 36,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_36.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 37,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_13.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 38,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Barrel_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 39,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_32.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 40,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Manhole_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 41,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Drinking_Fountain_1.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 42,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Hydrant_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 43,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Trash_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 44,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_6.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 45,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 46,
+      "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Sign_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 47,
+      "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Fence_1_3.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 48,
+      "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Fence_1_8.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 49,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Trash_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 50,
+      "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Sign_2.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 51,
+      "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Fence_1_4.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 52,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Street_Lamp_3.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 53,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Lights_Off_Frontal_1.png",
+      "imagewidth": 32,
+      "imageheight": 128
+    },
+    {
+      "id": 54,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Sign_Modular_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 55,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Fence_1_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 56,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Trash_Pile_Props_6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 57,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Fence_1_10.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 58,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Fence_1_9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 59,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Fence_1_19.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 60,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Shrub_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 61,
+      "image": "../../modern_exteriors/4_Generic_Building_Singles_32x32/ME_Singles_Generic_Building_32x32_Condo_3_21.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 62,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Shrub_5.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 63,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Fence_1_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 64,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Sign_Modular_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 65,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Trash_Pile_Props_11.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 66,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Sign_Modular_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 67,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Sign_Modular_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 68,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Trash_5.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 69,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Traffic_Sign_Modular_7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    }
+  ],
+  "objectalignment": "bottomleft"
+}

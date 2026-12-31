@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type Phaser from 'phaser';
-import HideoutScreen from '@/components/HideoutScreen.vue';
+import HideoutHubHud from '@/components/HideoutHubHud.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import LoginModal from '@/components/LoginModal.vue';
 import RaidHud from '@/components/RaidHud.vue';
@@ -20,6 +20,7 @@ import { resolveCatastropheRaidMap, useGameStore } from '@/core/gameStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
 import { createDefaultCatastropheMap } from '@/data/catastrophe';
 import { createPhaserGame } from '@/game/createGame';
+import type { TimeOfDayId } from '@/game/map/timeOfDay';
 
 const MapEditor = SHOW_DEV_TOOLS
   ? defineAsyncComponent(() => import('@/components/MapEditor.vue'))
@@ -31,13 +32,55 @@ const showTitle = ref(true);
 const showEditor = ref(false);
 const dismissPortraitHint = ref(false);
 const customMapDoc = ref<MapDocument | null>(null);
+const selectedTimeOfDay = ref<TimeOfDayId>('noon');
+
+function handlePlayTiledMap(doc: MapDocument, timeOfDay: TimeOfDayId): void {
+  playtestOpts.value = null;
+  customMapDoc.value = doc;
+  selectedTimeOfDay.value = timeOfDay;
+  store.startRaid(false, 'wasteland_hunt');
+}
 const raidMapDoc = ref<MapDocument | null>(null);
 const playtestOpts = ref<PlaytestOptions | null>(null);
 const phaserContainer = ref<HTMLElement | null>(null);
+const hideoutContainer = ref<HTMLElement | null>(null);
 const raidLoading = ref(false);
 const raidReady = ref(false);
 let gameInstance: Phaser.Game | null = null;
+let hideoutGameInstance: Phaser.Game | null = null;
 let unbindFullscreen: (() => void) | null = null;
+
+const isHideoutHubActive = computed(
+  () => !showTitle.value && !(SHOW_DEV_TOOLS && auth.isAdmin && showEditor.value) && !store.inRaid
+);
+
+async function syncHideoutPhaser(active: boolean): Promise<void> {
+  if (active) {
+    await nextTick();
+    if (hideoutContainer.value && !hideoutGameInstance) {
+      hideoutGameInstance = createPhaserGame(
+        hideoutContainer.value,
+        store.loadout,
+        store.activeAmmoDef.ammoLevel ?? 1,
+        store.activeAmmoDef.shortName,
+        null,
+        0,
+        false,
+        store.selectedOperatorId,
+        null,
+        'noon',
+        'HideoutScene'
+      );
+    }
+  } else if (hideoutGameInstance) {
+    hideoutGameInstance.destroy(true);
+    hideoutGameInstance = null;
+  }
+}
+
+watch(isHideoutHubActive, (active) => {
+  void syncHideoutPhaser(active);
+});
 
 function handlePlaytestMap(doc: MapDocument, opts?: PlaytestOptions): void {
   customMapDoc.value = doc;
@@ -98,13 +141,15 @@ watch(
           pt ? pt.reserveAmmo : store.raidReserveAmmo,
           Boolean(pt?.godMode),
           store.selectedOperatorId,
-          store.getOperatorSkillLevels(store.selectedOperatorId)
+          store.getOperatorSkillLevels(store.selectedOperatorId),
+          selectedTimeOfDay.value
         );
       }
     } else {
       customMapDoc.value = null;
       raidMapDoc.value = null;
       playtestOpts.value = null;
+      selectedTimeOfDay.value = 'noon';
       raidLoading.value = false;
       raidReady.value = false;
       if (gameInstance) {
@@ -119,6 +164,9 @@ watch(
 
 onMounted(() => {
   void auth.initAuth();
+  if (isHideoutHubActive.value) {
+    void syncHideoutPhaser(true);
+  }
   if (store.inRaid && !gameInstance) {
     void nextTick().then(() => {
       if (phaserContainer.value && !gameInstance) {
@@ -141,6 +189,7 @@ onMounted(() => {
   unbindFullscreen = onFullscreenChange(() => {
     requestAnimationFrame(() => {
       if (gameInstance) gameInstance.scale.refresh();
+      if (hideoutGameInstance) hideoutGameInstance.scale.refresh();
     });
   });
 });
@@ -153,6 +202,10 @@ onUnmounted(() => {
   if (gameInstance) {
     gameInstance.destroy(true);
     gameInstance = null;
+  }
+  if (hideoutGameInstance) {
+    hideoutGameInstance.destroy(true);
+    hideoutGameInstance = null;
   }
 });
 </script>
@@ -169,11 +222,14 @@ onUnmounted(() => {
     @close="showEditor = false"
     @playtest="handlePlaytestMap"
   />
-  <HideoutScreen
-    v-else-if="!store.inRaid"
-    @back-title="showTitle = true"
-    @open-editor="SHOW_DEV_TOOLS && auth.isAdmin && (showEditor = true)"
-  />
+  <div v-else-if="!store.inRaid" class="raid-viewport">
+    <div ref="hideoutContainer" class="phaser-host"></div>
+    <HideoutHubHud
+      @back-title="showTitle = true"
+      @open-editor="SHOW_DEV_TOOLS && auth.isAdmin && (showEditor = true)"
+      @play-tiled="handlePlayTiledMap"
+    />
+  </div>
 
   <div v-else class="raid-viewport">
     <div ref="phaserContainer" class="phaser-host"></div>
@@ -196,7 +252,7 @@ onUnmounted(() => {
   <!-- 手机竖屏横置提示 -->
   <div v-if="!dismissPortraitHint" class="portrait-lock-overlay">
     <div class="portrait-card">
-      <div class="portrait-icon">📱↻</div>
+      <div class="portrait-icon">↻</div>
       <div class="portrait-title">ISAC // 建议横屏游玩</div>
       <div class="portrait-desc">请将设备旋转至横向，以获得最佳双摇杆战斗与背包操作视野。</div>
       <button type="button" class="portrait-dismiss" @click="dismissPortraitHint = true">
@@ -219,6 +275,10 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   touch-action: none;
+}
+.phaser-host :deep(canvas) {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 .portrait-lock-overlay {
   display: none;

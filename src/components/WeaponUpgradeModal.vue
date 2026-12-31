@@ -578,7 +578,7 @@ const statRows = computed<StatBarRow[]>(() => {
     {
       key: 'val',
       label: '单件估值',
-      curText: `🪙${def.baseValue.toLocaleString()}`,
+      curText: `${def.baseValue.toLocaleString()}`,
       nextText: '',
       curPct: Math.min(100, Math.round((Math.log10(Math.max(100, def.baseValue)) / 6) * 100)),
       nextPct: 0,
@@ -587,7 +587,7 @@ const statRows = computed<StatBarRow[]>(() => {
     {
       key: 'perCell',
       label: '单格价值',
-      curText: `🪙${perCell.toLocaleString()} / 格`,
+      curText: `${perCell.toLocaleString()} / 格`,
       nextText: '',
       curPct: Math.min(100, Math.round((Math.log10(Math.max(100, perCell)) / 5.5) * 100)),
       nextPct: 0,
@@ -624,8 +624,8 @@ const statRows = computed<StatBarRow[]>(() => {
             </div>
             <div class="weapon-sub">{{ itemDef.description }}</div>
             <div v-if="isWeapon && upgradeConfig" class="invest-row">
-              <span>已投入改装：🪙{{ investedCost.toLocaleString() }}</span>
-              <span>满改：🪙{{ totalMaxCost.toLocaleString() }}</span>
+              <span>已投入改装：{{ investedCost.toLocaleString() }}</span>
+              <span>满改：{{ totalMaxCost.toLocaleString() }}</span>
             </div>
           </div>
         </section>
@@ -634,7 +634,7 @@ const statRows = computed<StatBarRow[]>(() => {
         <section class="quad-box box-actions">
           <div class="actions-head">
             <span class="box-tag">操作面板</span>
-            <span class="rouble-pill">🪙 {{ store.roubles.toLocaleString() }}</span>
+            <span class="rouble-pill">{{ store.roubles.toLocaleString() }}</span>
           </div>
           <div class="action-buttons">
             <button
@@ -693,14 +693,14 @@ const statRows = computed<StatBarRow[]>(() => {
               :disabled="store.roubles < WEAPON_AFFIX_CONFIG.rerollCostRoubles"
               @click="handleRerollAffixes"
             >
-              🎲 洗练词条 (🪙{{ WEAPON_AFFIX_CONFIG.rerollCostRoubles.toLocaleString() }})
+              洗练词条 ({{ WEAPON_AFFIX_CONFIG.rerollCostRoubles.toLocaleString() }})
             </button>
             <button
               v-if="props.location !== 'equipped'"
               class="op-btn op-sell"
               @click="handleSellStack"
             >
-              {{ itemInstance.quantity > 1 ? '整组出售' : '出售物品' }} (+🪙{{
+              {{ itemInstance.quantity > 1 ? '整组出售' : '出售物品' }} (+{{
                 stackSellPrice.toLocaleString()
               }})
             </button>
@@ -872,7 +872,7 @@ const statRows = computed<StatBarRow[]>(() => {
                   @mouseleave="hoverTarget = null"
                   @click="doUpgrade(dim)"
                 >
-                  🪙{{ upgradeConfig.dimensions[dim].costs[nextLevelIdx(dim)].toLocaleString() }}
+                  {{ upgradeConfig.dimensions[dim].costs[nextLevelIdx(dim)].toLocaleString() }}
                 </button>
                 <span v-else class="max-badge">MAX</span>
               </div>
@@ -913,7 +913,7 @@ const statRows = computed<StatBarRow[]>(() => {
                   @mouseleave="hoverTarget = null"
                   @click="doUpgrade('special')"
                 >
-                  🪙{{ upgradeConfig.special.cost.toLocaleString() }}
+                  {{ upgradeConfig.special.cost.toLocaleString() }}
                 </button>
                 <span v-else class="max-badge">已解锁</span>
               </div>

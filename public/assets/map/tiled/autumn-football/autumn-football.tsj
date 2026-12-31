@@ -1,0 +1,144 @@
+{
+  "type": "tileset",
+  "name": "autumn-football",
+  "version": "1.10",
+  "tilewidth": 384,
+  "tileheight": 576,
+  "tilecount": 22,
+  "columns": 0,
+  "tiles": [
+    {
+      "id": 0,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_22.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 1,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Soccer_Court_2.png",
+      "imagewidth": 384,
+      "imageheight": 576
+    },
+    {
+      "id": 2,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_166.png",
+      "imagewidth": 160,
+      "imageheight": 192
+    },
+    {
+      "id": 3,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Soccer_Net_2.png",
+      "imagewidth": 128,
+      "imageheight": 96
+    },
+    {
+      "id": 4,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Soccer_Net_3.png",
+      "imagewidth": 128,
+      "imageheight": 96
+    },
+    {
+      "id": 5,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stands_2.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 6,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stands_3.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 7,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stadium_Light_4.png",
+      "imagewidth": 32,
+      "imageheight": 160
+    },
+    {
+      "id": 8,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stadium_Light_2.png",
+      "imagewidth": 64,
+      "imageheight": 160
+    },
+    {
+      "id": 9,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_91.png",
+      "imagewidth": 128,
+      "imageheight": 128
+    },
+    {
+      "id": 10,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Bench_4.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 11,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stadium_Light_3.png",
+      "imagewidth": 32,
+      "imageheight": 160
+    },
+    {
+      "id": 12,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_179.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 13,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_332.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 14,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_344.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 15,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Sprout_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 16,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_329.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 17,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Sprout_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 18,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Soccer_Ball_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 19,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Shrub_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 20,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Soccer_Ball_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 21,
+      "image": "../../modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Shrub_5.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    }
+  ],
+  "objectalignment": "bottomleft"
+}

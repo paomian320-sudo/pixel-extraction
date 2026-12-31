@@ -111,7 +111,7 @@ async function handleJoin(code?: string): Promise<void> {
         <div class="members-list">
           <div v-for="m in mp.currentRoom.members" :key="m.userId" class="member-row">
             <span class="m-name">
-              {{ m.userId === mp.currentRoom.hostId ? '👑 ' : '👤 ' }}{{ m.username }}
+              {{ m.userId === mp.currentRoom.hostId ? '' : '' }}{{ m.username }}
               <em v-if="m.userId === auth.user?.id" class="me-tag">(我)</em>
             </span>
             <span class="m-status" :class="{ ready: m.ready || m.userId === mp.currentRoom.hostId }">
@@ -138,7 +138,7 @@ async function handleJoin(code?: string): Promise<void> {
               class="btn start-btn"
               @click="mp.startRoom()"
             >
-              🚀 开始 PVPVE 部署
+              开始 PVPVE 部署
             </button>
           </div>
         </div>

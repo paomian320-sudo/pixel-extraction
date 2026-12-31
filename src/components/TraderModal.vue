@@ -142,7 +142,7 @@ const selectedBallistics = computed(() => {
           <h2>{{ props.embedded ? '黑市商店' : '黑市交易行' }}</h2>
         </div>
         <div class="head-right">
-          <span v-if="!props.embedded" class="balance">🪙 {{ store.roubles.toLocaleString() }}</span>
+          <span v-if="!props.embedded" class="balance">{{ store.roubles.toLocaleString() }}</span>
           <span v-else class="drag-tip">拖入售出 · 拖出购买</span>
           <button class="close-btn" @click="emit('close')">{{ props.embedded ? '返回整备' : '关闭' }}</button>
         </div>
@@ -208,7 +208,7 @@ const selectedBallistics = computed(() => {
                   }}
                 </div>
               </div>
-              <div class="c-price">🪙 {{ def.baseValue.toLocaleString() }}</div>
+              <div class="c-price">{{ def.baseValue.toLocaleString() }}</div>
             </div>
           </div>
         </section>
@@ -372,7 +372,7 @@ const selectedBallistics = computed(() => {
             :disabled="store.roubles < selectedDef.baseValue"
             @click="store.buyItem(selectedDef.id)"
           >
-            购买商品 · 🪙 {{ selectedDef.baseValue.toLocaleString() }}
+            购买商品 · {{ selectedDef.baseValue.toLocaleString() }}
           </button>
         </aside>
       </div>

@@ -1,0 +1,312 @@
+{
+  "type": "tileset",
+  "name": "park-basketball",
+  "version": "1.10",
+  "tilewidth": 416,
+  "tileheight": 512,
+  "tilecount": 50,
+  "columns": 0,
+  "tiles": [
+    {
+      "id": 0,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_22.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 1,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_10.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 2,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 3,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 4,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_21.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 5,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_8.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 6,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_20.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 7,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_13.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 8,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_16.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 9,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_15.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 10,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_17.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 11,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 12,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_12.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 13,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_11.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 14,
+      "image": "../../modern_exteriors/1_Terrains_and_Fences_Singles_32x32/ME_Singles_Terrains_and_Fences_32x32_Grass_1_6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 15,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Basketball_Court_8.png",
+      "imagewidth": 416,
+      "imageheight": 512
+    },
+    {
+      "id": 16,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_157.png",
+      "imagewidth": 160,
+      "imageheight": 192
+    },
+    {
+      "id": 17,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Wall_Modular_5.png",
+      "imagewidth": 256,
+      "imageheight": 160
+    },
+    {
+      "id": 18,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stands_2.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 19,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_212.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 20,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Wall_Modular_9.png",
+      "imagewidth": 64,
+      "imageheight": 160
+    },
+    {
+      "id": 21,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_49.png",
+      "imagewidth": 128,
+      "imageheight": 128
+    },
+    {
+      "id": 22,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Basketball_Net_1.png",
+      "imagewidth": 96,
+      "imageheight": 128
+    },
+    {
+      "id": 23,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stands_3.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 24,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stadium_Light_1.png",
+      "imagewidth": 64,
+      "imageheight": 160
+    },
+    {
+      "id": 25,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_213.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 26,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_207.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 27,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_170.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 28,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Bench_4.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 29,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_254.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 30,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stadium_Light_3.png",
+      "imagewidth": 32,
+      "imageheight": 160
+    },
+    {
+      "id": 31,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Stadium_Light_4.png",
+      "imagewidth": 32,
+      "imageheight": 160
+    },
+    {
+      "id": 32,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Wall_Modular_6.png",
+      "imagewidth": 64,
+      "imageheight": 160
+    },
+    {
+      "id": 33,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Wall_Modular_4.png",
+      "imagewidth": 96,
+      "imageheight": 160
+    },
+    {
+      "id": 34,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Wall_Modular_3.png",
+      "imagewidth": 64,
+      "imageheight": 192
+    },
+    {
+      "id": 35,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Rock_7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 36,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Rock_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 37,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Sprout_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 38,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Mushrooms_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 39,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Mushrooms_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 40,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Sprout_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 41,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Mushrooms_6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 42,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Sprout_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 43,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Basketball_Ball_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 44,
+      "image": "../../modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Basketball_Ball_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 45,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Sprout_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 46,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Dead_Stick_9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 47,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Dead_Stick_11.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 48,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Dead_Stick_10.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 49,
+      "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_Dead_Stick_8.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    }
+  ],
+  "objectalignment": "bottomleft"
+}

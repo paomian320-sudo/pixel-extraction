@@ -17,6 +17,11 @@ export class BootScene extends Phaser.Scene {
       frameHeight: 96,
     });
     this.load.image('operator_genzi_avatar', '/assets/sprites/operator_genzi_avatar.png');
+    // LimeZu 官方 32x64 四方向角色精灵表（24列x3行 = 768x192）
+    this.load.spritesheet('limezu_scout_1', '/assets/characters/limezu/limezu_scout_1_sheet.png', { frameWidth: 32, frameHeight: 64 });
+    this.load.spritesheet('limezu_soldier_1', '/assets/characters/limezu/custom_soldier_01.png', { frameWidth: 32, frameHeight: 64 });
+    this.load.spritesheet('limezu_scout_sniper', '/assets/characters/limezu/custom_scout_sniper.png', { frameWidth: 32, frameHeight: 64 });
+    this.load.spritesheet('limezu_zombie_1', '/assets/characters/limezu/limezu_zombie_1.png', { frameWidth: 32, frameHeight: 64 });
     this.load.image('enemy', '/assets/sprites/enemy.png');
     this.load.spritesheet('enemy_walk_sheet', '/assets/sprites/enemy_walk_sheet.png', {
       frameWidth: 96,
@@ -234,6 +239,18 @@ export class BootScene extends Phaser.Scene {
     // Old container sprites removed; keep loot_bag for enemy death drops.
     this.load.image('loot_bag', '/assets/map/containers/loot_bag.png');
 
+    // 安全屋室内图集（LimeZu Modern Interiors）
+    this.load.spritesheet('hideout_floors', '/assets/map/tilesets_interiors/Room_Builder_Floors_32x32.png', {
+      frameWidth: 32,
+      frameHeight: 32,
+    });
+    this.load.spritesheet('hideout_walls', '/assets/map/tilesets_interiors/Room_Builder_Walls_32x32.png', {
+      frameWidth: 32,
+      frameHeight: 32,
+    });
+    this.load.image('hideout_range', '/assets/map/tilesets_interiors/25_Shooting_Range_32x32.png');
+    this.load.image('hideout_office', '/assets/map/tilesets_interiors/Room_Builder_Office_32x32.png');
+
     // 预加载所有物品图标，用于局内地面直接展示对应物品贴图
     const loadedItemIcons = new Set<string>();
     for (const def of Object.values(ITEM_CATALOG)) {
@@ -246,7 +263,9 @@ export class BootScene extends Phaser.Scene {
   create(): void {
     this.createProceduralTextures();
     this.registerMilitiaAnims();
-    this.scene.start('RaidScene');
+    const targetScene =
+      this.registry.get('initialScene') === 'HideoutScene' ? 'HideoutScene' : 'RaidScene';
+    this.scene.start(targetScene);
   }
 
   private registerMilitiaAnims(): void {

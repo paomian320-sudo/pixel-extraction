@@ -38,7 +38,7 @@ function handleResetProfile(): void {
 
     <div class="title-card">
       <div v-if="store.miaNotice" class="mia-banner">
-        <span>⚠️ {{ store.miaNotice }}</span>
+        <span>{{ store.miaNotice }}</span>
         <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
       </div>
 
@@ -46,7 +46,7 @@ function handleResetProfile(): void {
         <span class="status-dot"></span>
         <span>WASTELAND EXTRACTION // SECTOR-00 ONLINE</span>
         <span v-if="auth.isLoggedIn" class="auth-pill">
-          {{ auth.isAdmin ? '👑 管理员' : '👤 干员' }}: {{ auth.user?.username }}
+          {{ auth.isAdmin ? '管理员' : '干员' }}: {{ auth.user?.username }}
           <button type="button" class="auth-logout" @click="auth.logout()">切换账号</button>
         </span>
       </div>
@@ -62,11 +62,11 @@ function handleResetProfile(): void {
           <div class="profile-stats">
             <div class="p-stat">
               <span class="p-lbl">金币余额</span>
-              <span class="p-val gold">🪙 {{ store.roubles.toLocaleString() }}</span>
+              <span class="p-val gold">{{ store.roubles.toLocaleString() }}</span>
             </div>
             <div class="p-stat">
               <span class="p-lbl">仓库资产</span>
-              <span class="p-val">🪙 {{ store.stashValue.toLocaleString() }}</span>
+              <span class="p-val">{{ store.stashValue.toLocaleString() }}</span>
             </div>
             <div class="p-stat">
               <span class="p-lbl">已完成任务</span>
@@ -88,10 +88,10 @@ function handleResetProfile(): void {
           进入整备仓库 // ENTER HIDEOUT
         </button>
         <button v-if="auth.isAdmin" class="sec-btn admin-btn" @click="showAdminModal = true">
-          👑 管理员后台
+          管理员后台
         </button>
         <button v-if="SHOW_DEV_TOOLS && auth.isAdmin" class="sec-btn" @click="showConfigModal = true">
-          ⚙️ 配置设置
+          配置设置
         </button>
         <button class="sec-btn" @click="showControls = !showControls">
           {{ showControls ? '收起操作指南' : '操作指南' }}
@@ -273,9 +273,10 @@ function handleResetProfile(): void {
 .title-operator {
   width: 96px;
   height: 96px;
-  background-image: url('/assets/sprites/operator_base_sheet.png');
-  background-position: 0 0;
-  background-size: 384px 96px;
+  background-image: url('/assets/characters/limezu/stand_scout_1.png');
+  background-position: center center;
+  background-size: contain;
+  background-repeat: no-repeat;
   transform: scale(1.25);
   animation: titleBreath 2s ease-in-out infinite;
 }

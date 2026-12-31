@@ -19,6 +19,9 @@ export class CharacterRig extends Phaser.GameObjects.Container {
   private slashOffset = 0;
   private baseSheetKey = 'operator_base_sheet';
   private walkAnimKey = 'operator_walk';
+  private isLimezu = false;
+  private lastDir: 'right' | 'up' | 'left' | 'down' = 'down';
+  private currentAnimKey = '';
 
   constructor(
     scene: Phaser.Scene,
@@ -31,16 +34,20 @@ export class CharacterRig extends Phaser.GameObjects.Container {
     super(scene, x, y);
     this.baseSheetKey = scene.textures.exists(baseSheetKey) ? baseSheetKey : 'operator_base_sheet';
     this.walkAnimKey = walkAnimKey;
+    this.isLimezu = this.baseSheetKey.startsWith('limezu_');
 
-    this.shadow = scene.add.ellipse(0, 38, 42, 14, 0x000000, 0.35);
+    this.shadow = scene.add.ellipse(0, this.isLimezu ? 4 : 38, this.isLimezu ? 28 : 42, this.isLimezu ? 10 : 14, 0x000000, 0.35);
     this.backpackSprite = scene.add.image(-14, 4, 'gear_bag_tactical').setVisible(false);
-    this.baseSprite = scene.add.sprite(0, 0, this.baseSheetKey, 0);
+    this.baseSprite = scene.add.sprite(0, this.isLimezu ? 6 : 0, this.baseSheetKey, this.isLimezu ? 3 : 0);
+    if (this.isLimezu) {
+      this.baseSprite.setOrigin(0.5, 0.92).setScale(1.32);
+    }
     this.armorSprite = scene.add.image(0, 0, 'gear_armor_kevlar').setVisible(false);
     this.helmetSprite = scene.add.image(0, 0, 'gear_helmet_tactical').setVisible(false);
     this.weaponSprite = scene.add.image(14, 6, 'weapon_pistol').setVisible(false);
     this.handGrip = scene.add
-      .rectangle(14, 6, 6, 6, 0xe8b48a, 1)
-      .setStrokeStyle(1.5, 0x1e1815, 1);
+      .rectangle(14, 6, this.isLimezu ? 5 : 6, this.isLimezu ? 5 : 6, 0xf2c6a0, 1)
+      .setStrokeStyle(1, 0x2c2430, 1);
 
     this.add([
       this.shadow,
@@ -60,11 +67,51 @@ export class CharacterRig extends Phaser.GameObjects.Container {
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setCollideWorldBounds(true);
-    body.setSize(34, 22);
-    body.setOffset(-17, 22);
+    if (this.isLimezu) {
+      body.setSize(24, 16);
+      body.setOffset(-12, -8);
+    } else {
+      body.setSize(34, 22);
+      body.setOffset(-17, 22);
+    }
   }
 
   private ensureAnimations(scene: Phaser.Scene): void {
+    if (this.isLimezu) {
+      const dirs: { name: 'right' | 'up' | 'left' | 'down'; idleStart: number; walkStart: number }[] = [
+        { name: 'right', idleStart: 24, walkStart: 48 },
+        { name: 'up', idleStart: 30, walkStart: 54 },
+        { name: 'left', idleStart: 36, walkStart: 60 },
+        { name: 'down', idleStart: 42, walkStart: 66 },
+      ];
+      for (const d of dirs) {
+        const idleKey = `${this.baseSheetKey}_idle_${d.name}`;
+        const walkKey = `${this.baseSheetKey}_walk_${d.name}`;
+        if (!scene.anims.exists(idleKey)) {
+          scene.anims.create({
+            key: idleKey,
+            frames: scene.anims.generateFrameNumbers(this.baseSheetKey, {
+              start: d.idleStart,
+              end: d.idleStart + 5,
+            }),
+            frameRate: 6,
+            repeat: -1,
+          });
+        }
+        if (!scene.anims.exists(walkKey)) {
+          scene.anims.create({
+            key: walkKey,
+            frames: scene.anims.generateFrameNumbers(this.baseSheetKey, {
+              start: d.walkStart,
+              end: d.walkStart + 5,
+            }),
+            frameRate: 10,
+            repeat: -1,
+          });
+        }
+      }
+      return;
+    }
     if (!scene.anims.exists('operator_walk')) {
       scene.anims.create({
         key: 'operator_walk',
@@ -92,7 +139,12 @@ export class CharacterRig extends Phaser.GameObjects.Container {
   }
 
   setLoadout(loadout: EquipmentLoadout): void {
-    if (loadout.body) {
+    if (this.isLimezu) {
+      // LimeZu 角色自带帽子/服装/背包，隐藏旧版叠加贴图以免穿帮
+      this.armorSprite.setVisible(false);
+      this.helmetSprite.setVisible(false);
+      this.backpackSprite.setVisible(false);
+    } else if (loadout.body) {
       const def = getItemDef(loadout.body);
       if (def.rigVisual) {
         this.armorBaseScale = def.rigVisual.scale ?? 1;
@@ -105,7 +157,7 @@ export class CharacterRig extends Phaser.GameObjects.Container {
       this.armorSprite.setVisible(false);
     }
 
-    if (loadout.head) {
+    if (!this.isLimezu && loadout.head) {
       const def = getItemDef(loadout.head);
       if (def.rigVisual) {
         this.helmetSprite
@@ -118,7 +170,7 @@ export class CharacterRig extends Phaser.GameObjects.Container {
       this.helmetSprite.setVisible(false);
     }
 
-    if (loadout.backpack) {
+    if (!this.isLimezu && loadout.backpack) {
       const def = getItemDef(loadout.backpack);
       if (def.rigVisual) {
         this.backpackSprite
@@ -174,6 +226,40 @@ export class CharacterRig extends Phaser.GameObjects.Container {
   }
 
   updateRig(time: number, moving: boolean, aimAngleRad: number): void {
+    if (this.isLimezu) {
+      this.setDepth(this.y);
+      const ax = Math.cos(aimAngleRad);
+      const ay = Math.sin(aimAngleRad);
+      let dir: 'right' | 'up' | 'left' | 'down' = this.lastDir;
+      if (Math.abs(ax) > Math.abs(ay)) {
+        dir = ax >= 0 ? 'right' : 'left';
+      } else {
+        dir = ay >= 0 ? 'down' : 'up';
+      }
+      this.lastDir = dir;
+      this.facingLeft = ax < 0;
+
+      const desiredAnim = `${this.baseSheetKey}_${moving ? 'walk' : 'idle'}_${dir}`;
+      if (this.currentAnimKey !== desiredAnim && this.scene.anims.exists(desiredAnim)) {
+        this.currentAnimKey = desiredAnim;
+        this.baseSprite.play(desiredAnim, true);
+      }
+      this.baseSprite.setFlipX(false);
+
+      this.recoilOffset = Phaser.Math.Linear(this.recoilOffset, 0, 0.28);
+      this.slashOffset = Phaser.Math.Linear(this.slashOffset, 0, 0.24);
+      const sideX = this.facingLeft ? -6 : 6;
+      const reach = Math.max(4, this.weaponHandReach - 2) + this.slashOffset - this.recoilOffset;
+      const wx = sideX + ax * reach;
+      const wy = -12 + ay * reach;
+
+      this.weaponSprite.setPosition(wx, wy);
+      this.weaponSprite.setFlipY(this.facingLeft);
+      this.weaponSprite.setRotation(aimAngleRad + (this.slashOffset > 1 ? 0.45 : 0));
+      this.handGrip.setPosition(wx, wy + 1);
+      return;
+    }
+
     this.setDepth(this.y + 40);
 
     // Walk vs Idle animation

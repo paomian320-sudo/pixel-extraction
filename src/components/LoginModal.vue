@@ -118,7 +118,7 @@ async function quickLogin(u: string, p: string): Promise<void> {
           :disabled="auth.authLoading"
           @click="quickLogin('admin', 'admin123')"
         >
-          👑 管理员 (admin)
+          管理员 (admin)
         </button>
         <button
           type="button"
@@ -126,7 +126,7 @@ async function quickLogin(u: string, p: string): Promise<void> {
           :disabled="auth.authLoading"
           @click="quickLogin('player1', '123456')"
         >
-          🎖️ 玩家 (player1)
+          玩家 (player1)
         </button>
       </div>
     </div>

@@ -1,0 +1,1434 @@
+{
+  "type": "tileset",
+  "name": "graffiti-metro",
+  "version": "1.10",
+  "tilewidth": 576,
+  "tileheight": 192,
+  "tilecount": 237,
+  "columns": 0,
+  "tiles": [
+    {
+      "id": 0,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-16-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 1,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-23-161.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 2,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-27-161.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 3,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-1-158.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 4,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-12.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 5,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-13-13.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 6,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-12-43.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 7,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-18-115.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 8,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-15-12.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 9,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-30-113.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 10,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-10-13.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 11,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-12-9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 12,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-11.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 13,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-21-136.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 14,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-4-9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 15,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-13-10.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 16,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-24-138.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 17,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-3-126.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 18,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-11-2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 19,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-1-160.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 20,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-11-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 21,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-22-39.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 22,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-29-69.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 23,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-28-113.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 24,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-9-74.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 25,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-28-112.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 26,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-24-43.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 27,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-73.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 28,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-3-148.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 29,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-11-71.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 30,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-6-43.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 31,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-24-135.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 32,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-20-43.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 33,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-30-43.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 34,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-19-181.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 35,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-27-73.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 36,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-0.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 37,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-16-0.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 38,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 39,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-4-8.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 40,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-4-7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 41,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-5.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 42,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-16-5.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 43,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-15-4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 44,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-11-135.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 45,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-14-135.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 46,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-174.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 47,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-19-179.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 48,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-21-184.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 49,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-12-83.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 50,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-6-15.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 51,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-4-126.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 52,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-4-14.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 53,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-13-84.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 54,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-5-84.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 55,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-16-126.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 56,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-7-151.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 57,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-12-157.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 58,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-2-150.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 59,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-11-39.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 60,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-11-70.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 61,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-2-43.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 62,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-9-105.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 63,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-14-162.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 64,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-19-115.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 65,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-15-162.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 66,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-2-155.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 67,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-0-158.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 68,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-6-16.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 69,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-7-158.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 70,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-16-88.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 71,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-7-159.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 72,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-0-159.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 73,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-10-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 74,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-12-15.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 75,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-13-15.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 76,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-13-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 77,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-22-40.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 78,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-10-3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 79,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-1-84.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 80,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-15-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 81,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-28-71.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 82,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-6-71.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 83,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-17-3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 84,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-22-70.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 85,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-3-90.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 86,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-30-146.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 87,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-27-136.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 88,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-30-133.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 89,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-21-96.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 90,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-24-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 91,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-25-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 92,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-24-140.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 93,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-24-149.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 94,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-16-67.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 95,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-8-97.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 96,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-19-75.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 97,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-10-97.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 98,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-19-97.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 99,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-2-97.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 100,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-18-174.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 101,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-7-15.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 102,
+      "image": "terrain/20_Subway_and_Train_Station_32x32-11-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 103,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Example_Graffiti_Train.png",
+      "imagewidth": 576,
+      "imageheight": 128
+    },
+    {
+      "id": 104,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Exterior_Train_White_Middle.png",
+      "imagewidth": 288,
+      "imageheight": 128
+    },
+    {
+      "id": 105,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Exterior_Train_White_Right.png",
+      "imagewidth": 224,
+      "imageheight": 128
+    },
+    {
+      "id": 106,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Drink_Machine_Front.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 107,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Stairs_1.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 108,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Elevator_Closed_Lights_Off.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 109,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Frog_Dirty_Graffiti.png",
+      "imagewidth": 96,
+      "imageheight": 96
+    },
+    {
+      "id": 110,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Drink_Machine_Right.png",
+      "imagewidth": 32,
+      "imageheight": 128
+    },
+    {
+      "id": 111,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Flower_Graffiti.png",
+      "imagewidth": 96,
+      "imageheight": 96
+    },
+    {
+      "id": 112,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Guitar_Case_Money.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 113,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Elevator_Closed_Lights_Down.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 114,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Coffee_Machine_Front.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 115,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Green_Door.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 116,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Example_Brown_Rail_Modular_Horizontal.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 117,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Turnstile_Closed.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 118,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Brown_Rail_Broken_Horizontal.png",
+      "imagewidth": 128,
+      "imageheight": 64
+    },
+    {
+      "id": 119,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Angry_Face_Graffiti.png",
+      "imagewidth": 96,
+      "imageheight": 64
+    },
+    {
+      "id": 120,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Stairs_Small.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 121,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Control_Big_Monitor.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 122,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Three_Seats_Grey_Bench_Frontal_2.png",
+      "imagewidth": 96,
+      "imageheight": 32
+    },
+    {
+      "id": 123,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Example_Brown_Rail_Crossing.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 124,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_White_Writing_Graffiti.png",
+      "imagewidth": 96,
+      "imageheight": 64
+    },
+    {
+      "id": 125,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Coffee_Machine_Right.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 126,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Control_Box.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 127,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Black_Single_Wait_Seat_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 128,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_ Double_Wood_Board.png",
+      "imagewidth": 64,
+      "imageheight": 128
+    },
+    {
+      "id": 129,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Two_Seats_Black_Bench_Lateral_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 130,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Two_Seats_Black_Bench_Lateral_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 131,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Two_Seats_Grey_Bench_Lateral_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 132,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Brown_Rail_Middle_Horizontal_Bottom_Modular.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 133,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Coffee_Machine_Left.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 134,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_ Stairs_Base_Structure_2.png",
+      "imagewidth": 96,
+      "imageheight": 64
+    },
+    {
+      "id": 135,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Orange_Single_Wait_Seat_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 136,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Red_Writing_Graffiti.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 137,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Binary_Edge_Middle_Modular_Horizontal_Up_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 138,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_1_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 139,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_2_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 140,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_3_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 141,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_4_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 142,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_5_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 143,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_6_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 144,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_7_Vers_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 145,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_8_Vers_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 146,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_2_Vers_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 147,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Binary_Edge_Middle_Modular_Horizontal_Up_Light_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 148,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_3_Vers_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 149,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Example_Crack_5.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 150,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Green_Purple_Writing_Graffiti.png",
+      "imagewidth": 96,
+      "imageheight": 32
+    },
+    {
+      "id": 151,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Plant_Vase_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 152,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Angry_Grey_Face_Graffiti.png",
+      "imagewidth": 128,
+      "imageheight": 96
+    },
+    {
+      "id": 153,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lilac_Tile_4_Vers_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 154,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Red_Mattress.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 155,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Control_Small_Monitor.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 156,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_White_Tile_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 157,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Three_Seats_Grey_Bench_Frontal_1.png",
+      "imagewidth": 96,
+      "imageheight": 32
+    },
+    {
+      "id": 158,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Binary_Edge_Middle_Modular_Horizontal_Down_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 159,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Example_Crack_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 160,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Drink_Machine_Left.png",
+      "imagewidth": 32,
+      "imageheight": 128
+    },
+    {
+      "id": 161,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Writing_Graffiti_1.png",
+      "imagewidth": 160,
+      "imageheight": 96
+    },
+    {
+      "id": 162,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Brown_Tube.png",
+      "imagewidth": 32,
+      "imageheight": 128
+    },
+    {
+      "id": 163,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Green_Main_Support.png",
+      "imagewidth": 192,
+      "imageheight": 96
+    },
+    {
+      "id": 164,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Big_Pillar.png",
+      "imagewidth": 32,
+      "imageheight": 160
+    },
+    {
+      "id": 165,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Three_Seats_Black_Bench_Lateral_2.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 166,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Three_Seats_Black_Bench_Frontal_1.png",
+      "imagewidth": 96,
+      "imageheight": 32
+    },
+    {
+      "id": 167,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Control_PC.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 168,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Two_Seats_Green_Bench_Lateral_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 169,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Binary_Edge_Angle_Right_Up_1 .png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 170,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Three_Seats_Black_Bench_Lateral_1.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 171,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Plant_Vase_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 172,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_V32x32_Example_Brown_Rail_Modular_Vertical.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 173,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Black_Red_Drawing_Graffiti.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 174,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Two_Seats_Grey_Bench_Lateral_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 175,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Binary_Edge_Angle_Left_Up_1 .png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 176,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lateral_Part_2_Turnstile_1.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 177,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Example_Crack_1.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 178,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Red_Folded_Blanket.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 179,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Small_Pillar.png",
+      "imagewidth": 32,
+      "imageheight": 128
+    },
+    {
+      "id": 180,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Monitor_1.png",
+      "imagewidth": 128,
+      "imageheight": 32
+    },
+    {
+      "id": 181,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Coffee_Machine_Back.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 182,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Black_Mattress.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 183,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_ Example_Lateral_Turnstile_1.png",
+      "imagewidth": 32,
+      "imageheight": 192
+    },
+    {
+      "id": 184,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Drum.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 185,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_ Example_Lateral_Turnstile_2.png",
+      "imagewidth": 32,
+      "imageheight": 128
+    },
+    {
+      "id": 186,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Grey_Folded_Blanket.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 187,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Lateral_Part_1_Turnstile_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 188,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Cardboard.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 189,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Grey_Control_Window.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 190,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Travel_Case_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 191,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Green_Single_Red_Seat_2.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 192,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Three_Seats_Grey_Bench_Lateral_1.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 193,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Brown_Baggage_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 194,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Blue_Support.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 195,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Multicolor_Drawing_Graffiti.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 196,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Led_Light_Off.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 197,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Green_Control_Panel_Right.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 198,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Brown_Rail_Crossing.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 199,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Control_Monitor_Left.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 200,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Black_Baggage.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 201,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Orange_Big_Support_.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 202,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Railing.png",
+      "imagewidth": 96,
+      "imageheight": 32
+    },
+    {
+      "id": 203,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Black_Baggage_To_Insert.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 204,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Control_Seat_Right.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 205,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Orange_Control_Seat_Left.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 206,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Control_Monitor_Right.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 207,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Single_Back_Seat.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 208,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Orange_Control_Seat_Right.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 209,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Plastic_Bag_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 210,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Green_Add_Big_Support_.png",
+      "imagewidth": 32,
+      "imageheight": 96
+    },
+    {
+      "id": 211,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Green_Little_Graffiti.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 212,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Grey_Control_Buttons_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 213,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Green_Single_Red_Seat_1.png",
+      "imagewidth": 16,
+      "imageheight": 32
+    },
+    {
+      "id": 214,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Plastic_Bag_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 215,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Plastic_Bag_Bottles.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 216,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Crack_1.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 217,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Orange_Medium_Support_.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 218,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Musician_Stand.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 219,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Worm_Graffiti.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 220,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Homeless_Ground_Money.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 221,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Blue_Control_Base.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 222,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Bottle_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 223,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Grey_Control_Buttons_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 224,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Crack_6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 225,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Bottle_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 226,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Arrow_Graffiti_11.png",
+      "imagewidth": 64,
+      "imageheight": 32
+    },
+    {
+      "id": 227,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Ground_Tile_Spot_4.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 228,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Brown_Rail_Broken_Fragment_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 229,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Arrow_Graffiti_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 230,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_Orange_Small_Support_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 231,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Arrow_Graffiti_7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 232,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Black_Little_Word_Graffiti.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 233,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Arrow_Graffiti_6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 234,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Ground_Tile_Spot_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 235,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Arrow_Graffiti_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 236,
+      "image": "../../modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Arrow_Graffiti_9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    }
+  ],
+  "objectalignment": "bottomleft"
+}

@@ -41,7 +41,7 @@ function handleUpgrade(): void {
     <div class="sb-modal">
       <header class="sb-header">
         <div>
-          <h2>🛡 安全箱扩容中心</h2>
+          <h2>安全箱扩容中心</h2>
           <p>安全箱内物品阵亡不掉落 · 缴纳金币与仓库收藏品即可永久扩容</p>
         </div>
         <button class="sb-close" @click="emit('close')">✕ 关闭</button>
@@ -102,11 +102,11 @@ function handleUpgrade(): void {
       <div v-if="nextTier" class="sb-req-section">
         <div class="req-head">
           <span>扩容所需缴纳</span>
-          <span class="req-balance">当前金币：🪙 {{ store.roubles.toLocaleString() }}</span>
+          <span class="req-balance">当前金币：{{ store.roubles.toLocaleString() }}</span>
         </div>
         <div class="req-list">
           <div class="req-chip" :class="store.roubles >= nextTier.costRoubles ? 'ok' : 'lack'">
-            <span>🪙 金币</span>
+            <span>金币</span>
             <strong>{{ store.roubles.toLocaleString() }} / {{ nextTier.costRoubles.toLocaleString() }}</strong>
           </div>
           <div

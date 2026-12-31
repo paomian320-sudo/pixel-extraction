@@ -103,6 +103,24 @@ export interface GameEvents {
   };
   'mp:raid-start': undefined;
   'mp:container-take': { containerId: string; itemUid: string };
+  'hideout:ready': undefined;
+  'hideout:prompt': { stationId: string; label: string } | null;
+  'hideout:open-station': { stationId: string };
+  'hideout:paused': boolean;
+  'hideout:loadout-updated': {
+    loadout: EquipmentLoadout;
+    ammoLevel: number;
+    ammoName: string;
+    operatorId: string;
+  };
+  'hideout:range-hud': {
+    weaponName: string;
+    usingKnife: boolean;
+    ammoInMag: number;
+    magSize: number;
+    isReloading: boolean;
+    lastHitText: string | null;
+  };
   'mp:container-take-ok': { containerId: string; item: InventoryItem };
   'mp:container-take-denied': { containerId: string; itemUid: string };
   'mp:exit-raid': undefined;

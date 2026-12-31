@@ -375,7 +375,7 @@ function spawnKindLabel(kind: SpawnKind): string {
   <section class="aoe-dock">
     <header class="dock-head">
       <div class="head-left">
-        <strong class="dock-title">⚡ 触发器工作台</strong>
+        <strong class="dock-title">触发器工作台</strong>
         <template v-if="config">
           <nav class="dock-tabs">
             <button :class="{ active: dockTab === 'triggers' }" @click="dockTab = 'triggers'">
@@ -388,10 +388,10 @@ function spawnKindLabel(kind: SpawnKind): string {
               刷怪预设组 ({{ config.spawnPresets.length }})
             </button>
           </nav>
-          <span v-if="validationError" class="pill err">⚠ {{ validationError }}</span>
+          <span v-if="validationError" class="pill err">{{ validationError }}</span>
           <span v-else class="pill ok">✓ 校验通过</span>
           <span v-if="pickRequest" class="pill picking">
-            📍 画布拾取中... <button class="link-btn" @click="emit('pick', null)">结束</button>
+            画布拾取中... <button class="link-btn" @click="emit('pick', null)">结束</button>
           </span>
         </template>
       </div>
@@ -437,7 +437,7 @@ function spawnKindLabel(kind: SpawnKind): string {
               @change="emit('change')"
             />
             <span class="tr-name">{{ t.name }}</span>
-            <span v-if="t.loop" class="tag-loop" title="循环触发">🔁</span>
+            <span v-if="t.loop" class="tag-loop" title="循环触发"></span>
             <div class="tr-ops" @click.stop>
               <button @click="moveTrigger(i, -1)" title="上移">↑</button>
               <button @click="moveTrigger(i, 1)" title="下移">↓</button>
@@ -482,7 +482,7 @@ function spawnKindLabel(kind: SpawnKind): string {
                   :class="{ active: isPicking({ kind: 'region', triggerId: selectedTrigger.id, conditionId: c.id }) }"
                   @click="togglePick({ kind: 'region', triggerId: selectedTrigger.id, conditionId: c.id })"
                 >
-                  📍 拉框设定
+                  拉框设定
                 </button>
                 <button class="d-btn" @click="emit('locate', rectCenter(c.rect))">定位</button>
               </div>
@@ -492,7 +492,7 @@ function spawnKindLabel(kind: SpawnKind): string {
             <template v-else-if="c.type === 'console_interact'">
               <select v-model="c.consoleId" class="mini-sel" @change="emit('change')">
                 <option v-for="con in config.consoles" :key="con.id" :value="con.id">
-                  {{ con.shop ? '🛒' : '💻' }} {{ con.name }}
+                  {{ con.shop ? '' : '' }} {{ con.name }}
                 </option>
               </select>
             </template>
@@ -530,16 +530,16 @@ function spawnKindLabel(kind: SpawnKind): string {
           <div v-for="(ef, idx) in selectedTrigger.effects" :key="ef.id" class="logic-card eff">
             <div class="lc-head">
               <select :value="ef.type" class="mini-sel flex-1" @change="setEffectType(selectedTrigger, idx, ($event.target as HTMLSelectElement).value as CatastropheEffect['type'])">
-                <option value="spawn_wave">⚔️ 刷怪波次（内联权重池 / 预设）</option>
-                <option value="stop_wave">🛑 停止刷怪</option>
-                <option value="open_gate">🟢 开启闸门</option>
-                <option value="close_gate">🔴 关闭闸门</option>
-                <option value="enable_shop">🛒 开放 / 关闭补给站</option>
+                <option value="spawn_wave">刷怪波次（内联权重池 / 预设）</option>
+                <option value="stop_wave">停止刷怪</option>
+                <option value="open_gate">开启闸门</option>
+                <option value="close_gate">关闭闸门</option>
+                <option value="enable_shop">开放 / 关闭补给站</option>
                 <option value="activate_trigger">▶ 激活其他触发器</option>
                 <option value="deactivate_trigger">⏸ 禁用其他触发器</option>
                 <option value="start_timer">⏱ 启动倒计时</option>
-                <option value="set_objective">🎯 更新目标文字 / 区域名</option>
-                <option value="victory">🏆 胜利结算</option>
+                <option value="set_objective">更新目标文字 / 区域名</option>
+                <option value="victory">胜利结算</option>
               </select>
               <button class="del-btn" @click="update(() => selectedTrigger!.effects.splice(idx, 1))">删</button>
             </div>
@@ -574,7 +574,7 @@ function spawnKindLabel(kind: SpawnKind): string {
                   :class="{ active: isPicking({ kind: 'spawn_points', triggerId: selectedTrigger.id, effectId: ef.id }) }"
                   @click="togglePick({ kind: 'spawn_points', triggerId: selectedTrigger.id, effectId: ef.id })"
                 >
-                  📍 地图连点加出生点 ({{ ef.points.length }})
+                  地图连点加出生点 ({{ ef.points.length }})
                 </button>
                 <span v-for="(pt, pi) in ef.points" :key="pi" class="pt-chip" @click="emit('locate', pt)">
                   #{{ pi + 1 }} ({{ pt.x }},{{ pt.y }})
@@ -655,7 +655,7 @@ function spawnKindLabel(kind: SpawnKind): string {
             <div class="inline-row">
               <input v-model="g.name" class="mini-in flex-1" @change="emit('change')" />
               <label class="mini-chk"><input type="checkbox" v-model="g.initiallyOpen" @change="emit('change')" />初始开</label>
-              <button class="d-btn pick-btn" :class="{ active: isPicking({ kind: 'gate_rect', gateId: g.id }) }" @click="togglePick({ kind: 'gate_rect', gateId: g.id })">📍 拉框</button>
+              <button class="d-btn pick-btn" :class="{ active: isPicking({ kind: 'gate_rect', gateId: g.id }) }" @click="togglePick({ kind: 'gate_rect', gateId: g.id })">拉框</button>
               <button class="d-btn" @click="emit('locate', rectCenter(g))">定位</button>
               <button class="del-btn" @click="update(() => config!.gates.splice(gi, 1))">删</button>
             </div>
@@ -674,7 +674,7 @@ function spawnKindLabel(kind: SpawnKind): string {
             <div class="inline-row">
               <input v-model="con.name" class="mini-in flex-1" @change="emit('change')" />
               <label class="mini-chk"><input type="checkbox" v-model="con.shop" @change="emit('change')" />商店</label>
-              <button class="d-btn pick-btn" :class="{ active: isPicking({ kind: 'console_pos', consoleId: con.id }) }" @click="togglePick({ kind: 'console_pos', consoleId: con.id })">📍 选点</button>
+              <button class="d-btn pick-btn" :class="{ active: isPicking({ kind: 'console_pos', consoleId: con.id }) }" @click="togglePick({ kind: 'console_pos', consoleId: con.id })">选点</button>
               <button class="d-btn" @click="emit('locate', con)">定位</button>
               <button class="del-btn" @click="update(() => config!.consoles.splice(ci, 1))">删</button>
             </div>

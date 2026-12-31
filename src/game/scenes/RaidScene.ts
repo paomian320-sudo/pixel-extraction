@@ -2,6 +2,21 @@ import Phaser from 'phaser';
 import { soundEngine } from '@/audio/soundEngine';
 import { drawMacroVariation, drawRotatedImage, drawTileBlendEdges, parseTileKey } from '@/game/map/terrainBlend';
 import {
+  buildMapDocumentFromTiled,
+  drawTiledMapToCanvas,
+  extractTiledPortals,
+  extractTiledYSortObjects,
+  loadTiledMap,
+  renderTiledObjectToCanvas,
+  STANDALONE_TILED_MAPS,
+  type TiledPortalRect,
+} from '@/game/map/tiledLoader';
+import {
+  TIME_OF_DAY_PRESETS,
+  getNextTimeOfDay,
+  type TimeOfDayId,
+} from '@/game/map/timeOfDay';
+import {
   ensureModernExteriorTexturesLoaded,
   isModernExteriorsAnimKey,
   isModernExteriorsKey,
@@ -422,7 +437,7 @@ function placeIn6x6(placed: InventoryItem[], defId: string, quantity: number, re
 }
 
 function rollContainerLoot(kind: ContainerKind): InventoryItem[] {
-  const cfg = CONTAINER_LOOT_CONFIG[kind];
+  const cfg = CONTAINER_LOOT_CONFIG[kind] ?? CONTAINER_LOOT_CONFIG.parcel_box;
   const count = Phaser.Math.Between(cfg.countRange[0], cfg.countRange[1]);
   const weightEntries = Object.entries(cfg.weights) as [ItemRarity, number][];
   const totalW = weightEntries.reduce((s, [, w]) => s + w, 0);
@@ -747,6 +762,7 @@ export class RaidScene extends Phaser.Scene {
           opDefEarly.sheetKey,
           opDefEarly.walkAnimKey
         );
+        this.playerRig.setScale(opDefEarly.sheetKey.startsWith('limezu_') ? 1 : 0.72);
         this.createHeadAmmoWidgets();
         this.createMapLayout();
         this.pathfinder = new GridPathfinder(WORLD_W, WORLD_H, 64);
@@ -804,7 +820,7 @@ export class RaidScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.playerRig, true, 0.12, 0.12);
     const applyResponsiveZoom = () => {
       const compact = this.scale.height < 540 || this.scale.width < 920;
-      this.cameras.main.setZoom(compact ? 1.25 : 1.55);
+      this.cameras.main.setZoom(compact ? 1 : 2);
     };
     applyResponsiveZoom();
     this.scale.on('resize', applyResponsiveZoom);
@@ -817,6 +833,7 @@ export class RaidScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
 
     this.bindEvents();
+    this.initTimeOfDayOverlay();
     if (customMap?.catastrophe) {
       this.catastrophe = new CatastropheWorld(this, customMap, this.playerRig, this.obstacles, {
         spawn: (spawn) => {
@@ -872,7 +889,276 @@ export class RaidScene extends Phaser.Scene {
       .setDepth(9351);
   }
 
+  private timeOfDay: TimeOfDayId = 'noon';
+  private todTintRect?: Phaser.GameObjects.Rectangle;
+  private todGlowImg?: Phaser.GameObjects.Image;
+  private todOverlayImg?: Phaser.GameObjects.Image;
+  private todToastText?: Phaser.GameObjects.Text;
+
+  private initTimeOfDayOverlay(): void {
+    const initial = this.registry.get('timeOfDay') as TimeOfDayId | undefined;
+    this.timeOfDay = initial && TIME_OF_DAY_PRESETS[initial] ? initial : 'noon';
+    this.applyTimeOfDay(this.timeOfDay, false);
+
+    // 按 F8 实时循环切换：早上 → 中午 → 黄昏 → 夜晚
+    this.input.keyboard?.on('keydown-F8', () => {
+      if (this.raidEnded) return;
+      this.applyTimeOfDay(getNextTimeOfDay(this.timeOfDay), true);
+    });
+
+    this.scale.on('resize', () => {
+      if (!this.raidEnded && this.scene?.isActive()) {
+        this.applyTimeOfDay(this.timeOfDay, false);
+      }
+    });
+  }
+
+  private applyTimeOfDay(id: TimeOfDayId, showToast: boolean): void {
+    this.timeOfDay = id;
+    const preset = TIME_OF_DAY_PRESETS[id];
+    const vw = Math.max(1, this.scale.width);
+    const vh = Math.max(1, this.scale.height);
+    const zoom = this.cameras.main.zoom || 1;
+    // scrollFactor(0) 尺寸需按 camera zoom 补偿以铺满视口
+    const dw = vw / zoom + 4;
+    const dh = vh / zoom + 4;
+    const cx = vw / 2;
+    const cy = vh / 2;
+
+    if (this.todTintRect) this.todTintRect.destroy();
+    this.todTintRect = this.add
+      .rectangle(cx, cy, dw, dh, preset.tintHex, preset.tintAlpha)
+      .setScrollFactor(0)
+      .setDepth(9990);
+
+    // 可选斜向环境光（早上晨雾冷光 / 黄昏暖橙余晖）
+    if (this.todGlowImg) {
+      this.todGlowImg.destroy();
+      this.todGlowImg = undefined;
+    }
+    if (preset.glow) {
+      const gKey = '__tod_glow_tex';
+      if (this.textures.exists(gKey)) this.textures.remove(gKey);
+      const tex = this.textures.createCanvas(gKey, 256, 256);
+      if (tex) {
+        const ctx = tex.getContext();
+        const gx = preset.glow.fromX * 256;
+        const gy = preset.glow.fromY * 256;
+        const gr = Math.hypot(256, 256) * preset.glow.radius;
+        const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+        grad.addColorStop(0, preset.glow.colorRgba);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 256, 256);
+        tex.refresh();
+        this.todGlowImg = this.add
+          .image(cx, cy, gKey)
+          .setScrollFactor(0)
+          .setDisplaySize(dw, dh)
+          .setDepth(9991);
+      }
+    }
+
+    // 暗角 / 夜晚手电聚光圈
+    if (this.todOverlayImg) {
+      this.todOverlayImg.destroy();
+      this.todOverlayImg = undefined;
+    }
+    const oKey = '__tod_vignette_tex';
+    if (this.textures.exists(oKey)) this.textures.remove(oKey);
+    const oTex = this.textures.createCanvas(oKey, 320, 180);
+    if (oTex) {
+      const ctx = oTex.getContext();
+      if (preset.flashlight) {
+        const fl = preset.flashlight;
+        const rOuter = Math.max(120, Math.min(320, 180) * fl.radiusRatio * 1.45);
+        const grad = ctx.createRadialGradient(160, 90, rOuter * 0.18, 160, 90, rOuter);
+        grad.addColorStop(0, `rgba(255, 240, 210, ${fl.warmGlowAlpha})`);
+        grad.addColorStop(0.32, 'rgba(18, 28, 46, 0.08)');
+        grad.addColorStop(0.75, `rgba(12, 20, 36, ${fl.ambientAlpha * 0.82})`);
+        grad.addColorStop(1, `rgba(8, 14, 26, ${fl.ambientAlpha})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 320, 180);
+      } else {
+        const grad = ctx.createRadialGradient(160, 90, 58, 160, 90, 205);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, `rgba(10, 14, 20, ${preset.vignetteAlpha})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 320, 180);
+      }
+      oTex.refresh();
+      this.todOverlayImg = this.add
+        .image(cx, cy, oKey)
+        .setScrollFactor(0)
+        .setDisplaySize(dw, dh)
+        .setDepth(9992);
+    }
+
+    if (showToast) {
+      eventBus.emit('raid:log', { text: `时段切换：${preset.label}`, tone: 'info' });
+      if (this.todToastText) this.todToastText.destroy();
+      this.todToastText = this.add
+        .text(cx, cy - (vh / zoom) * 0.36, `天气/时段：${preset.label}（F8 切换）`, {
+          fontFamily: 'monospace',
+          fontSize: '14px',
+          color: '#e2e8f0',
+          backgroundColor: '#0b121cd9',
+          padding: { x: 10, y: 5 },
+        })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(9995);
+      this.tweens.add({
+        targets: this.todToastText,
+        alpha: 0,
+        delay: 1400,
+        duration: 450,
+        onComplete: () => {
+          this.todToastText?.destroy();
+          this.todToastText = undefined;
+        },
+      });
+    }
+  }
+
+  private tiledOccluders: {
+    image: Phaser.GameObjects.Image;
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    baseAlpha: number;
+    isRoof: boolean;
+  }[] = [];
+
+  private updateTiledOccluders(delta: number): void {
+    if (this.tiledOccluders.length === 0 || !this.playerRig) return;
+    const px = this.playerRig.x;
+    const py = this.playerRig.y;
+    const pHalfW = 14;
+    const pHeight = 32;
+    const lerp = Math.min(1, delta * 0.012);
+    for (const occ of this.tiledOccluders) {
+      let target = occ.baseAlpha;
+      if (occ.isRoof) {
+        // 屋顶/帐篷：玩家踏入室内矩形即完全掀开（alpha → 0），走出后平滑盖回
+        const inside =
+          px >= occ.left + 4 &&
+          px <= occ.right - 4 &&
+          py >= occ.top + 12 &&
+          py <= occ.bottom - 2;
+        if (inside) target = 0;
+      } else {
+        // 普通建筑/树/车：玩家在物件北边且贴图重叠 → 半透明（0.38）
+        const behind =
+          py < occ.bottom - 2 &&
+          px + pHalfW > occ.left &&
+          px - pHalfW < occ.right &&
+          py > occ.top &&
+          py - pHeight < occ.bottom;
+        if (behind) target = occ.baseAlpha * 0.38;
+      }
+      const cur = occ.image.alpha;
+      if (Math.abs(target - cur) > 0.01) {
+        occ.image.setAlpha(cur + (target - cur) * lerp);
+      } else if (cur !== target) {
+        occ.image.setAlpha(target);
+      }
+    }
+  }
+
+  private activePortals: {
+    rect: TiledPortalRect;
+    targetMapUrl: string;
+    targetPortalName: string;
+    trigger: 'touch' | 'interact';
+    label: string;
+  }[] = [];
+  private portalTransitioning = false;
+  private portalCooldownUntil = 0;
+  private portalPromptText?: Phaser.GameObjects.Text;
+
+  private updatePortals(time: number): void {
+    if (this.portalTransitioning || this.activePortals.length === 0 || !this.playerRig) {
+      if (this.portalPromptText) this.portalPromptText.setVisible(false);
+      return;
+    }
+    const px = this.playerRig.x;
+    const py = this.playerRig.y;
+    const pad = 16;
+    let hovered: (typeof this.activePortals)[number] | null = null;
+
+    for (const p of this.activePortals) {
+      const r = p.rect;
+      const inside = px >= r.x - pad && px <= r.x + r.w + pad && py >= r.y - pad && py <= r.y + r.h + pad;
+      if (!inside) continue;
+      if (p.trigger === 'touch' && time >= this.portalCooldownUntil) {
+        this.triggerPortalTransition(p);
+        return;
+      }
+      hovered = p;
+      break;
+    }
+
+    if (hovered) {
+      const msg = `[E] 前往 ${hovered.label}`;
+      if (!this.portalPromptText) {
+        this.portalPromptText = this.add
+          .text(0, 0, msg, {
+            fontFamily: 'monospace',
+            fontSize: '12px',
+            color: '#e0f2fe',
+            backgroundColor: '#0c1a28e6',
+            padding: { x: 8, y: 4 },
+          })
+          .setOrigin(0.5)
+          .setDepth(9980);
+      }
+      this.portalPromptText.setText(msg).setPosition(hovered.rect.x + hovered.rect.w / 2, hovered.rect.y - 14).setVisible(true);
+      if (time >= this.portalCooldownUntil && this.keys?.E && Phaser.Input.Keyboard.JustDown(this.keys.E)) {
+        this.triggerPortalTransition(hovered);
+      }
+    } else if (this.portalPromptText) {
+      this.portalPromptText.setVisible(false);
+    }
+  }
+
+  private triggerPortalTransition(p: (typeof this.activePortals)[number]): void {
+    if (this.portalTransitioning) return;
+    this.portalTransitioning = true;
+    this.portalPromptText?.setVisible(false);
+    const cam = this.cameras.main;
+    cam.fadeOut(220, 0, 0, 0);
+    cam.once('camerafadeoutcomplete', () => {
+      void loadTiledMap(p.targetMapUrl)
+        .then((loaded) => {
+          const def = STANDALONE_TILED_MAPS.find((m) => m.url === p.targetMapUrl) ?? {
+            id: p.targetMapUrl.replace(/[^a-z0-9]+/gi, '_'),
+            label: p.label,
+            desc: '',
+            url: p.targetMapUrl,
+            cols: loaded.raw.width,
+            rows: loaded.raw.height,
+          };
+          const nextDoc = buildMapDocumentFromTiled(def, loaded);
+          this.registry.set('customMapDocument', nextDoc);
+          this.registry.set('pendingPortalSpawnName', p.targetPortalName || '');
+          this.registry.set('timeOfDay', this.timeOfDay);
+          this.scene.restart();
+        })
+        .catch((err) => {
+          console.warn('[RaidScene] 传送门加载目标地图失败:', err);
+          this.portalTransitioning = false;
+          cam.fadeIn(180, 0, 0, 0);
+        });
+    });
+  }
+
   private loadCustomMap(doc: MapDocument): void {
+    this.tiledOccluders = [];
+    this.activePortals = [];
+    this.portalTransitioning = false;
+    this.portalCooldownUntil = this.time.now + 700;
     const mapW = doc.cols * doc.tileSize;
     const mapH = doc.rows * doc.tileSize;
     const ts = doc.tileSize;
@@ -890,10 +1176,10 @@ export class RaidScene extends Phaser.Scene {
     // 1. Ground tiles (AoE2 式层级边缘自动混合，按 16x16 区块烘焙到 CanvasTexture，兼容移动端并大幅减少 Draw Call)
     const getGroundKey = (nx: number, ny: number): string | undefined => {
       if (nx < 0 || ny < 0 || nx >= doc.cols || ny >= doc.rows) return undefined;
-      return doc.ground[ny * doc.cols + nx] || 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+      return doc.ground[ny * doc.cols + nx] || 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
     };
     const getTileSource = (tKey: string): CanvasImageSource | null => {
-      const k = this.textures.exists(tKey) ? tKey : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+      const k = this.textures.exists(tKey) ? tKey : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
       return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
     };
     const isMobileBake = this.scale.width < 920 || this.scale.height < 540 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
@@ -917,7 +1203,7 @@ export class RaidScene extends Phaser.Scene {
           cctx.translate(-cc * ts, -cr * ts);
           for (let r = cr; r < cr + ch; r++) {
             for (let c = cc; c < cc + cw; c++) {
-              const rawKey = getGroundKey(c, r) ?? 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+              const rawKey = getGroundKey(c, r) ?? 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
               const { baseKey, rotDeg } = parseTileKey(rawKey);
               const img = getTileSource(baseKey);
               if (img) {
@@ -940,7 +1226,101 @@ export class RaidScene extends Phaser.Scene {
     const meGroundKeys = doc.ground
       .map((raw) => (raw ? parseTileKey(raw).baseKey : ''))
       .filter(isModernExteriorsKey);
-    if (meGroundKeys.length > 0) {
+    if (doc.tiledBackdrop) {
+      const backdropUrl = doc.tiledBackdrop;
+      void loadTiledMap(backdropUrl)
+        .then((loaded) => {
+          if (this.raidEnded || !this.scene?.isActive()) return;
+          const baseKey = '__tiled_backdrop_base';
+          const fgKey = '__tiled_backdrop_fg';
+          if (this.textures.exists(baseKey)) this.textures.remove(baseKey);
+          if (this.textures.exists(fgKey)) this.textures.remove(fgKey);
+
+          const baseTex = this.textures.createCanvas(baseKey, loaded.widthPx, loaded.heightPx);
+          if (baseTex) {
+            // 图块对象单独提取为 Y 排序精灵（支持人在屋前遮屋、人在屋后半透明）
+            drawTiledMapToCanvas(baseTex.getContext(), loaded, 'base', { skipTileObjects: true });
+            baseTex.refresh();
+            this.add
+              .image(loaded.widthPx / 2, loaded.heightPx / 2, baseKey)
+              .setDisplaySize(loaded.widthPx, loaded.heightPx)
+              .setDepth(-100);
+          }
+
+          // 做法 A：非前景对象层中的每个图块对象独立生成 Y 排序 Sprite + 靠近自动半透明
+          const ySortObjs = extractTiledYSortObjects(loaded);
+          ySortObjs.forEach((obj, idx) => {
+            const objCanvas = renderTiledObjectToCanvas(loaded, obj);
+            if (!objCanvas) return;
+            const texKey = `__tiled_obj_${obj.id}_${idx}`;
+            if (this.textures.exists(texKey)) this.textures.remove(texKey);
+            const tex = this.textures.addCanvas(texKey, objCanvas);
+            if (!tex) return;
+            const img = this.add
+              .image(obj.x + obj.width / 2, obj.bottomY, texKey)
+              .setOrigin(0.5, 1)
+              .setDisplaySize(obj.width, obj.height)
+              .setAlpha(obj.opacity)
+              .setDepth(obj.isRoof ? loaded.heightPx + 100 + obj.bottomY * 0.01 : obj.bottomY);
+            this.tiledOccluders.push({
+              image: img,
+              left: obj.x,
+              right: obj.x + obj.width,
+              top: obj.topY,
+              bottom: obj.bottomY,
+              baseAlpha: obj.opacity,
+              isRoof: Boolean(obj.isRoof),
+            });
+          });
+
+          const fgTex = this.textures.createCanvas(fgKey, loaded.widthPx, loaded.heightPx);
+          if (fgTex) {
+            drawTiledMapToCanvas(fgTex.getContext(), loaded, 'foreground', { skipTileObjects: true });
+            fgTex.refresh();
+            this.add
+              .image(loaded.widthPx / 2, loaded.heightPx / 2, fgKey)
+              .setDisplaySize(loaded.widthPx, loaded.heightPx)
+              .setDepth(loaded.heightPx + 500);
+          }
+
+          // 解析跨图传送门（优先使用编辑器 portalLinks 下拉连线，兜底读 Tiled targetMap 属性）
+          const portalRects = extractTiledPortals(loaded.raw);
+          const pendingSpawn = String(this.registry.get('pendingPortalSpawnName') ?? '');
+          if (pendingSpawn) {
+            const match = portalRects.find((r) => r.name === pendingSpawn);
+            if (match && this.playerRig) {
+              this.playerRig.setPosition(match.x + match.w / 2, match.y + match.h / 2);
+              this.portalCooldownUntil = this.time.now + 950;
+            }
+            this.registry.set('pendingPortalSpawnName', '');
+          }
+          for (const pr of portalRects) {
+            const link = doc.portalLinks?.find((l) => l.portalName === pr.name);
+            const targetMapUrl = link?.targetMapUrl || pr.targetMap || '';
+            if (!targetMapUrl) continue;
+            const targetPortalName = link?.targetPortalName || pr.targetSpawn || '';
+            const trigger: 'touch' | 'interact' = link?.trigger ?? pr.trigger ?? 'interact';
+            const targetDef = STANDALONE_TILED_MAPS.find((m) => m.url === targetMapUrl);
+            this.activePortals.push({
+              rect: pr,
+              targetMapUrl,
+              targetPortalName,
+              trigger,
+              label: targetDef?.label ?? pr.name,
+            });
+            // 可视化门框微光提示
+            this.add
+              .rectangle(pr.x + pr.w / 2, pr.y + pr.h / 2, pr.w, pr.h, 0x38bdf8, 0.16)
+              .setStrokeStyle(1.5, 0x38bdf8, 0.65)
+              .setDepth(pr.y + pr.h - 2);
+          }
+          this.cameras.main.fadeIn(220, 0, 0, 0);
+        })
+        .catch((err) => {
+          console.warn('[RaidScene] 加载 Tiled 底图失败:', err);
+          bakeCustomGroundChunks();
+        });
+    } else if (meGroundKeys.length > 0) {
       ensureModernExteriorTexturesLoaded(this, meGroundKeys, () => {
         if (!this.raidEnded && this.scene?.isActive()) bakeCustomGroundChunks();
       });
@@ -952,15 +1332,38 @@ export class RaidScene extends Phaser.Scene {
     const pSp = doc.spawns.find((s) => s.kind === 'player_spawn');
     this.playerSpawn = pSp ? { x: pSp.x, y: pSp.y } : { x: 256, y: Math.round(mapH / 2) };
     const opDef = getOperatorDef(this.selectedOperatorId);
+    const useLimezuPlayer = opDef.sheetKey.startsWith('limezu_') || Boolean(doc.tiledBackdrop && this.textures.exists('limezu_scout_1'));
     this.playerRig = new CharacterRig(
       this,
       this.playerSpawn.x,
       this.playerSpawn.y,
       this.loadout,
-      opDef.sheetKey,
-      opDef.walkAnimKey
+      opDef.sheetKey.startsWith('limezu_') ? opDef.sheetKey : (useLimezuPlayer ? 'limezu_scout_1' : opDef.sheetKey),
+      opDef.sheetKey.startsWith('limezu_') ? opDef.walkAnimKey : (useLimezuPlayer ? 'limezu_scout_1_walk_down' : opDef.walkAnimKey)
     );
+    this.playerRig.setScale(useLimezuPlayer ? 1 : 0.72);
     this.createHeadAmmoWidgets();
+
+    // 在 Tiled 小图示范中放置 1 个同风格 LimeZu 丧尸待机预览（不攻击，方便验收画风统一性）
+    if (useLimezuPlayer && this.textures.exists('limezu_zombie_1')) {
+      if (!this.anims.exists('limezu_zombie_1_idle_down')) {
+        this.anims.create({
+          key: 'limezu_zombie_1_idle_down',
+          frames: this.anims.generateFrameNumbers('limezu_zombie_1', { start: 42, end: 47 }),
+          frameRate: 6,
+          repeat: -1,
+        });
+      }
+      const zx = Math.round(mapW * 0.34);
+      const zy = Math.round(mapH * 0.62);
+      this.add.ellipse(zx, zy + 4, 28, 10, 0x000000, 0.35).setDepth(zy - 1);
+      this.add
+        .sprite(zx, zy + 6, 'limezu_zombie_1', 3)
+        .setOrigin(0.5, 0.92)
+        .setScale(1.32)
+        .setDepth(zy)
+        .play('limezu_zombie_1_idle_down');
+    }
 
     // 3. Extraction zones
     this.extractZones = doc.extracts.map((e) => ({ x: e.x, y: e.y, radius: e.radius, label: e.label }));
@@ -994,8 +1397,18 @@ export class RaidScene extends Phaser.Scene {
 
     // 5. Props (lazy-load any Modern Exteriors static/animated textures on demand)
     const placeCustomProps = () => {
+      const parents = new Map(doc.props.map(p => [p.id, p]));
       for (const p of doc.props) {
         if (!this.textures.exists(p.key)) continue;
+        const parent = p.attachedTo && parents.get(p.attachedTo);
+        if (parent && this.textures.exists(parent.key)) {
+          const animated = isModernExteriorsAnimKey(p.key);
+          const sprite = this.add.sprite(p.x, p.y, p.key, animated ? 0 : undefined);
+          const frame = this.textures.getFrame(parent.key, isModernExteriorsAnimKey(parent.key) ? 0 : undefined);
+          sprite.setDepth(parent.y + frame.realHeight / 2 + 0.001);
+          if (animated && this.anims.exists(p.key)) sprite.play(p.key);
+          continue;
+        }
         if (isModernExteriorsAnimKey(p.key)) {
           const spr = this.add.sprite(p.x, p.y, p.key, 0);
           spr.setDepth(p.isGround ? -15 : p.y + spr.displayHeight / 2);
@@ -1045,7 +1458,8 @@ export class RaidScene extends Phaser.Scene {
 
     // 6. Containers
     doc.containers.forEach((c, idx) => {
-      const texKey = c.textureKey && this.textures.exists(c.textureKey) ? c.textureKey : `container_${c.kind}`;
+      const rawTexKey = c.textureKey && this.textures.exists(c.textureKey) ? c.textureKey : `container_${c.kind}`;
+      const texKey = this.textures.exists(rawTexKey) ? rawTexKey : 'loot_bag';
       const sprite = this.physics.add.staticImage(c.x, c.y, texKey);
       sprite.setDepth(c.y + sprite.displayHeight / 2);
       this.physics.add.collider(this.playerRig, sprite);
@@ -1749,7 +2163,7 @@ export class RaidScene extends Phaser.Scene {
     const ts = 64;
     const cols = Math.ceil(WORLD_W / ts);
     const rows = Math.ceil(WORLD_H / ts);
-    const ground = new Array<string>(cols * rows).fill('me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1');
+    const ground = new Array<string>(cols * rows).fill('me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22');
 
     // Deterministic PRNG so terrain stays consistent across teammates in multiplayer
     let seed = 0x51a7c3d9;
@@ -1762,12 +2176,12 @@ export class RaidScene extends Phaser.Scene {
 
     // Organic elliptical wasteland patches (dry dirt, cracked desert, grass, gravel, scorched earth)
     const patchDefs: { key: string; count: number; rxMin: number; rxMax: number; ryMin: number; ryMax: number }[] = [
-      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_2_1', count: 26, rxMin: 4, rxMax: 9, ryMin: 3, ryMax: 7 },
-      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_3_1', count: 16, rxMin: 3, rxMax: 8, ryMin: 3, ryMax: 6 },
-      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_4_1', count: 22, rxMin: 3, rxMax: 8, ryMin: 2, ryMax: 6 },
-      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1', count: 16, rxMin: 2, rxMax: 6, ryMin: 2, ryMax: 5 },
-      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Props_Dirt_1', count: 18, rxMin: 3, rxMax: 7, ryMin: 2, ryMax: 5 },
-      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Props_Dirt_1', count: 8, rxMin: 2, rxMax: 4, ryMin: 2, ryMax: 3 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_2_21', count: 26, rxMin: 4, rxMax: 9, ryMin: 3, ryMax: 7 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_3_22', count: 16, rxMin: 3, rxMax: 8, ryMin: 3, ryMax: 6 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_4_22', count: 22, rxMin: 3, rxMax: 8, ryMin: 2, ryMax: 6 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22', count: 16, rxMin: 2, rxMax: 6, ryMin: 2, ryMax: 5 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_21', count: 18, rxMin: 3, rxMax: 7, ryMin: 2, ryMax: 5 },
+      { key: 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_21', count: 8, rxMin: 2, rxMax: 4, ryMin: 2, ryMax: 3 },
     ];
     for (const def of patchDefs) {
       for (let i = 0; i < def.count; i++) {
@@ -1801,7 +2215,7 @@ export class RaidScene extends Phaser.Scene {
       const y1 = Math.min(rows - 1, Math.floor((zone.y + 150) / ts));
       for (let gy = y0; gy <= y1; gy++) {
         for (let gx = x0; gx <= x1; gx++) {
-          ground[gy * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_1';
+          ground[gy * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Sidewalk_1_9';
         }
       }
     }
@@ -1811,8 +2225,8 @@ export class RaidScene extends Phaser.Scene {
       const rowTop = Math.max(0, Math.round((ry - 64) / ts));
       const rowBot = Math.min(rows - 1, rowTop + 1);
       for (let gx = 0; gx < cols; gx++) {
-        ground[rowTop * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
-        ground[rowBot * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
+        ground[rowTop * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_24';
+        ground[rowBot * cols + gx] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_24';
       }
       this.reserveRect(WORLD_W / 2, ry, WORLD_W, 200);
     }
@@ -1820,8 +2234,8 @@ export class RaidScene extends Phaser.Scene {
       const colLeft = Math.max(0, Math.round((rx - 64) / ts));
       const colRight = Math.min(cols - 1, colLeft + 1);
       for (let gy = 0; gy < rows; gy++) {
-        ground[gy * cols + colLeft] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
-        ground[gy * cols + colRight] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1';
+        ground[gy * cols + colLeft] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_24';
+        ground[gy * cols + colRight] = 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_24';
       }
       this.reserveRect(rx, WORLD_H / 2, 200, WORLD_H);
     }
@@ -1829,10 +2243,10 @@ export class RaidScene extends Phaser.Scene {
     // Bake entire terrain into 16x16 CanvasTexture chunks using AoE2 blend edges + macro variation
     const getGroundKey = (nx: number, ny: number): string | undefined => {
       if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) return undefined;
-      return ground[ny * cols + nx] || 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+      return ground[ny * cols + nx] || 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
     };
     const getTileSource = (tKey: string): CanvasImageSource | null => {
-      const k = this.textures.exists(tKey) ? tKey : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+      const k = this.textures.exists(tKey) ? tKey : 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
       return this.textures.exists(k) ? (this.textures.get(k).getSourceImage() as CanvasImageSource) : null;
     };
     const isMobileWild = this.scale.width < 920 || this.scale.height < 540 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
@@ -1855,7 +2269,7 @@ export class RaidScene extends Phaser.Scene {
         cctx.translate(-cc * ts, -cr * ts);
         for (let r = cr; r < cr + ch; r++) {
           for (let c = cc; c < cc + cw; c++) {
-            const rawKey = getGroundKey(c, r) ?? 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+            const rawKey = getGroundKey(c, r) ?? 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
             const { baseKey, rotDeg } = parseTileKey(rawKey);
             const img = getTileSource(baseKey);
             if (img) {
@@ -1875,10 +2289,13 @@ export class RaidScene extends Phaser.Scene {
     }
 
     // Road lane markings & crosswalks overlay
-    for (const ry of [this.roadY1, this.roadY2]) {      for (const cx of [960, this.roadX1 - 224, 3200, this.roadX2 + 224, 5440]) {      }
+    for (const ry of [this.roadY1, this.roadY2]) {
+      for (const cx of [960, this.roadX1 - 224, 3200, this.roadX2 + 224, 5440]) {
+      }
     }
-    for (const rx of [this.roadX1, this.roadX2]) {      for (const ry of [this.roadY1, this.roadY2]) {
-        this.add.tileSprite(rx, ry, 128, 128, 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_1').setDepth(-94);
+    for (const rx of [this.roadX1, this.roadX2]) {
+      for (const ry of [this.roadY1, this.roadY2]) {
+        this.add.tileSprite(rx, ry, 128, 128, 'me__city_terrains__ME_Singles_City_Terrains_32x32_Asphalt_1_Variation_24').setDepth(-94);
       }
     }
 
@@ -2381,7 +2798,8 @@ export class RaidScene extends Phaser.Scene {
         ? Math.max(0.3, Math.min(3.0, custom.scaleOverride))
         : cfgDefaultScale;
     if (affixes.includes('E5')) baseScale *= 1.08; // E5 强壮：体型微幅放大
-    sprite.setScale(baseScale);
+    // Route A: match Modern Exteriors 32x32 native world scale
+    sprite.setScale(baseScale * 0.72);
     if (isHeavyGunner) sprite.setOrigin(0.4, 0.9375);
     else if (isSniper || isShield || isChief || isPyro) sprite.setOrigin(0.5, 0.9306);
     else if (isNest) sprite.setOrigin(0.5, 0.9286);
@@ -2794,45 +3212,45 @@ export class RaidScene extends Phaser.Scene {
       .setDepth(9201);
     const rawName =
       isHeavyGunner
-        ? `🔥 重机枪兵 Lv${armorLevel}`
+        ? `重机枪兵 Lv${armorLevel}`
         : isChief
-        ? `💀 装甲掠夺者首领 Lv${armorLevel}`
+        ? `装甲掠夺者首领 Lv${armorLevel}`
         : isZombie
-        ? `🧟 丧尸 Lv${armorLevel}`
+        ? `丧尸 Lv${armorLevel}`
         : isPyro
-        ? `🔥 纵火狂 Lv${armorLevel}`
+        ? `纵火狂 Lv${armorLevel}`
         : isWebSpider
-        ? `🕸️ 织网蛛 Lv${armorLevel}`
+        ? `织网蛛 Lv${armorLevel}`
         : isJumpSpider
-        ? `🕷️ 跳蛛精英 Lv${armorLevel}`
+        ? `跳蛛精英 Lv${armorLevel}`
         : isSniper
-        ? `🎯 狙击手 Lv${armorLevel}`
+        ? `狙击手 Lv${armorLevel}`
         : isShield
-        ? `🛡️ 盾牌兵 Lv${armorLevel}`
+        ? `盾牌兵 Lv${armorLevel}`
         : isDazhuang
-        ? `💪 精英·大壮 Lv${armorLevel}`
+        ? `精英·大壮 Lv${armorLevel}`
         : isHound
-        ? `🐺 荒原猎犬 Lv${armorLevel}`
+        ? `荒原猎犬 Lv${armorLevel}`
         : isAcidBeast
-        ? `🧪 酸液囊兽 Lv${armorLevel}`
+        ? `酸液囊兽 Lv${armorLevel}`
         : isCrawler
-        ? `☣ 腐肉爬行者 Lv${armorLevel}`
+        ? `腐肉爬行者 Lv${armorLevel}`
         : isNest
-        ? `🕳 穴居虫巢 Lv${armorLevel}`
+        ? `穴居虫巢 Lv${armorLevel}`
         : isBlackBug
-        ? `🐜 撕咬虫 Lv${armorLevel}`
+        ? `撕咬虫 Lv${armorLevel}`
         : isRedBug
-        ? `💥 自爆虫 Lv${armorLevel}`
+        ? `自爆虫 Lv${armorLevel}`
         : rank === 'boss'
-        ? `💀 首领铁砧 Lv${armorLevel}`
+        ? `首领铁砧 Lv${armorLevel}`
         : rank === 'mercenary'
           ? `⌖ 精英 Lv${armorLevel}`
           : isSmuggler
-            ? `💰 拾荒者 Lv${armorLevel}`
+            ? `拾荒者 Lv${armorLevel}`
             : isMilitiaPipe
-              ? `⚡ 民兵·钢管 Lv${armorLevel}`
+              ? `民兵·钢管 Lv${armorLevel}`
               : isMilitiaBat
-                ? `⚡ 民兵·狼牙棒 Lv${armorLevel}`
+                ? `民兵·狼牙棒 Lv${armorLevel}`
                 : `⌖ 拾荒者 Lv${armorLevel}`;
     const prefix =
       affixes.length > 0
@@ -3340,7 +3758,7 @@ export class RaidScene extends Phaser.Scene {
       const teammateSpawn = this.getMpSpawnPos(m.spawnIndex ?? 0);
       const rig = new CharacterRig(this, teammateSpawn.x, teammateSpawn.y, loadout, opDef.sheetKey, opDef.walkAnimKey);
       const nameText = this.add
-        .text(teammateSpawn.x, teammateSpawn.y - 68, `👤 ${m.username}`, {
+        .text(teammateSpawn.x, teammateSpawn.y - 68, `${m.username}`, {
           fontFamily: 'sans-serif',
           fontSize: '11px',
           fontStyle: 'bold',
@@ -3484,7 +3902,7 @@ export class RaidScene extends Phaser.Scene {
           rp.hpBarFill.setVisible(false);
         }
         eventBus.emit('raid:log', {
-          text: `💀 ${msg.killerName} 使用 ${msg.weaponName} 淘汰了 ${msg.victimName}`,
+          text: `${msg.killerName} 使用 ${msg.weaponName} 淘汰了 ${msg.victimName}`,
           tone: 'danger',
         });
         return;
@@ -3506,7 +3924,7 @@ export class RaidScene extends Phaser.Scene {
             items: box.items || [],
           },
         });
-        eventBus.emit('raid:log', { text: `📦 ${box.name} 已掉落`, tone: 'loot' });
+        eventBus.emit('raid:log', { text: `${box.name} 已掉落`, tone: 'loot' });
         return;
       }
 
@@ -3608,7 +4026,7 @@ export class RaidScene extends Phaser.Scene {
         const hostName = String(msg.hostName || '队友');
         const isNowMe = Number(msg.hostId) === selfId;
         eventBus.emit('raid:log', {
-          text: isNowMe ? `👑 房主已切换为你，已接管战局怪物控制` : `👑 房主已切换为 ${hostName}`,
+          text: isNowMe ? `房主已切换为你，已接管战局怪物控制` : `房主已切换为 ${hostName}`,
           tone: 'info',
         });
         return;
@@ -3625,7 +4043,7 @@ export class RaidScene extends Phaser.Scene {
           rp.hpBarFill.setVisible(false);
         }
         eventBus.emit('raid:log', {
-          text: t === 'raid:player_extracted' ? `🚁 ${msg.username} 已成功撤离战区` : `📡 ${msg.username} 已断开连接`,
+          text: t === 'raid:player_extracted' ? `${msg.username} 已成功撤离战区` : `${msg.username} 已断开连接`,
           tone: 'info',
         });
       }
@@ -3757,6 +4175,8 @@ export class RaidScene extends Phaser.Scene {
       this.physics.world.resume();
     }
     this.catastrophe?.update(delta);
+    this.updateTiledOccluders(delta);
+    this.updatePortals(time);
     if (this.raidEnded) return;
 
     this.handleQuickKeys();

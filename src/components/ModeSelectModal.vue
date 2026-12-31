@@ -3,6 +3,8 @@ import { ref, watch } from 'vue';
 import { resolveCatastropheRaidMap, type RaidMode } from '@/core/gameStore';
 import type { MapDocument } from '@/data/mapCatalog';
 import { loadSavedMaps } from '@/game/map/tiledAdapter';
+import { buildMapDocumentFromTiled, loadTiledMap, STANDALONE_TILED_MAPS } from '@/game/map/tiledLoader';
+import { TIME_OF_DAY_ORDER, TIME_OF_DAY_PRESETS, type TimeOfDayId } from '@/game/map/timeOfDay';
 
 const props = defineProps<{
   open: boolean;
@@ -12,11 +14,34 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   select: [modeId: RaidMode, mapId?: string];
+  selectTiled: [doc: MapDocument, timeOfDay: TimeOfDayId];
 }>();
 
 const catastropheMaps = ref<MapDocument[]>([]);
 const selectedMapId = ref('');
 const mapError = ref('');
+
+const selectedTiledId = ref(STANDALONE_TILED_MAPS[0]?.id ?? 'scrapyard');
+const selectedTimeOfDay = ref<TimeOfDayId>('evening');
+const tiledLoading = ref(false);
+const tiledError = ref('');
+
+async function selectStandaloneTiled(): Promise<void> {
+  if (props.inSquad || tiledLoading.value) return;
+  const def = STANDALONE_TILED_MAPS.find((m) => m.id === selectedTiledId.value);
+  if (!def) return;
+  tiledLoading.value = true;
+  tiledError.value = '';
+  try {
+    const loaded = await loadTiledMap(def.url);
+    const doc = buildMapDocumentFromTiled(def, loaded);
+    emit('selectTiled', doc, selectedTimeOfDay.value);
+  } catch (err) {
+    tiledError.value = err instanceof Error ? err.message : '加载 Tiled 小图失败';
+  } finally {
+    tiledLoading.value = false;
+  }
+}
 
 watch(() => props.open, (open) => {
   if (!open) return;
@@ -59,9 +84,9 @@ function selectCatastrophe(): void {
             深入未知荒野战区。每次部署都会随机生成地形地貌、废墟建筑、物资箱分布、游荡武装与撤离点位置（支持单人或最多4人小队同图出击）。
           </p>
           <div class="mode-meta">
-            <span>📦 随机物资箱 (12~16)</span>
-            <span>💀 随机敌对武装 + 首领</span>
-            <span>🚁 随机撤离点 (2处)</span>
+            <span>随机物资箱 (12~16)</span>
+            <span>随机敌对武装 + 首领</span>
+            <span>随机撤离点 (2处)</span>
           </div>
           <div class="mode-cta">点击进入荒野狩猎 →</div>
         </button>
@@ -89,6 +114,45 @@ function selectCatastrophe(): void {
           <p class="mode-rules">阵亡按撤离模式丢失装备与携带物资，安全箱保留。本局积分、购买弹药及强化在结算后清零。</p>
           <p v-if="mapError" class="map-error" role="alert">{{ mapError }}</p>
           <button class="catastrophe-deploy" :disabled="inSquad" @click="selectCatastrophe">{{ inSquad ? '请先退出小队房间后进入单人灾变' : '进入灾变 →' }}</button>
+        </section>
+
+        <section class="mode-card tiled-card" :class="{ 'squad-disabled': inSquad }">
+          <div class="mode-badge tiled-badge">TILED QUICK RAID // 独立小图</div>
+          <div class="mode-title-row">
+            <h3>独立小图选关</h3>
+            <span class="mode-tag">Tiled 地图</span>
+          </div>
+          <p class="mode-desc">
+            直接选择一张 Tiled 制作的小地图与时段光影进入快速搜打撤（支持自动 Y 排序与进屋掀开屋顶，战局内按 F8 仍可实时切换时段）。
+          </p>
+          <label class="map-picker">
+            <span>选择小图</span>
+            <select v-model="selectedTiledId" :disabled="inSquad || tiledLoading">
+              <option v-for="m in STANDALONE_TILED_MAPS" :key="m.id" :value="m.id">
+                {{ m.label }}（{{ m.cols }}×{{ m.rows }}）— {{ m.desc }}
+              </option>
+            </select>
+          </label>
+          <div class="tod-row">
+            <span class="tod-label">时段滤镜</span>
+            <div class="tod-btns">
+              <button
+                v-for="tid in TIME_OF_DAY_ORDER"
+                :key="tid"
+                type="button"
+                class="tod-btn"
+                :class="{ active: selectedTimeOfDay === tid }"
+                :disabled="inSquad || tiledLoading"
+                @click="selectedTimeOfDay = tid"
+              >
+                {{ TIME_OF_DAY_PRESETS[tid].label.split(' · ')[0] }}
+              </button>
+            </div>
+          </div>
+          <p v-if="tiledError" class="map-error" role="alert">{{ tiledError }}</p>
+          <button class="tiled-deploy" :disabled="inSquad || tiledLoading" @click="selectStandaloneTiled">
+            {{ inSquad ? '请先退出小队房间后进入独立小图' : tiledLoading ? '加载地图中...' : '进入小图 →' }}
+          </button>
         </section>
       </div>
     </div>
@@ -191,6 +255,14 @@ function selectCatastrophe(): void {
 .map-error { margin: 0 0 12px; color: #ffb0a5; font-size: 12px; line-height: 1.6; }
 .catastrophe-deploy { width: 100%; padding: 11px; border: 1px solid #a85d4e; background: #58332b; color: #ffd0b9; font-size: 13px; font-weight: 800; cursor: pointer; }
 .catastrophe-deploy:disabled { cursor: default; }
+.tiled-card { border-left-color: #38bdf8; cursor: default; }
+.tiled-badge { color: #38bdf8 !important; border-color: rgba(56, 189, 248, 0.35) !important; background: rgba(56, 189, 248, 0.1) !important; }
+.tod-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; font-size: 12px; color: #b8c7d8; }
+.tod-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.tod-btn { padding: 5px 10px; font-size: 12px; background: #111923; border: 1px solid #354456; color: #b8c7d8; cursor: pointer; }
+.tod-btn.active { border-color: #38bdf8; background: rgba(56, 189, 248, 0.22); color: #e0f2fe; font-weight: 700; }
+.tiled-deploy { width: 100%; padding: 11px; border: 1px solid #0284c7; background: rgba(14, 165, 233, 0.2); color: #bae6fd; font-size: 13px; font-weight: 800; cursor: pointer; }
+.tiled-deploy:disabled { cursor: default; opacity: 0.6; }
 .mode-card:disabled { cursor: default; opacity: 0.55; transform: none; box-shadow: none; }
 .mode-rules { margin: 0 0 12px; color: #b5a7ab; font-size: 11px; line-height: 1.6; }
 

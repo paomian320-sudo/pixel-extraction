@@ -56,7 +56,7 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
     <!-- Incoming Invites -->
     <div v-if="mp.incomingInvites.length > 0" class="invites-box">
       <div v-for="inv in mp.incomingInvites" :key="inv.squadCode" class="invite-row">
-        <span>📩 <strong>{{ inv.fromUsername }}</strong> 邀请你加入小队 [{{ inv.squadCode }}]</span>
+        <span><strong>{{ inv.fromUsername }}</strong> 邀请你加入小队 [{{ inv.squadCode }}]</span>
         <div class="inv-btns">
           <button type="button" class="btn accept" @click="mp.acceptInvite(inv.squadCode)">接受</button>
           <button type="button" class="btn danger" @click="mp.declineInvite(inv.squadCode, inv.fromUserId)">拒绝</button>
@@ -67,7 +67,7 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
     <!-- Top Module: Online Players -->
     <section class="sq-section online-sec">
       <div class="sec-head">
-        <h3>🌐 在线特勤（{{ mp.otherOnlinePlayers.length }} 人在线）</h3>
+        <h3>在线特勤（{{ mp.otherOnlinePlayers.length }} 人在线）</h3>
         <button type="button" class="mini-btn" @click="mp.refreshOnlinePlayers()">↻ 刷新</button>
       </div>
 
@@ -99,7 +99,7 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
     <section class="sq-section squad-sec">
       <div class="sec-head">
         <h3>
-          🛡️ 当前小队（{{ squadMembers.length }} / 4）
+          当前小队（{{ squadMembers.length }} / 4）
           <span v-if="mp.currentRoom" class="code-tag">队号 {{ mp.currentRoom.code }}</span>
         </h3>
         <div class="head-btns">
@@ -136,7 +136,7 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
         >
           <div class="mc-head">
             <span class="mc-name">
-              {{ m.userId === mp.currentRoom.hostId ? '👑 ' : '' }}{{ m.username }}
+              {{ m.userId === mp.currentRoom.hostId ? '' : '' }}{{ m.username }}
             </span>
             <span class="mc-badge" :class="{ ready: m.ready || m.userId === mp.currentRoom.hostId }">
               {{ m.userId === mp.currentRoom.hostId ? '队长' : m.ready ? '已准备' : '未准备' }}
@@ -163,7 +163,12 @@ const squadMembers = computed(() => mp.currentRoom?.members ?? []);
                 />
                 <div
                   class="doll-base pixel-art"
-                  :style="{ backgroundImage: `url(${getOperatorDef(m.operatorId).sheetSrc})` }"
+                  :style="{
+                    backgroundImage: `url(${getOperatorDef(m.operatorId).standSrc ?? getOperatorDef(m.operatorId).sheetSrc})`,
+                    backgroundSize: getOperatorDef(m.operatorId).standSrc ? 'contain' : '384px 96px',
+                    backgroundRepeat: 'no-repeat',
+                    backgroundPosition: 'center center',
+                  }"
                 ></div>
                 <img
                   v-if="getEquipDef(m.loadout?.body)?.rigVisual"

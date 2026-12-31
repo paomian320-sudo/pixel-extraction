@@ -470,13 +470,13 @@ async function onToggleFullscreen(): Promise<void> {
     <div class="top-right">
       <div class="top-btns">
         <button v-if="canToggleFullscreen" class="mute-btn" @click="onToggleFullscreen">
-          {{ fullscreenActive ? '⛶ 退出全屏' : '⛶ 全屏' }}
+          {{ fullscreenActive ? '退出全屏' : '全屏' }}
         </button>
         <button class="mute-btn" @click="toggleMute">
-          {{ muted ? '🔇 静音' : '🔊 音效' }}
+          {{ muted ? '静音' : '音效' }}
         </button>
         <button class="bag-btn" @click="openBag">
-          <span class="bag-key">[TAB] </span>随身物资 ({{ store.carriedItems.length }}件) · 🪙
+          <span class="bag-key">[TAB] </span>随身物资 ({{ store.carriedItems.length }}件) · 
           {{ store.backpackValue.toLocaleString() }}
         </button>
       </div>
@@ -837,7 +837,7 @@ async function onToggleFullscreen(): Promise<void> {
           class="touch-btn interact"
           @click="emitTouchAction('interact')"
         >
-          ⚡ 交互
+          交互
         </button>
         <button
           type="button"
@@ -845,7 +845,7 @@ async function onToggleFullscreen(): Promise<void> {
           :class="{ active: adsActive }"
           @click="toggleAds"
         >
-          🎯 瞄准
+          瞄准
         </button>
         <button
           type="button"

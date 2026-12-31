@@ -26,6 +26,8 @@ import { RAID_COMBAT_CONFIG } from '@/config/gameConfig';
 import { AFFIX_TIER_META, getHighestAffixTier } from '@/data/weaponAffixes';
 import { getUpgradeConfig } from '@/data/weaponUpgrade';
 import type { EquipSlot, InventoryItem } from '@/data/types';
+import type { MapDocument } from '@/data/mapCatalog';
+import type { TimeOfDayId } from '@/game/map/timeOfDay';
 import { getUpgradePoints } from '@/systems/WeaponUpgradeSystem';
 
 const vpSize = ref({
@@ -57,7 +59,13 @@ const stashCellPx = computed(() => {
   const rightW = Math.max(220, vpSize.value.w - leftColPx.value - 92);
   return Math.max(19, Math.min(46, Math.floor(rightW / Math.max(1, store.stashCols))));
 });
-const emit = defineEmits<{ 'back-title': []; 'open-editor': [] }>();
+const props = defineProps<{ modalMode?: boolean }>();
+const emit = defineEmits<{
+  'back-title': [];
+  'open-editor': [];
+  'close-modal': [];
+  'play-tiled': [doc: MapDocument, timeOfDay: TimeOfDayId];
+}>();
 const auth = useAuthStore();
 const mp = useMultiplayerStore();
 const store = useGameStore();
@@ -70,6 +78,17 @@ const configOpen = ref(false);
 const adminOpen = ref(false);
 const safeBoxModalOpen = ref(false);
 const upgradeTarget = ref<{ location: GridContainerKind | 'equipped'; uid: string } | null>(null);
+
+function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
+  modeSelectOpen.value = false;
+  squadNotice.value = '';
+  if (mp.currentRoom) {
+    squadNotice.value = '独立小图当前支持单人行动，请退出小队房间后部署。';
+    return;
+  }
+  mp.isMultiplayerRaid = false;
+  emit('play-tiled', doc, timeOfDay);
+}
 
 function onSelectMode(modeId: RaidMode, mapId?: string): void {
   modeSelectOpen.value = false;
@@ -650,19 +669,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="hideout-shell">
+  <div class="hideout-shell" :class="{ 'is-modal-mode': props.modalMode }">
     <div v-if="store.miaNotice" class="mia-banner">
-      <span>⚠️ {{ store.miaNotice }}</span>
+      <span>{{ store.miaNotice }}</span>
       <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
     </div>
 
     <div v-if="squadNotice || mp.errorMsg" class="mia-banner">
-      <span>🛡️ {{ squadNotice || mp.errorMsg }}</span>
+      <span>{{ squadNotice || mp.errorMsg }}</span>
       <button type="button" class="mia-close" @click="squadNotice = ''; mp.errorMsg = ''">知道了</button>
     </div>
 
     <div v-if="mp.incomingInvites.length > 0 && rightTab !== 'squad'" class="mia-banner" style="background: rgba(255, 140, 26, 0.16); border-color: #ff8c1a; color: #ffd49e;">
-      <span>📩 <strong>{{ mp.incomingInvites[0].fromUsername }}</strong> 邀请你加入好友小队 [{{ mp.incomingInvites[0].squadCode }}]</span>
+      <span><strong>{{ mp.incomingInvites[0].fromUsername }}</strong> 邀请你加入好友小队 [{{ mp.incomingInvites[0].squadCode }}]</span>
       <div style="display: flex; gap: 6px;">
         <button type="button" class="mia-close" style="border-color: #2ecc71; color: #5ef29d;" @click="mp.acceptInvite(mp.incomingInvites[0].squadCode); rightTab = 'squad'">接受</button>
         <button type="button" class="mia-close" @click="mp.declineInvite(mp.incomingInvites[0].squadCode, mp.incomingInvites[0].fromUserId)">拒绝</button>
@@ -671,32 +690,35 @@ onUnmounted(() => {
 
     <header class="topbar">
       <div class="brand">
-        <span class="tag" style="cursor: pointer" title="返回标题页" @click="emit('back-title')">
+        <span v-if="!props.modalMode" class="tag" style="cursor: pointer" title="返回标题页" @click="emit('back-title')">
           返回标题
         </span>
-        <h1>废土余生 // 特勤整备仓库</h1>
+        <h1>{{ props.modalMode ? '特勤整备仓库 // STASH' : '废土余生 // 特勤整备仓库' }}</h1>
       </div>
       <div class="topbar-right">
-        <button v-if="auth.isAdmin" class="quest-open-btn" style="border-color: rgba(243,198,79,0.55); color: #f3c64f;" @click="adminOpen = true">
-          👑 管理员后台
+        <button v-if="!props.modalMode && auth.isAdmin" class="quest-open-btn" style="border-color: rgba(243,198,79,0.55); color: #f3c64f;" @click="adminOpen = true">
+          管理员后台
         </button>
-        <button v-if="SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="configOpen = true">
-          ⚙️ 配置设置
+        <button v-if="!props.modalMode && SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="configOpen = true">
+          配置设置
         </button>
-        <button v-if="SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="emit('open-editor')">
+        <button v-if="!props.modalMode && SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="emit('open-editor')">
           地图编辑器
         </button>
-        <button class="quest-open-btn" @click="questOpen = true">
+        <button v-if="!props.modalMode" class="quest-open-btn" @click="questOpen = true">
           收藏室
         </button>
-        <button class="shop-open-btn" @click="shopOpen = !shopOpen">
+        <button v-if="!props.modalMode" class="shop-open-btn" @click="shopOpen = !shopOpen">
           {{ shopOpen ? '返回干员整备' : '黑市军火商 // 商店' }}
         </button>
         <div class="currency-box">
           <span class="label">金币余额</span>
-          <span class="value">🪙 {{ store.roubles.toLocaleString() }}</span>
-          <span class="label muted">仓库 🪙 {{ store.stashValue.toLocaleString() }}</span>
+          <span class="value">{{ store.roubles.toLocaleString() }}</span>
+          <span class="label muted">仓库 {{ store.stashValue.toLocaleString() }}</span>
         </div>
+        <button v-if="props.modalMode" class="quest-open-btn" style="border-color: #ef4444; color: #fca5a5;" @click="emit('close-modal')">
+          [ESC] 返回安全屋
+        </button>
       </div>
     </header>
 
@@ -857,15 +879,20 @@ onUnmounted(() => {
                 />
                 <div
                   class="doll-base pixel-art"
-                  :style="{ backgroundImage: `url('${store.activeOperatorDef.sheetSrc}')` }"
+                  :style="{
+                    backgroundImage: `url('${store.activeOperatorDef.standSrc ?? store.activeOperatorDef.sheetSrc}')`,
+                    backgroundSize: store.activeOperatorDef.standSrc ? 'contain' : '384px 96px',
+                    backgroundRepeat: 'no-repeat',
+                    backgroundPosition: 'center center',
+                  }"
                 ></div>
                 <img
-                  v-if="equippedBody?.rigVisual"
+                  v-if="equippedBody?.rigVisual && !store.activeOperatorDef.standSrc"
                   :src="GEAR_OVERLAY_SRC[equippedBody.rigVisual.textureKey]"
                   class="doll-layer pixel-art"
                 />
                 <img
-                  v-if="equippedHead?.rigVisual"
+                  v-if="equippedHead?.rigVisual && !store.activeOperatorDef.standSrc"
                   :src="GEAR_OVERLAY_SRC[equippedHead.rigVisual.textureKey]"
                   class="doll-layer doll-head pixel-art"
                 />
@@ -1067,7 +1094,7 @@ onUnmounted(() => {
         <div v-if="equippedBag" class="bag-section">
           <div class="bag-head">
             <span>{{ equippedBag.shortName }} ({{ store.bagCols }}×{{ store.bagRows }})</span>
-            <span class="bag-val">携行 🪙 {{ store.backpackValue.toLocaleString() }}</span>
+            <span class="bag-val">携行 {{ store.backpackValue.toLocaleString() }}</span>
           </div>
           <div class="bag-grid-wrap">
             <div
@@ -1179,7 +1206,7 @@ onUnmounted(() => {
               :class="`rarity-${getItemDef(item.defId).rarity}`"
               :style="gridItemStyle(item, stashCellPx)"
               draggable="true"
-              :title="`${getItemDef(item.defId).name} (🪙${getItemDef(item.defId).baseValue.toLocaleString()}) - 按 R 旋转`"
+              :title="`${getItemDef(item.defId).name} (${getItemDef(item.defId).baseValue.toLocaleString()}) - 按 R 旋转`"
               @mouseenter="hoveredItem = { container: 'stash', uid: item.uid }"
               @mouseleave="hoveredItem = null"
               @click="handleStashClick(item)"
@@ -1225,7 +1252,7 @@ onUnmounted(() => {
             :class="{ active: rightTab === 'stash' }"
             @click="rightTab = 'stash'"
           >
-            📦 仓库
+            仓库
           </button>
           <button
             type="button"
@@ -1233,7 +1260,7 @@ onUnmounted(() => {
             :class="{ active: rightTab === 'squad' }"
             @click="rightTab = 'squad'; mp.refreshOnlinePlayers()"
           >
-            👥 好友组队
+            好友组队
             <span v-if="mp.currentRoom" class="r-badge">{{ mp.currentRoom.members.length }}/4</span>
             <span v-else-if="mp.otherOnlinePlayers.length > 0" class="r-badge online">{{ mp.otherOnlinePlayers.length }}在线</span>
             <span v-if="mp.incomingInvites.length > 0" class="r-dot"></span>
@@ -1244,7 +1271,7 @@ onUnmounted(() => {
             :class="{ active: rightTab === 'recruit' }"
             @click="rightTab = 'recruit'"
           >
-            🎖️ 干员招募
+            干员招募
           </button>
         </nav>
       </section>
@@ -1257,6 +1284,7 @@ onUnmounted(() => {
       :in-squad="Boolean(mp.currentRoom)"
       @close="modeSelectOpen = false"
       @select="onSelectMode"
+      @select-tiled="onSelectTiled"
     />
     <WeaponUpgradeModal
       v-if="upgradeTarget"
@@ -1301,6 +1329,14 @@ onUnmounted(() => {
   flex-direction: column;
   padding: 10px 16px;
   gap: 8px;
+}
+.hideout-shell.is-modal-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: auto;
+  background: rgba(7, 10, 15, 0.86);
+  backdrop-filter: blur(5px);
 }
 .topbar {
   display: flex;
@@ -1585,9 +1621,10 @@ onUnmounted(() => {
 .doll-base {
   position: absolute;
   inset: 0;
-  background-image: url('/assets/sprites/operator_base_sheet.png');
-  background-position: 0 0;
-  background-size: 384px 96px;
+  background-image: url('/assets/characters/limezu/stand_scout_1.png');
+  background-position: center center;
+  background-size: contain;
+  background-repeat: no-repeat;
 }
 .doll-layer { position: absolute; inset: 0; width: 96px; height: 96px; }
 .doll-head { transform: scale(0.68, 0.72); transform-origin: 50% 14%; }

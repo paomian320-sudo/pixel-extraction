@@ -9,6 +9,8 @@ export interface OperatorDef {
   avatarSrc: string;
   sheetKey: string;
   sheetSrc: string;
+  /** UI 纸娃娃单帧正面立绘（96x96 透明 PNG） */
+  standSrc?: string;
   walkAnimKey: string;
   recruitCost: number;
   isDefault?: boolean;
@@ -37,10 +39,11 @@ export const OPERATOR_CATALOG: OperatorDef[] = [
     id: 'default',
     name: '特勤干员',
     title: '废土幸存者 // 通用',
-    avatarSrc: '/assets/sprites/operator_default_avatar.png',
-    sheetKey: 'operator_base_sheet',
-    sheetSrc: '/assets/sprites/operator_base_sheet.png',
-    walkAnimKey: 'operator_walk',
+    avatarSrc: '/assets/characters/limezu/avatar_scout_1.png',
+    sheetKey: 'limezu_scout_1',
+    sheetSrc: '/assets/characters/limezu/limezu_scout_1_sheet.png',
+    standSrc: '/assets/characters/limezu/stand_scout_1.png',
+    walkAnimKey: 'limezu_scout_1_walk_down',
     recruitCost: 0,
     isDefault: true,
   },
@@ -48,10 +51,11 @@ export const OPERATOR_CATALOG: OperatorDef[] = [
     id: 'genzi',
     name: '根子',
     title: '隐忍突击手 // 专属',
-    avatarSrc: '/assets/sprites/operator_genzi_avatar.png',
-    sheetKey: 'operator_genzi_sheet',
-    sheetSrc: '/assets/sprites/operator_genzi_sheet.png',
-    walkAnimKey: 'operator_genzi_walk',
+    avatarSrc: '/assets/characters/limezu/avatar_soldier_1.png',
+    sheetKey: 'limezu_soldier_1',
+    sheetSrc: '/assets/characters/limezu/custom_soldier_01.png',
+    standSrc: '/assets/characters/limezu/stand_soldier_1.png',
+    walkAnimKey: 'limezu_soldier_1_walk_down',
     recruitCost: GENZI_OPERATOR_CONFIG.recruitCost,
     passive: {
       name: '根之呼吸',

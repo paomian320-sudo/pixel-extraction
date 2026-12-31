@@ -1,0 +1,480 @@
+{
+ "type": "tileset",
+ "version": "1.10",
+ "name": "林地安全屋原件",
+ "objectalignment": "bottomleft",
+ "tilewidth": 384,
+ "tileheight": 416,
+ "tilecount": 78,
+ "columns": 0,
+ "tiles": [
+  {
+   "id": 0,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_22.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 1,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_9.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 2,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_6.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 3,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_10.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 4,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_5.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 5,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_21.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 6,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_7.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 7,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_8.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 8,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_4.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 9,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 10,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_3.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 11,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_11.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 12,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_12.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 13,
+   "image": "art/ME_Singles_Terrains_and_Fences_32x32_Grass_1_2.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 14,
+   "image": "art/ME_Singles_Camping_32x32_Mushrooms_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 15,
+   "image": "art/ME_Singles_Camping_32x32_Pine_Cone_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 16,
+   "image": "art/ME_Singles_Camping_32x32_Rock_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 17,
+   "image": "art/ME_Singles_Camping_32x32_Sprout_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 18,
+   "image": "art/ME_Singles_Camping_32x32_Pier_11.png",
+   "imagewidth": 64,
+   "imageheight": 32
+  },
+  {
+   "id": 19,
+   "image": "art/ME_Singles_Camping_32x32_Tree_2.png",
+   "imagewidth": 128,
+   "imageheight": 128
+  },
+  {
+   "id": 20,
+   "image": "art/ME_Singles_Camping_32x32_Tree_1.png",
+   "imagewidth": 128,
+   "imageheight": 128
+  },
+  {
+   "id": 21,
+   "image": "art/ME_Singles_Camping_32x32_Tree_26.png",
+   "imagewidth": 128,
+   "imageheight": 128
+  },
+  {
+   "id": 22,
+   "image": "art/ME_Singles_Camping_32x32_Tree_25.png",
+   "imagewidth": 128,
+   "imageheight": 128
+  },
+  {
+   "id": 23,
+   "image": "art/23_MIlitary_Base_32x32_Sandbag_Pile_Horizontal.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 24,
+   "image": "art/23_MIlitary_Base_32x32_Sandbag_Horizontal_Single.png",
+   "imagewidth": 64,
+   "imageheight": 32
+  },
+  {
+   "id": 25,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Interior_Brown.png",
+   "imagewidth": 384,
+   "imageheight": 416
+  },
+  {
+   "id": 26,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Shelf_2.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 27,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Shelf_3.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 28,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Box_1_Open.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 29,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Box_Small_3.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 30,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Locker_2.png",
+   "imagewidth": 64,
+   "imageheight": 96
+  },
+  {
+   "id": 31,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Whiteboard_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 32,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Table_With_Chair.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 33,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Table_Paper.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 34,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Brown.png",
+   "imagewidth": 384,
+   "imageheight": 416
+  },
+  {
+   "id": 35,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Table.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 36,
+   "image": "art/ME_Singles_Subway_and_Train_Station_32x32_Control_PC.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 37,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Chair_2.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 38,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Whiteboard_2.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 39,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Locker_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 40,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Box_Closed.png",
+   "imagewidth": 96,
+   "imageheight": 32
+  },
+  {
+   "id": 41,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Box_Small_5.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 42,
+   "image": "art/ME_Singles_Garage_Sales_32x32_Table_2.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 43,
+   "image": "art/ME_Singles_Worksite_32x32_Tool_Box_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 44,
+   "image": "art/ME_Singles_Worksite_32x32_Stacked_Material_1.png",
+   "imagewidth": 64,
+   "imageheight": 96
+  },
+  {
+   "id": 45,
+   "image": "art/ME_Singles_Worksite_32x32_Bucket_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 46,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Shelf_Empty_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 47,
+   "image": "art/23_MIlitary_Base_32x32_Target_1_Vers_1.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 48,
+   "image": "art/23_MIlitary_Base_32x32_Light_Pole_Right_Side.png",
+   "imagewidth": 64,
+   "imageheight": 128
+  },
+  {
+   "id": 49,
+   "image": "art/ME_Singles_Worksite_32x32_Sign_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 50,
+   "image": "art/ME_Singles_Shopping_Center_and_Markets_32x32_Market_Small_2.png",
+   "imagewidth": 160,
+   "imageheight": 256
+  },
+  {
+   "id": 51,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Box_2_Open.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 52,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Box_Small_6.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 53,
+   "image": "art/ME_Singles_Camping_32x32_Pier_Barrel_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 54,
+   "image": "art/ME_Singles_Camping_32x32_Pier_Barrel_3.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 55,
+   "image": "art/ME_Singles_Garage_Sales_32x32_Table_1.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 56,
+   "image": "art/ME_Singles_Worksite_32x32_Helmet_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 57,
+   "image": "art/ME_Singles_Camping_32x32_Binoculars_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 58,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_First_Aid_Kit_Red.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 59,
+   "image": "art/ME_Singles_Camping_32x32_Lantern_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 60,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Shelf_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 61,
+   "image": "art/ME_Singles_Vehicles_32x32_Car_Right_7.png",
+   "imagewidth": 160,
+   "imageheight": 96
+  },
+  {
+   "id": 62,
+   "image": "art/ME_Singles_Camping_32x32_Sign_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 63,
+   "image": "art/23_MIlitary_Base_32x32_Light_Pole_Left_Side.png",
+   "imagewidth": 64,
+   "imageheight": 128
+  },
+  {
+   "id": 64,
+   "image": "art/ME_Singles_Camping_32x32_Campfire_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 65,
+   "image": "art/ME_Singles_Camping_32x32_Cut_Wood_Bench_1.png",
+   "imagewidth": 64,
+   "imageheight": 32
+  },
+  {
+   "id": 66,
+   "image": "art/ME_Singles_Camping_32x32_Cut_Wood_1.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 67,
+   "image": "art/ME_Singles_Camping_32x32_Backpack_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 68,
+   "image": "art/ME_Singles_Camping_32x32_Rope_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 69,
+   "image": "art/ME_Singles_City_Props_32x32_Barrel_1.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 70,
+   "image": "art/ME_Singles_City_Props_32x32_Barrel_2.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 71,
+   "image": "art/ME_Singles_Worksite_32x32_Cone_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 72,
+   "image": "art/ME_Singles_Camping_32x32_Rock_2.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 73,
+   "image": "art/ME_Singles_Garage_Sales_32x32_Table_3.png",
+   "imagewidth": 96,
+   "imageheight": 96
+  },
+  {
+   "id": 74,
+   "image": "art/23_MIlitary_Base_32x32_Military_Tent_Box_Small_2.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 75,
+   "image": "art/ME_Singles_Camping_32x32_Wood_Board_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 76,
+   "image": "art/ME_Singles_Camping_32x32_Pier_Crates_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 77,
+   "image": "art/ME_Singles_Camping_32x32_Pier_Crates_2.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  }
+ ]
+}

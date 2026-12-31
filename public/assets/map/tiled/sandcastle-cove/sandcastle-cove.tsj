@@ -1,0 +1,330 @@
+{
+  "type": "tileset",
+  "name": "sandcastle-cove",
+  "version": "1.10",
+  "tilewidth": 96,
+  "tileheight": 128,
+  "tilecount": 53,
+  "columns": 0,
+  "tiles": [
+    {
+      "id": 0,
+      "image": "terrain/21_Beach_32x32-7-103.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 1,
+      "image": "terrain/21_Beach_32x32-26-102.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 2,
+      "image": "terrain/21_Beach_32x32-25-104.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 3,
+      "image": "terrain/21_Beach_32x32-13-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 4,
+      "image": "terrain/21_Beach_32x32-14-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 5,
+      "image": "terrain/21_Beach_32x32-1-11.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 6,
+      "image": "terrain/21_Beach_32x32-17-100.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 7,
+      "image": "terrain/21_Beach_32x32-8-8.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 8,
+      "image": "terrain/21_Beach_32x32-10-8.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 9,
+      "image": "terrain/21_Beach_32x32-27-103.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 10,
+      "image": "terrain/21_Beach_32x32-24-104.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 11,
+      "image": "terrain/21_Beach_32x32-14-9.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 12,
+      "image": "terrain/21_Beach_32x32-25-105.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 13,
+      "image": "terrain/21_Beach_32x32-4-2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 14,
+      "image": "terrain/21_Beach_32x32-9-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 15,
+      "image": "terrain/21_Beach_32x32-8-7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 16,
+      "image": "terrain/21_Beach_32x32-12-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 17,
+      "image": "terrain/Sea_Water_Tileset_32x32-0-0.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 18,
+      "image": "terrain/21_Beach_32x32-1-7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 19,
+      "image": "terrain/21_Beach_32x32-8-6.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 20,
+      "image": "terrain/Sea_Water_Tileset_32x32-62-2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 21,
+      "image": "terrain/21_Beach_32x32-11-7.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 22,
+      "image": "terrain/Sea_Water_Tileset_32x32-9-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 23,
+      "image": "terrain/Sea_Water_Tileset_32x32-9-0.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 24,
+      "image": "terrain/Sea_Water_Tileset_32x32-68-2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 25,
+      "image": "terrain/Sea_Water_Tileset_32x32-8-3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 26,
+      "image": "terrain/Sea_Water_Tileset_32x32-1-0.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 27,
+      "image": "terrain/Sea_Water_Tileset_32x32-17-3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 28,
+      "image": "terrain/Sea_Water_Tileset_32x32-10-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 29,
+      "image": "terrain/Sea_Water_Tileset_32x32-19-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 30,
+      "image": "terrain/Sea_Water_Tileset_32x32-28-1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 31,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Sand_Castle_1_Vers_2.png",
+      "imagewidth": 96,
+      "imageheight": 96
+    },
+    {
+      "id": 32,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Green_Beach_Umbrella_Closed.png",
+      "imagewidth": 32,
+      "imageheight": 128
+    },
+    {
+      "id": 33,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Direction_Pole_Big.png",
+      "imagewidth": 64,
+      "imageheight": 96
+    },
+    {
+      "id": 34,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Sand_Hole.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 35,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Blue_Cartel_1.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 36,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Sand_Castle_Vers_2_Tower_2.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 37,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Direction_Pole_Small.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 38,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Grey_Beach_Towel_1.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 39,
+      "image": "../../modern_exteriors/14_Swimming_Pool_Singles_32x32/ME_Singles_Swimming_Pool_32x32_Toy_2.png",
+      "imagewidth": 64,
+      "imageheight": 64
+    },
+    {
+      "id": 40,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Small_Emerald_Bucket_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 41,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_White_Cartel.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 42,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Brown_Shell_2_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 43,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_White_Shell_2_Vers_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 44,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Small_Yellow_Bucket_Sand.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 45,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Ball.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 46,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Ice_White_Shell_3.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 47,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Brown_Shell_1_Vers_2.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 48,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Green_Small_Starfish.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 49,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Small_Multicolor_1_Shovel_To_Insert.png",
+      "imagewidth": 32,
+      "imageheight": 64
+    },
+    {
+      "id": 50,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Yellow_Small_Starfish.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 51,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Ice_White_Shell_1_Vers_1.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    },
+    {
+      "id": 52,
+      "image": "../../modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Ship_Bar_Bottle_1_Table.png",
+      "imagewidth": 32,
+      "imageheight": 32
+    }
+  ],
+  "objectalignment": "bottomleft"
+}

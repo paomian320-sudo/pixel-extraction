@@ -150,6 +150,8 @@ export function exportToTiledJson(doc: MapDocument): TiledMapJson {
       { name: 'hitboxH', type: 'int', value: p.hitboxH },
       { name: 'isLowCover', type: 'bool', value: Boolean(p.isLowCover) },
       { name: 'isGround', type: 'bool', value: Boolean(p.isGround) },
+      { name: 'propId', type: 'string', value: p.id },
+      { name: 'attachedTo', type: 'string', value: p.attachedTo ?? '' },
       { name: 'ignoreCollision', type: 'bool', value: Boolean(p.ignoreCollision) },
     ],
   }));
@@ -363,7 +365,8 @@ export function importMapJson(raw: unknown): MapDocument {
           doors.push({ id: uid, x: o.x, y: o.y, side, doorKind, doorWidth });
         } else if (layer.name === 'props' || kind === 'prop') {
           props.push({
-            id: uid,
+            id: String(getProp(o, 'propId') || uid),
+            attachedTo: String(getProp(o, 'attachedTo') || '') || undefined,
             key: String(getProp(o, 'key') ?? o.name),
             x: o.x,
             y: o.y,

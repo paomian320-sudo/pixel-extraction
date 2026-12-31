@@ -36,7 +36,7 @@ export const TERRAIN_LAYER_META: Record<string, TerrainLayerMeta> = {
 
 const DEFAULT_META: TerrainLayerMeta = { priority: 0, edgeStyle: 'soft' };
 
-const DEFAULT_ME_GROUND = 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_1';
+const DEFAULT_ME_GROUND = 'me__terrains__ME_Singles_Terrains_and_Fences_32x32_Grass_1_22';
 
 export function parseTileKey(raw: string | undefined): { baseKey: string; rotDeg: number } {
   if (!raw) return { baseKey: DEFAULT_ME_GROUND, rotDeg: 0 };

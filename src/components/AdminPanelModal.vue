@@ -142,12 +142,12 @@ async function savePlayerData(overrideSave?: SavedProfile): Promise<void> {
     try {
       payloadSave = JSON.parse(rawJsonText.value) as SavedProfile;
     } catch {
-      statusMsg.value = '❌ JSON 格式错误，请检查语法';
+      statusMsg.value = 'JSON 格式错误，请检查语法';
       return;
     }
   }
   if (!payloadSave) {
-    statusMsg.value = '⚠️ 该玩家尚未生成云端存档（请让玩家先登录一次）';
+    statusMsg.value = '该玩家尚未生成云端存档（请让玩家先登录一次）';
     return;
   }
   const res = await auth.apiFetch(`/api/admin/saves/${selectedUserId.value}`, {
@@ -157,13 +157,13 @@ async function savePlayerData(overrideSave?: SavedProfile): Promise<void> {
   if (res.ok) {
     selectedSave.value = payloadSave;
     syncJsonPreview();
-    statusMsg.value = '✅ 已保存玩家云端存档';
+    statusMsg.value = '已保存玩家云端存档';
     await fetchUsers();
     if (selectedUserId.value === auth.user?.id) {
       await gameStore.loadFromCloud();
     }
   } else {
-    statusMsg.value = '❌ 保存失败';
+    statusMsg.value = '保存失败';
   }
 }
 
@@ -309,12 +309,12 @@ onMounted(() => {
     <div class="adm-modal">
       <header class="adm-head">
         <div>
-          <h2>👑 管理员后台 // 全服玩家存档与开发工具</h2>
+          <h2>管理员后台 // 全服玩家存档与开发工具</h2>
           <p>当前登录：{{ auth.user?.username }}（管理员） · SQLite 云端存档</p>
         </div>
         <div class="head-actions">
-          <button type="button" class="tool-btn" @click="emit('openConfig')">⚙️ 配置设置</button>
-          <button type="button" class="tool-btn" @click="emit('openEditor')">🗺️ 地图编辑器</button>
+          <button type="button" class="tool-btn" @click="emit('openConfig')">配置设置</button>
+          <button type="button" class="tool-btn" @click="emit('openEditor')">地图编辑器</button>
           <button type="button" class="close-btn" @click="emit('close')">✕ 关闭</button>
         </div>
       </header>
@@ -348,7 +348,7 @@ onMounted(() => {
               </div>
               <div class="u-meta">
                 <span v-if="u.hasSave">
-                  🪙 {{ u.summary.roubles.toLocaleString() }} · 仓库 {{ u.summary.stashCount }}件 · 安全箱Lv{{ u.summary.safeBoxLevel }}
+                  {{ u.summary.roubles.toLocaleString() }} · 仓库 {{ u.summary.stashCount }}件 · 安全箱Lv{{ u.summary.safeBoxLevel }}
                 </span>
                 <span v-else class="no-save">暂无云存档</span>
               </div>
@@ -365,7 +365,7 @@ onMounted(() => {
                 <span class="d-sub">
                   最近同步：{{ selectedUpdatedAt ? new Date(selectedUpdatedAt).toLocaleString() : '尚未保存' }}
                   <template v-if="selectedSave">
-                    · 仓库估值 🪙 {{ stashTotalValue.toLocaleString() }}
+                   · 仓库估值 {{ stashTotalValue.toLocaleString() }}
                   </template>
                 </span>
               </div>
@@ -393,7 +393,7 @@ onMounted(() => {
                   :class="{ active: activeTab === 'items' }"
                   @click="activeTab = 'items'"
                 >
-                  📦 仓库与背包 ({{ (selectedSave.stash?.length ?? 0) }})
+                  仓库与背包 ({{ (selectedSave.stash?.length ?? 0) }})
                 </button>
                 <button
                   type="button"
@@ -401,7 +401,7 @@ onMounted(() => {
                   :class="{ active: activeTab === 'loadout' }"
                   @click="activeTab = 'loadout'"
                 >
-                  🪖 穿戴装备
+                  穿戴装备
                 </button>
                 <button
                   type="button"
@@ -409,7 +409,7 @@ onMounted(() => {
                   :class="{ active: activeTab === 'overview' }"
                   @click="activeTab = 'overview'"
                 >
-                  💰 金币与干员
+                  金币与干员
                 </button>
                 <button
                   type="button"
@@ -417,7 +417,7 @@ onMounted(() => {
                   :class="{ active: activeTab === 'quests' }"
                   @click="activeTab = 'quests'"
                 >
-                  📋 任务进度 ({{ selectedSave.quests?.length ?? 0 }})
+                  任务进度 ({{ selectedSave.quests?.length ?? 0 }})
                 </button>
                 <button
                   type="button"
@@ -479,7 +479,7 @@ onMounted(() => {
                   />
                   <select v-model="grantItemId" class="sel-in flex-1">
                     <option v-for="item in filteredGrantItems" :key="item.id" :value="item.id">
-                      {{ item.name }} [{{ item.gridW }}×{{ item.gridH }}] 🪙{{ item.baseValue.toLocaleString() }}
+                      {{ item.name }} [{{ item.gridW }}×{{ item.gridH }}] {{ item.baseValue.toLocaleString() }}
                     </option>
                   </select>
                   <input v-model.number="grantItemQty" type="number" min="1" max="999" class="qty-in" />
@@ -512,7 +512,7 @@ onMounted(() => {
                       <div class="it-meta">
                         坐标 ({{ item.gridX ?? 0 }}, {{ item.gridY ?? 0 }}) ·
                         {{ getItemDef(item.defId).gridW }}×{{ getItemDef(item.defId).gridH }} ·
-                        单价 🪙{{ getItemDef(item.defId).baseValue.toLocaleString() }}
+                        单价 {{ getItemDef(item.defId).baseValue.toLocaleString() }}
                       </div>
                     </div>
                     <div class="it-actions">
@@ -704,7 +704,7 @@ onMounted(() => {
                   <div v-for="q in selectedSave.quests" :key="q.id" class="quest-row">
                     <div class="q-info">
                       <div class="it-name">{{ q.title }}</div>
-                      <div class="it-meta">{{ q.description }} · 奖励 🪙{{ q.rewardRoubles.toLocaleString() }}</div>
+                      <div class="it-meta">{{ q.description }} · 奖励 {{ q.rewardRoubles.toLocaleString() }}</div>
                     </div>
                     <div class="it-actions">
                       <input
@@ -744,7 +744,7 @@ onMounted(() => {
               <div class="save-bar">
                 <span class="status-msg">{{ statusMsg }}</span>
                 <button type="button" class="save-btn" @click="savePlayerData()">
-                  💾 保存修改到云端
+                  保存修改到云端
                 </button>
               </div>
             </template>

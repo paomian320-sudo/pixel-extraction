@@ -16,7 +16,7 @@ export interface SafeBoxTierDef {
 }
 
 /**
- * 安全箱 4 档扩容配置表（可通过「⚙️ 配置设置」在线调整并持久化）
+ * 安全箱 4 档扩容配置表（可通过「配置设置」在线调整并持久化）
  */
 export const SAFEBOX_UPGRADE_TIERS: Record<SafeBoxLevel, SafeBoxTierDef> = {
   1: {

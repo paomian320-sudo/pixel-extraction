@@ -38,7 +38,7 @@ const allTrophies = computed(() =>
             >
               <div class="t-badge">{{ def.rarity === 'mythic' ? '6级大红' : '5级大金' }}</div>
               <div class="t-name">{{ def.name }}</div>
-              <div class="t-val">🪙 {{ def.baseValue.toLocaleString() }}</div>
+              <div class="t-val">{{ def.baseValue.toLocaleString() }}</div>
               <div class="t-state">
                 {{ store.showcase.includes(def.id) ? '★ 已点亮收藏' : '未带出' }}
               </div>

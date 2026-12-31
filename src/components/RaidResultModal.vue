@@ -44,7 +44,7 @@ const statusText = computed(() => {
         </div>
         <div class="stat">
           <span class="lbl">战利品价值</span>
-          <span class="val gold">🪙 {{ store.raidSummary.totalValue.toLocaleString() }}</span>
+          <span class="val gold">{{ store.raidSummary.totalValue.toLocaleString() }}</span>
         </div>
       </div>
 

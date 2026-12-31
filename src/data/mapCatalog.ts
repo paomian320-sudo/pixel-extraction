@@ -152,6 +152,7 @@ export interface PaletteDoorDef {
 export const MAP_DOOR_PALETTE: { id: string; kind: 'wood' | 'iron'; width: DoorWidth; label: string }[] = [];
 
 export interface PlacedProp {
+  attachedTo?: string;
   id: string;
   key: string;
   x: number;
@@ -245,6 +246,17 @@ export interface PrefabMeta {
   allowInRandomPool: boolean;
 }
 
+export interface PortalLinkDef {
+  /** 本图 Tiled `portals` 对象层里的门名称（如 hospital_door / east_exit） */
+  portalName: string;
+  /** 目标 Tiled .tmj 地图 URL（如 /assets/map/tiled/urban-worksite/urban-worksite.tmj） */
+  targetMapUrl: string;
+  /** 目标地图 Tiled `portals` 对象层里的落点门名称（可选） */
+  targetPortalName?: string;
+  /** 触发方式：touch = 踩到自动切图，interact = 靠近按 E 进门 */
+  trigger?: 'touch' | 'interact';
+}
+
 export interface MapDocument {
   version: 1;
   id: string;
@@ -259,6 +271,10 @@ export interface MapDocument {
   prefabMeta?: PrefabMeta;
   /** 可选：导出的阵营分组定义快照（运行时优先使用全局阵营） */
   factions?: FactionDef[];
+  /** 可选：关联的 Tiled .tmj 美术底图路径（如 /assets/map/tiled/country_villa_demo.tmj） */
+  tiledBackdrop?: string;
+  /** 可选：Tiled `portals` 对象层的跨图连线配置（在游戏编辑器中通过下拉框维护，不修改原 .tmj） */
+  portalLinks?: PortalLinkDef[];
   /** Row-major flat array of tile texture keys (empty string = default wasteland dirt). */
   ground: string[];
   /** Row-major flat array of wall cells (0 = empty, 1 = seamless brick wall). */
@@ -360,7 +376,7 @@ export const MAP_PROP_PALETTE: PalettePropDef[] = [
 export const MAP_CONTAINER_PALETTE: PaletteContainerDef[] = [];
 
 export const MAP_SPAWN_PALETTE: PaletteSpawnDef[] = [
-  { kind: 'player_spawn', label: '玩家出生点', color: '#38bdf8', src: '/assets/sprites/operator_base_sheet.png', isSheet: true },
+  { kind: 'player_spawn', label: '玩家出生点', color: '#38bdf8', src: '/assets/characters/limezu/stand_scout_1.png' },
   { kind: 'scavenger', label: '拾荒者', color: '#f59e0b', src: '/assets/sprites/enemy_walk_sheet.png', isSheet: true },
   { kind: 'militia_pipe', label: '民兵·钢管', color: '#fb7185', src: '/assets/sprites/militia_pipe_walk.png', isSheet: true },
   { kind: 'militia_bat', label: '民兵·狼牙棒', color: '#f43f5e', src: '/assets/sprites/militia_bat_walk.png', isSheet: true },

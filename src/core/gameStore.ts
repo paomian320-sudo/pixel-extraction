@@ -1540,7 +1540,7 @@ function addItemToGrid(
       return { ok: false, message: res.message };
     }
     if (roubles.value < res.cost) {
-      return { ok: false, message: `金币不足（需要 🪙${res.cost.toLocaleString()}）` };
+      return { ok: false, message: `金币不足（需要 ${res.cost.toLocaleString()}）` };
     }
 
     // 校验仓库中所需收藏品材料是否充足
@@ -1582,7 +1582,7 @@ function addItemToGrid(
       return { ok: false, message: '安全箱已达最高等级（3×3 钛金安全箱）' };
     }
     if (roubles.value < nextTier.costRoubles) {
-      return { ok: false, message: `金币不足（需要 🪙${nextTier.costRoubles.toLocaleString()}）` };
+      return { ok: false, message: `金币不足（需要 ${nextTier.costRoubles.toLocaleString()}）` };
     }
     for (const req of nextTier.materials) {
       const owned = stash.value.reduce((s, it) => (it.defId === req.defId ? s + it.quantity : s), 0);
@@ -1615,7 +1615,7 @@ function addItemToGrid(
   ): { ok: boolean; message: string } {
     const cost = WEAPON_AFFIX_CONFIG.rerollCostRoubles;
     if (roubles.value < cost) {
-      return { ok: false, message: `金币不足（需要 🪙${cost.toLocaleString()}）` };
+      return { ok: false, message: `金币不足（需要 ${cost.toLocaleString()}）` };
     }
     let defId: string | null = null;
     let stashItem: InventoryItem | undefined;

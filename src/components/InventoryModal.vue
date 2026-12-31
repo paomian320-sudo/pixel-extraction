@@ -804,7 +804,7 @@ function previewStyle(
         <div v-if="store.bagCols > 0" class="bag-section">
           <div class="bag-head">
             <span>{{ equippedBag?.shortName ?? '战术背包' }} ({{ store.bagCols }}×{{ store.bagRows }})</span>
-            <span class="bag-val">携行 🪙 {{ store.backpackValue.toLocaleString() }}</span>
+            <span class="bag-val">携行 {{ store.backpackValue.toLocaleString() }}</span>
           </div>
           <div class="bag-grid-wrap">
             <div
@@ -991,10 +991,10 @@ function previewStyle(
       </div>
       <div class="tt-value-row">
         <span class="tt-val-label">{{ tooltipInfo.quantity > 1 ? `总价值 (×${tooltipInfo.quantity})` : '物品价值' }}</span>
-        <span class="tt-val-num">🪙 {{ tooltipInfo.totalValue.toLocaleString() }}</span>
+        <span class="tt-val-num">{{ tooltipInfo.totalValue.toLocaleString() }}</span>
       </div>
       <div v-if="tooltipInfo.quantity > 1" class="tt-sub-row">
-        <span>单价：🪙 {{ tooltipInfo.unitValue.toLocaleString() }}</span>
+        <span>单价：{{ tooltipInfo.unitValue.toLocaleString() }}</span>
         <span>{{ tooltipInfo.weight }} kg · {{ tooltipInfo.sizeText }}</span>
       </div>
       <div v-else class="tt-sub-row">
@@ -1144,9 +1144,10 @@ function previewStyle(
 .doll-base {
   position: absolute;
   inset: 0;
-  background-image: url('/assets/sprites/operator_base_sheet.png');
-  background-position: 0 0;
-  background-size: 384px 96px;
+  background-image: url('/assets/characters/limezu/stand_scout_1.png');
+  background-position: center center;
+  background-size: contain;
+  background-repeat: no-repeat;
 }
 .doll-layer { position: absolute; inset: 0; width: 96px; height: 96px; }
 .doll-head { transform: scale(0.68, 0.72); transform-origin: 50% 14%; }

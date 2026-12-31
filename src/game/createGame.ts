@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
 import type { MapDocument } from '@/data/mapCatalog';
 import type { EquipmentLoadout } from '@/data/types';
+import type { TimeOfDayId } from '@/game/map/timeOfDay';
 import { BootScene } from './scenes/BootScene';
+import { HideoutScene } from './scenes/HideoutScene';
 import { RaidScene } from './scenes/RaidScene';
 
 export function createPhaserGame(
@@ -13,7 +15,9 @@ export function createPhaserGame(
   reserveAmmo = 0,
   godMode = false,
   operatorId = 'default',
-  operatorUpgrades: { passive: number; tactical: number; ultimate: number } | null = null
+  operatorUpgrades: { passive: number; tactical: number; ultimate: number } | null = null,
+  timeOfDay: TimeOfDayId = 'noon',
+  initialScene: 'RaidScene' | 'HideoutScene' = 'RaidScene'
 ): Phaser.Game {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -34,8 +38,10 @@ export function createPhaserGame(
     scale: {
       mode: Phaser.Scale.RESIZE,
     },
-    scene: [BootScene, RaidScene],
+    scene: [BootScene, RaidScene, HideoutScene],
   });
+
+  game.registry.set('initialScene', initialScene);
 
   game.registry.set('initialLoadout', loadout);
   game.registry.set('initialAmmoLevel', ammoLevel);
@@ -45,5 +51,6 @@ export function createPhaserGame(
   game.registry.set('playtestGodMode', godMode);
   game.registry.set('selectedOperatorId', operatorId);
   game.registry.set('selectedOperatorUpgrades', operatorUpgrades);
+  game.registry.set('timeOfDay', timeOfDay);
   return game;
 }

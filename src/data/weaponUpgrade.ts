@@ -50,11 +50,11 @@ export const UPGRADE_DIMENSION_TEMPLATES: Record<
   UpgradeDimension,
   { dimension: UpgradeDimension; label: string; icon: string }
 > = {
-  damage: { dimension: 'damage', label: '伤害', icon: '💥' },
-  magSize: { dimension: 'magSize', label: '弹夹', icon: '📦' },
-  range: { dimension: 'range', label: '射程', icon: '🎯' },
-  fireRate: { dimension: 'fireRate', label: '射速', icon: '⚡' },
-  moveSpeed: { dimension: 'moveSpeed', label: '移速', icon: '👟' },
+  damage: { dimension: 'damage', label: '伤害', icon: 'DMG' },
+  magSize: { dimension: 'magSize', label: '弹夹', icon: 'MAG' },
+  range: { dimension: 'range', label: '射程', icon: 'RNG' },
+  fireRate: { dimension: 'fireRate', label: '射速', icon: 'RPM' },
+  moveSpeed: { dimension: 'moveSpeed', label: '移速', icon: 'SPD' },
 };
 
 /** 武器专属特殊改装效果类型 */
@@ -139,7 +139,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'pistol-slow',
       label: '冰弹头',
-      icon: '❄️',
+      icon: 'ICE',
       cost: 6000,
       materials: [{ defId: 'loot_gpu', count: 1 }],
       effect: { kind: 'slowOnHit', slowPercent: 0.2, durationMs: 2000 },
@@ -179,7 +179,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'smg-knockback',
       label: '冲击弹头',
-      icon: '💨',
+      icon: '',
       cost: 5400,
       materials: [{ defId: 'loot_gold_bar', count: 1 }],
       effect: { kind: 'knockback', knockbackM: 0.5 },
@@ -219,7 +219,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'rhino-heal',
       label: '吸血弹头',
-      icon: '🩸',
+      icon: 'HP',
       cost: 7500,
       materials: [{ defId: 'loot_medal_box', count: 1 }],
       effect: { kind: 'healOnKill', healAmount: 5 },
@@ -259,7 +259,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'rifle-pierce',
       label: '穿甲弹头',
-      icon: '🔩',
+      icon: '',
       cost: 12000,
       materials: [{ defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'pierce', enabled: true },
@@ -299,7 +299,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'm4a1-spread',
       label: '精准套件',
-      icon: '🔭',
+      icon: '',
       cost: 10500,
       materials: [{ defId: 'loot_quantum_terminal', count: 1 }],
       effect: { kind: 'spreadReduce', percent: 0.25 },
@@ -339,7 +339,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'rpk-slow',
       label: '重型弹头',
-      icon: '🐌',
+      icon: '',
       cost: 13500,
       materials: [{ defId: 'loot_heart_of_africa', count: 1 }, { defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'slowOnHit', slowPercent: 0.25, durationMs: 3000 },
@@ -379,7 +379,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'shotgun-pellet',
       label: '扩展弹仓',
-      icon: '💣',
+      icon: '',
       cost: 11400,
       materials: [{ defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'pelletPlus', count: 1 },
@@ -419,7 +419,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'dmr-armor',
       label: '反器材弹头',
-      icon: '🛡️',
+      icon: 'ARM',
       cost: 15000,
       materials: [{ defId: 'loot_quantum_terminal', count: 1 }, { defId: 'loot_golden_rifle', count: 1 }],
       effect: { kind: 'damageBonusVsArmor', percent: 0.2 },
@@ -459,7 +459,7 @@ export const WEAPON_UPGRADE_CONFIGS: Record<string, WeaponUpgradeConfig> = {
     special: {
       id: 'sniper-slow',
       label: '标记弹头',
-      icon: '🔴',
+      icon: '',
       cost: 16500,
       materials: [{ defId: 'loot_heart_of_africa', count: 1 }, { defId: 'loot_quantum_terminal', count: 1 }],
       effect: { kind: 'slowOnHit', slowPercent: 0.15, durationMs: 4000 },

@@ -1,0 +1,16 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "tiledversion": "1.10.2",
+  "name": "原包地形与围栏",
+  "objectalignment": "bottomleft",
+  "tilewidth": 32,
+  "tileheight": 32,
+  "tilecount": 2368,
+  "columns": 32,
+  "margin": 0,
+  "spacing": 0,
+  "image": "../../tilesets/1_Terrains_and_Fences_32x32.png",
+  "imagewidth": 1024,
+  "imageheight": 2368
+}

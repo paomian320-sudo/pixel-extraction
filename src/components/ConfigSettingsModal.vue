@@ -259,8 +259,8 @@ async function handleSave(): Promise<void> {
   const res = await saveAndApplyRuntimeConfig(draft.value);
   store.syncStorageDimensions();
   statusMsg.value = res.ok
-    ? '✅ 已覆盖写入源码：src/config/customConfig.json'
-    : `⚠️ 已内存应用，但写回源码失败：${res.error ?? '请确认在 vite dev 下运行'}`;
+    ? '已覆盖写入源码：src/config/customConfig.json'
+    : `已内存应用，但写回源码失败：${res.error ?? '请确认在 vite dev 下运行'}`;
   emit('saved');
 }
 
@@ -280,7 +280,7 @@ async function handleReset(): Promise<void> {
     <div class="cfg-modal">
       <header class="cfg-header">
         <div>
-          <h2>⚙️ 全局数值与配置设置</h2>
+          <h2>全局数值与配置设置</h2>
           <p>所有修改保存后自动持久化到本地，无需改代码，下次启动自动生效</p>
         </div>
         <button class="cfg-close" @click="emit('close')">✕ 关闭</button>
@@ -288,28 +288,28 @@ async function handleReset(): Promise<void> {
 
       <nav class="cfg-tabs">
         <button :class="{ active: activeTab === 'player' }" @click="activeTab = 'player'">
-          👤 主角与经济
+          主角与经济
         </button>
         <button :class="{ active: activeTab === 'enemy' }" @click="activeTab = 'enemy'">
-          💀 敌人设置
+          敌人设置
         </button>
         <button :class="{ active: activeTab === 'weapon' }" @click="activeTab = 'weapon'">
-          🔫 武器与词条
+          武器与词条
         </button>
         <button :class="{ active: activeTab === 'upgrade' }" @click="activeTab = 'upgrade'">
-          🔧 武器升级与材料
+          武器升级与材料
         </button>
         <button :class="{ active: activeTab === 'gear' }" @click="activeTab = 'gear'">
-          🪖 头盔与护甲
+          头盔与护甲
         </button>
         <button :class="{ active: activeTab === 'loot' }" @click="activeTab = 'loot'">
-          📦 战利品与爆率
+          战利品与爆率
         </button>
         <button :class="{ active: activeTab === 'collectible' }" @click="activeTab = 'collectible'">
-          💎 收藏品管理 ({{ collectibleItems.length }})
+          收藏品管理 ({{ collectibleItems.length }})
         </button>
         <button :class="{ active: activeTab === 'safebox' }" @click="activeTab = 'safebox'">
-          🛡 安全箱配置
+          安全箱配置
         </button>
       </nav>
 
@@ -920,7 +920,7 @@ async function handleReset(): Promise<void> {
                           >
                             <img v-if="ci.icon" :src="ci.icon" class="mat-mini-icon pixel-art" />
                             <span :style="{ color: draft.rarity[ci.rarity]?.color }">{{ ci.name }}</span>
-                            <span class="pi-val">🪙{{ ci.baseValue.toLocaleString() }}</span>
+                            <span class="pi-val">{{ ci.baseValue.toLocaleString() }}</span>
                           </button>
                         </div>
                       </div>
@@ -973,7 +973,7 @@ async function handleReset(): Promise<void> {
                           >
                             <img v-if="ci.icon" :src="ci.icon" class="mat-mini-icon pixel-art" />
                             <span :style="{ color: draft.rarity[ci.rarity]?.color }">{{ ci.name }}</span>
-                            <span class="pi-val">🪙{{ ci.baseValue.toLocaleString() }}</span>
+                            <span class="pi-val">{{ ci.baseValue.toLocaleString() }}</span>
                           </button>
                         </div>
                       </div>
@@ -1007,7 +1007,7 @@ async function handleReset(): Promise<void> {
           </div>
 
           <div class="cfg-card">
-            <h3>🪖 头盔列表（1~6 级）</h3>
+            <h3>头盔列表（1~6 级）</h3>
             <div class="sub-table">
               <div class="sub-row head" style="grid-template-columns: 120px 80px 64px 72px 92px 64px 54px 54px">
                 <span>名称</span><span>简称</span><span>等级</span><span>护甲值</span><span>售价(金币)</span><span>重量</span><span>宽</span><span>高</span>
@@ -1031,7 +1031,7 @@ async function handleReset(): Promise<void> {
           </div>
 
           <div class="cfg-card">
-            <h3>🛡 护甲 / 防弹衣列表（1~6 级）</h3>
+            <h3>护甲 / 防弹衣列表（1~6 级）</h3>
             <div class="sub-table">
               <div class="sub-row head" style="grid-template-columns: 120px 80px 64px 72px 92px 64px 54px 54px">
                 <span>名称</span><span>简称</span><span>等级</span><span>护甲值</span><span>售价(金币)</span><span>重量</span><span>宽</span><span>高</span>
@@ -1144,7 +1144,7 @@ async function handleReset(): Promise<void> {
                   <option v-for="(r, rk) in draft.rarity" :key="rk" :value="rk">{{ r.label }}</option>
                 </select>
                 <label class="col-num">
-                  <span>🪙</span>
+                  <span></span>
                   <input v-model.number="ci.baseValue" type="number" step="100" min="1" />
                 </label>
                 <label class="col-num sm">
@@ -1168,7 +1168,7 @@ async function handleReset(): Promise<void> {
         <!-- 7. 安全箱扩容配置 -->
         <section v-if="activeTab === 'safebox'" class="cfg-section">
           <div class="cfg-card">
-            <h3>🛡 安全箱 4 档扩容配置（初始 1×2 → 2×2 → 2×3 → 3×3）</h3>
+            <h3>安全箱 4 档扩容配置（初始 1×2 → 2×2 → 2×3 → 3×3）</h3>
             <div class="up-cfg-list">
               <div v-for="lv in safeBoxLevels" :key="lv" class="up-cfg-block" :class="{ 'special-cfg': lv === 4 }">
                 <div class="up-cfg-lv-row">
@@ -1225,7 +1225,7 @@ async function handleReset(): Promise<void> {
                           >
                             <img v-if="ci.icon" :src="ci.icon" class="mat-mini-icon pixel-art" />
                             <span :style="{ color: draft.rarity[ci.rarity]?.color }">{{ ci.name }}</span>
-                            <span class="pi-val">🪙{{ ci.baseValue.toLocaleString() }}</span>
+                            <span class="pi-val">{{ ci.baseValue.toLocaleString() }}</span>
                           </button>
                         </div>
                       </div>
@@ -1243,7 +1243,7 @@ async function handleReset(): Promise<void> {
         <div class="cfg-actions">
           <button class="btn-reset" @click="handleReset">↺ 恢复默认</button>
           <button class="btn-cancel" @click="emit('close')">关闭</button>
-          <button class="btn-save" @click="handleSave">💾 保存并应用</button>
+          <button class="btn-save" @click="handleSave">保存并应用</button>
         </div>
       </footer>
     </div>
