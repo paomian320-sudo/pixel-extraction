@@ -155,54 +155,98 @@ async function onToggleFullscreen(): Promise<void> {
   fullscreenActive.value = isFullscreenActive();
 }
 
-// 触控摇杆状态（移动端兼容）
+// 触控双摇杆状态（左移动 + 右瞄准开火，与 RaidHud 一致）
 const isTouchDevice = ref(
   typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
 );
-const movePad = ref<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
-let moveTouchId: number | null = null;
-let moveOrigin = { x: 0, y: 0 };
+const moveKnob = ref<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+const aimKnob = ref<{ active: boolean; x: number; y: number; firing: boolean }>({
+  active: false,
+  x: 0,
+  y: 0,
+  firing: false,
+});
+let movePointerId: number | null = null;
+let moveCenter = { x: 0, y: 0 };
+let aimPointerId: number | null = null;
+let aimCenter = { x: 0, y: 0 };
 
-function onMoveStart(e: TouchEvent): void {
-  if (moveTouchId !== null || e.changedTouches.length === 0) return;
-  const t = e.changedTouches[0];
-  moveTouchId = t.identifier;
-  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  moveOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  updateMoveTouch(t);
-}
-function onMoveMove(e: TouchEvent): void {
-  for (let i = 0; i < e.changedTouches.length; i++) {
-    if (e.changedTouches[i].identifier === moveTouchId) {
-      updateMoveTouch(e.changedTouches[i]);
-    }
+function onMoveStickDown(e: PointerEvent): void {
+  if (movePointerId !== null && movePointerId !== e.pointerId) return;
+  const el = e.currentTarget as HTMLElement;
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // ignore
   }
+  movePointerId = e.pointerId;
+  const rect = el.getBoundingClientRect();
+  moveCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  updateMoveStick(e.clientX, e.clientY);
 }
-function onMoveEnd(e: TouchEvent): void {
-  for (let i = 0; i < e.changedTouches.length; i++) {
-    if (e.changedTouches[i].identifier === moveTouchId) {
-      moveTouchId = null;
-      movePad.value = { active: false, x: 0, y: 0 };
-      eventBus.emit('touch:move', { x: 0, y: 0, sprint: false });
-    }
-  }
+function onMoveStickMove(e: PointerEvent): void {
+  if (e.pointerId !== movePointerId) return;
+  updateMoveStick(e.clientX, e.clientY);
 }
-function updateMoveTouch(t: Touch): void {
-  const dx = t.clientX - moveOrigin.x;
-  const dy = t.clientY - moveOrigin.y;
-  const maxR = 38;
+function onMoveStickUp(e: PointerEvent): void {
+  if (e.pointerId !== movePointerId) return;
+  movePointerId = null;
+  moveKnob.value = { active: false, x: 0, y: 0 };
+  eventBus.emit('touch:move', { x: 0, y: 0, sprint: false });
+}
+function updateMoveStick(clientX: number, clientY: number): void {
+  const dx = clientX - moveCenter.x;
+  const dy = clientY - moveCenter.y;
+  const maxR = 40;
   const dist = Math.hypot(dx, dy);
   const clamped = Math.min(dist, maxR);
   const ang = Math.atan2(dy, dx);
-  const nx = dist > 4 ? (Math.cos(ang) * clamped) / maxR : 0;
-  const ny = dist > 4 ? (Math.sin(ang) * clamped) / maxR : 0;
-  movePad.value = { active: true, x: nx * 26, y: ny * 26 };
+  const nx = dist > 5 ? (Math.cos(ang) * clamped) / maxR : 0;
+  const ny = dist > 5 ? (Math.sin(ang) * clamped) / maxR : 0;
+  moveKnob.value = { active: true, x: nx * 28, y: ny * 28 };
   eventBus.emit('touch:move', { x: nx, y: ny, sprint: false });
 }
 
-function onTouchFire(firing: boolean): void {
-  eventBus.emit('touch:aim', { angle: 0, active: firing, firing });
+function onAimStickDown(e: PointerEvent): void {
+  if (aimPointerId !== null && aimPointerId !== e.pointerId) return;
+  const el = e.currentTarget as HTMLElement;
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // ignore
+  }
+  aimPointerId = e.pointerId;
+  const rect = el.getBoundingClientRect();
+  aimCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  updateAimStick(e.clientX, e.clientY);
+}
+function onAimStickMove(e: PointerEvent): void {
+  if (e.pointerId !== aimPointerId) return;
+  updateAimStick(e.clientX, e.clientY);
+}
+function onAimStickUp(e: PointerEvent): void {
+  if (e.pointerId !== aimPointerId) return;
+  aimPointerId = null;
+  aimKnob.value = { active: false, x: 0, y: 0, firing: false };
+  eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+}
+function updateAimStick(clientX: number, clientY: number): void {
+  const dx = clientX - aimCenter.x;
+  const dy = clientY - aimCenter.y;
+  const maxR = 40;
+  const dist = Math.hypot(dx, dy);
+  const clamped = Math.min(dist, maxR);
+  const ang = Math.atan2(dy, dx);
+  const hasAngle = dist > 6;
+  const firing = dist >= 18;
+  aimKnob.value = {
+    active: true,
+    x: hasAngle ? Math.cos(ang) * clamped * 0.72 : 0,
+    y: hasAngle ? Math.sin(ang) * clamped * 0.72 : 0,
+    firing,
+  };
+  eventBus.emit('touch:aim', { angle: hasAngle ? ang : null, active: hasAngle, firing });
 }
 
 function handleKeyDown(e: KeyboardEvent): void {
@@ -238,6 +282,14 @@ const unbindFns: (() => void)[] = [];
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
   unbindFns.push(
+    eventBus.on('hideout:ready', () => {
+      eventBus.emit('hideout:loadout-updated', {
+        loadout: { ...store.loadout },
+        ammoLevel: store.activeAmmoDef.ammoLevel ?? 1,
+        ammoName: store.activeAmmoDef.shortName,
+        operatorId: store.selectedOperatorId,
+      });
+    }),
     eventBus.on('hideout:prompt', (p) => {
       prompt.value = p;
     }),
@@ -305,20 +357,42 @@ onUnmounted(() => {
       WASD 移动 · 靠近设施按 E 互动 · 右侧靶场可左键实弹试枪
     </div>
 
-    <!-- 移动端虚拟摇杆与按钮 -->
+    <!-- 移动端双摇杆（左移动 + 右瞄准开火）与交互按钮 -->
     <template v-if="isTouchDevice && !activeModal && !escMenuOpen">
       <div
-        class="touch-stick"
-        @touchstart.prevent="onMoveStart"
-        @touchmove.prevent="onMoveMove"
-        @touchend.prevent="onMoveEnd"
-        @touchcancel.prevent="onMoveEnd"
+        class="touch-stick touch-stick-left"
+        :class="{ active: moveKnob.active }"
+        @pointerdown.prevent="onMoveStickDown"
+        @pointermove.prevent="onMoveStickMove"
+        @pointerup.prevent="onMoveStickUp"
+        @pointercancel.prevent="onMoveStickUp"
+        @lostpointercapture="onMoveStickUp"
       >
+        <div class="stick-ring"><span class="stick-tag">移动</span></div>
         <div
           class="touch-knob"
-          :style="{ transform: `translate(${movePad.x}px, ${movePad.y}px)` }"
+          :style="{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }"
         />
       </div>
+
+      <div
+        class="touch-stick touch-stick-right"
+        :class="{ active: aimKnob.active, firing: aimKnob.firing }"
+        @pointerdown.prevent="onAimStickDown"
+        @pointermove.prevent="onAimStickMove"
+        @pointerup.prevent="onAimStickUp"
+        @pointercancel.prevent="onAimStickUp"
+        @lostpointercapture="onAimStickUp"
+      >
+        <div class="stick-ring">
+          <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
+        </div>
+        <div
+          class="touch-knob aim"
+          :style="{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }"
+        />
+      </div>
+
       <div class="touch-actions">
         <button
           v-if="prompt"
@@ -329,20 +403,12 @@ onUnmounted(() => {
           互动
         </button>
         <button
+          v-if="!rangeHud.usingKnife"
           type="button"
           class="t-btn"
           @click="eventBus.emit('touch:action', { type: 'reload' })"
         >
           换弹
-        </button>
-        <button
-          type="button"
-          class="t-btn fire"
-          @touchstart.prevent="onTouchFire(true)"
-          @touchend.prevent="onTouchFire(false)"
-          @touchcancel.prevent="onTouchFire(false)"
-        >
-          开火
         </button>
       </div>
     </template>
@@ -613,36 +679,57 @@ onUnmounted(() => {
 
 .touch-stick {
   position: fixed;
-  left: 24px;
-  bottom: 24px;
-  width: 92px;
-  height: 92px;
+  bottom: 20px;
+  width: 104px;
+  height: 104px;
   border-radius: 50%;
-  background: rgba(15, 23, 42, 0.55);
-  border: 2px solid rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.56);
+  border: 2px solid rgba(148, 163, 184, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
   touch-action: none;
 }
+.touch-stick-left { left: 22px; }
+.touch-stick-right { right: 22px; }
+.touch-stick.active { border-color: #38bdf8; }
+.touch-stick-right.firing { border-color: #ef4444; box-shadow: 0 0 14px rgba(239, 68, 68, 0.45); }
+.stick-ring {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  pointer-events: none;
+}
+.stick-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: rgba(226, 232, 240, 0.72);
+}
 .touch-knob {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: rgba(251, 191, 36, 0.85);
+  pointer-events: none;
+}
+.touch-knob.aim {
+  background: rgba(239, 68, 68, 0.85);
 }
 .touch-actions {
   position: fixed;
-  right: 20px;
-  bottom: 24px;
+  right: 140px;
+  bottom: 26px;
   display: flex;
   gap: 10px;
   pointer-events: auto;
 }
 .t-btn {
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   background: rgba(15, 23, 42, 0.78);
   border: 2px solid rgba(148, 163, 184, 0.45);
@@ -651,5 +738,4 @@ onUnmounted(() => {
   font-weight: 800;
 }
 .t-btn.interact { border-color: #fbbf24; color: #fbbf24; }
-.t-btn.fire { border-color: #ef4444; background: rgba(153, 27, 27, 0.65); }
 </style>

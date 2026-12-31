@@ -7,7 +7,40 @@ import { applyDamageToArmorState } from '@/systems/ArmorCombat';
 import { getItemDef } from '@/data/items';
 import { getOperatorDef } from '@/data/operators';
 import type { EquipmentLoadout } from '@/data/types';
-import { drawTiledMapToCanvas, loadTiledMap, type LoadedTiledMap } from '@/game/map/tiledLoader';
+import { drawTiledMapToCanvas, extractTiledColliders, extractTiledYSortObjects, renderTiledObjectToCanvas, loadTiledMap, type LoadedTiledMap } from '@/game/map/tiledLoader';
+
+function createWhiteOutlineCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+  const w = src.width;
+  const h = src.height;
+  const out = document.createElement('canvas');
+  out.width = w + 2;
+  out.height = h + 2;
+  const octx = out.getContext('2d');
+  const sctx = src.getContext('2d');
+  if (!octx || !sctx) return out;
+  const srcData = sctx.getImageData(0, 0, w, h).data;
+  const dstImg = octx.createImageData(w + 2, h + 2);
+  const d = dstImg.data;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (srcData[(y * w + x) * 4 + 3] > 20) continue;
+      const hasNeighbor =
+        (x > 0 && srcData[(y * w + x - 1) * 4 + 3] > 20) ||
+        (x + 1 < w && srcData[(y * w + x + 1) * 4 + 3] > 20) ||
+        (y > 0 && srcData[((y - 1) * w + x) * 4 + 3] > 20) ||
+        (y + 1 < h && srcData[((y + 1) * w + x) * 4 + 3] > 20);
+      if (hasNeighbor) {
+        const i = ((y + 1) * (w + 2) + (x + 1)) * 4;
+        d[i] = 255;
+        d[i + 1] = 255;
+        d[i + 2] = 255;
+        d[i + 3] = 255;
+      }
+    }
+  }
+  octx.putImageData(dstImg, 0, 0);
+  return out;
+}
 
 interface HideoutStation {
   id: string;
@@ -16,8 +49,10 @@ interface HideoutStation {
   x: number;
   y: number;
   accent: number;
-  ring: Phaser.GameObjects.Arc;
-  pad: Phaser.GameObjects.Rectangle;
+  title: Phaser.GameObjects.Text;
+  indoors: boolean;
+  /** 靠近时显示的 1px 白色像素外描边高光 */
+  outlineImg?: Phaser.GameObjects.Image;
 }
 
 interface RangeTarget {
@@ -103,6 +138,7 @@ export class HideoutScene extends Phaser.Scene {
   private lastFacingDir: 'down' | 'up' | 'left' | 'right' = 'down';
 
   private touchMoveVec = { x: 0, y: 0, sprint: false };
+  private useTouchAim = false;
   private touchAimState: { angle: number | null; active: boolean; firing: boolean } = {
     angle: null,
     active: false,
@@ -148,7 +184,9 @@ export class HideoutScene extends Phaser.Scene {
   }
 
   private buildHideoutMap(): void {
-    this.wallGroup = this.physics.add.staticGroup();
+    const walls = this.physics.add.staticGroup();
+    this.wallGroup = walls;
+    this.forestOutpostReady = false;
     this.bulletBlockers = [];
     this.tentRoofImg = undefined;
     this.tentRevealRect = undefined;
@@ -158,7 +196,7 @@ export class HideoutScene extends Phaser.Scene {
 
     void loadTiledMap(FOREST_OUTPOST_TMJ)
       .then((loaded) => {
-        if (!this.scene?.isActive()) return;
+        if (!this.scene?.isActive() || this.wallGroup !== walls) return;
         this.applyForestOutpostLayers(loaded);
       })
       .catch((err) => {
@@ -173,9 +211,10 @@ export class HideoutScene extends Phaser.Scene {
     if (this.textures.exists(roofKey)) this.textures.remove(roofKey);
 
     const roofLayerNames = new Set(['帐篷顶盖', 'roof', 'roofs']);
+    const sortedLayers = new Set(['外围树林', '帐内陈设', '营地设施']);
     const baseRaw = {
       ...loaded.raw,
-      layers: loaded.raw.layers.filter((l) => !roofLayerNames.has(l.name)),
+      layers: loaded.raw.layers.filter((l) => !roofLayerNames.has(l.name) && !sortedLayers.has(l.name)),
     };
     const roofRaw = {
       ...loaded.raw,
@@ -192,6 +231,55 @@ export class HideoutScene extends Phaser.Scene {
         .setDepth(-10);
     }
 
+    const placedProps: {
+      x: number;
+      bottomY: number;
+      width: number;
+      height: number;
+      depth: number;
+      layerName: string;
+      canvas: HTMLCanvasElement;
+    }[] = [];
+
+    for (const obj of extractTiledYSortObjects(loaded)) {
+      if (!sortedLayers.has(obj.layerName)) continue;
+      const key = `__forest_outpost_${obj.gid}_${obj.width}x${obj.height}`;
+      let objCanvas: HTMLCanvasElement | null = null;
+      if (!this.textures.exists(key)) {
+        objCanvas = renderTiledObjectToCanvas(loaded, obj);
+        if (!objCanvas || !this.textures.addCanvas(key, objCanvas)) continue;
+      } else {
+        objCanvas = renderTiledObjectToCanvas(loaded, obj);
+      }
+      const offset = obj.raw.properties?.find((p) => p.name === 'sortOffset')?.value;
+      const depth = obj.bottomY + (typeof offset === 'number' ? offset : 0);
+      this.add.image(obj.x, obj.bottomY, key)
+        .setOrigin(0, 1)
+        .setAlpha(obj.opacity)
+        .setDepth(depth);
+      if (objCanvas && (obj.layerName === '帐内陈设' || obj.layerName === '营地设施')) {
+        placedProps.push({
+          x: obj.x,
+          bottomY: obj.bottomY,
+          width: obj.width,
+          height: obj.height,
+          depth,
+          layerName: obj.layerName,
+          canvas: objCanvas,
+        });
+      }
+    }
+
+    for (const rect of extractTiledColliders(loaded.raw)) {
+      const box = this.add.rectangle(rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w, rect.h, 0x000000, 0);
+      this.physics.add.existing(box, true);
+      this.wallGroup.add(box);
+      if (rect.blockBullets) {
+        this.bulletBlockers.push(new Phaser.Geom.Rectangle(rect.x, rect.y, rect.w, rect.h));
+      }
+    }
+    this.wallGroup.refresh();
+
     const roofTex = this.textures.createCanvas(roofKey, loaded.widthPx, loaded.heightPx);
     if (roofTex) {
       drawTiledMapToCanvas(roofTex.getContext(), { ...loaded, raw: roofRaw }, 'all');
@@ -199,7 +287,7 @@ export class HideoutScene extends Phaser.Scene {
       this.tentRoofImg = this.add
         .image(loaded.widthPx / 2, loaded.heightPx / 2, roofKey)
         .setDisplaySize(loaded.widthPx, loaded.heightPx)
-        .setDepth(1500);
+        .setDepth((roofRaw.layers[0]?.objects?.[0]?.y ?? WORLD_H) - 32);
     }
 
     // 读取 Tiled「帐内透视区域」矩形（玩家踏入即平滑掀开帐篷顶盖）
@@ -227,9 +315,35 @@ export class HideoutScene extends Phaser.Scene {
         if (st) {
           st.x = obj.x;
           st.y = obj.y;
-          st.pad.setPosition(obj.x, obj.y).setDepth(obj.y - 2);
-          st.ring.setPosition(obj.x, obj.y).setDepth(obj.y - 3);
+          st.title.setPosition(obj.x, st.id === 'trader' ? obj.y - 76 : obj.y - 22);
         }
+      }
+    }
+
+    // 为除「黑市商人」（已有 NPC 轮廓）外的 7 个功能点自动绑定最近设施的 1px 白色像素外描边
+    for (const st of this.stations) {
+      if (st.id === 'trader' || st.outlineImg) continue;
+      let best: (typeof placedProps)[number] | null = null;
+      let bestDist = 110;
+      for (const p of placedProps) {
+        const cx = p.x + p.width / 2;
+        const cy = p.bottomY - p.height * 0.35;
+        const d = Math.hypot(cx - st.x, cy - st.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = p;
+        }
+      }
+      if (!best) continue;
+      const oKey = `__outline_prop_${st.id}`;
+      if (this.textures.exists(oKey)) this.textures.remove(oKey);
+      const outlineCanvas = createWhiteOutlineCanvas(best.canvas);
+      if (this.textures.addCanvas(oKey, outlineCanvas)) {
+        st.outlineImg = this.add
+          .image(best.x - 1, best.bottomY + 1, oKey)
+          .setOrigin(0, 1)
+          .setDepth(best.depth + 0.05)
+          .setVisible(false);
       }
     }
 
@@ -260,28 +374,70 @@ export class HideoutScene extends Phaser.Scene {
     this.stations = defs.map((d) => {
       const { x, y } = d;
       const isTent = d.id === 'stash' || d.id === 'recruit';
-      const pad = this.add
-        .rectangle(x, y, 40, 26, d.accent, 0.12)
-        .setStrokeStyle(1.5, d.accent, 0.72)
-        .setDepth(y - 2);
-      const ring = this.add
-        .circle(x, y, 24, d.accent, 0.06)
-        .setStrokeStyle(1.5, d.accent, 0.45)
-        .setDepth(y - 3);
-      // 帐内文字层级低于帐篷顶盖（1500），进帐掀顶后清晰显示
-      this.add
-        .text(x, y - 22, d.shortTitle, {
+      let outlineImg: Phaser.GameObjects.Image | undefined;
+
+      // 黑市商人 NPC（使用 mi_Premade_Character_32x32_19，站立不动面向南 + 1px 白色外描边）
+      if (d.id === 'trader' && this.textures.exists('limezu_npc_trader')) {
+        if (!this.anims.exists('limezu_npc_trader_idle_down')) {
+          this.anims.create({
+            key: 'limezu_npc_trader_idle_down',
+            frames: this.anims.generateFrameNumbers('limezu_npc_trader', { start: 42, end: 47 }),
+            frameRate: 4,
+            repeat: -1,
+          });
+        }
+        const nx = x;
+        const ny = y - 16;
+        this.add.ellipse(nx, ny + 4, 24, 9, 0x000000, 0.35).setDepth(ny - 1);
+        this.add
+          .sprite(nx, ny + 4, 'limezu_npc_trader', 3)
+          .setOrigin(0.5, 0.85)
+          .setScale(1.0)
+          .setDepth(ny)
+          .play('limezu_npc_trader_idle_down');
+        const npcCol = this.add.rectangle(nx, ny, 20, 14, 0x000000, 0);
+        this.physics.add.existing(npcCol, true);
+        this.wallGroup.add(npcCol);
+
+        // 生成 1px 白色像素外轮廓描边（平时隐藏，走近亮起）
+        const srcImg = this.textures.get('limezu_npc_trader').getSourceImage() as HTMLImageElement;
+        if (srcImg && srcImg.width >= 128 && srcImg.height >= 64) {
+          const frameCanvas = document.createElement('canvas');
+          frameCanvas.width = 32;
+          frameCanvas.height = 64;
+          const fctx = frameCanvas.getContext('2d');
+          if (fctx) {
+            fctx.drawImage(srcImg, 96, 0, 32, 64, 0, 0, 32, 64);
+            const oKey = '__outline_npc_trader';
+            if (this.textures.exists(oKey)) this.textures.remove(oKey);
+            const oCanvas = createWhiteOutlineCanvas(frameCanvas);
+            if (this.textures.addCanvas(oKey, oCanvas)) {
+              outlineImg = this.add
+                .image(nx, ny + 5, oKey)
+                .setOrigin(0.5, 0.85)
+                .setScale(1.0)
+                .setDepth(ny + 0.05)
+                .setVisible(false);
+            }
+          }
+        }
+      }
+
+      // 帐内标签随揭顶一同显现；平时干净文字标签，无地上彩色边框
+      const title = this.add
+        .text(x, d.id === 'trader' ? y - 76 : y - 22, d.shortTitle, {
           fontFamily: 'sans-serif',
           fontSize: '10px',
           fontStyle: 'bold',
           color: '#f8fafc',
-          backgroundColor: '#0f172acc',
+          backgroundColor: '#0f172ab8',
           padding: { x: 5, y: 2 },
         })
         .setOrigin(0.5)
-        .setDepth(isTent ? 1400 : 1600);
+        .setDepth(1600)
+        .setAlpha(isTent ? 0 : 1);
 
-      return { id: d.id, label: d.label, shortTitle: d.shortTitle, x, y, accent: d.accent, ring, pad };
+      return { id: d.id, label: d.label, shortTitle: d.shortTitle, x, y, accent: d.accent, title, indoors: isTent, outlineImg };
     });
   }
 
@@ -479,8 +635,12 @@ export class HideoutScene extends Phaser.Scene {
       }),
       eventBus.on('touch:move', (vec) => {
         this.touchMoveVec = vec;
+        if (Math.hypot(vec.x, vec.y) > 0.05) {
+          this.useTouchAim = true;
+        }
       }),
       eventBus.on('touch:aim', (aim) => {
+        this.useTouchAim = true;
         this.touchAimState = aim;
       }),
       eventBus.on('touch:action', ({ type }) => {
@@ -602,7 +762,7 @@ export class HideoutScene extends Phaser.Scene {
     this.updateRangeTargets(time);
     this.updateBullets(time, dt);
 
-    if (this.isPausedByUi) return;
+    if (this.isPausedByUi || !this.forestOutpostReady) return;
 
     // 移动
     let vx = this.touchMoveVec.x;
@@ -671,11 +831,11 @@ export class HideoutScene extends Phaser.Scene {
       }
     }
 
-    this.playerRig.setDepth(this.playerRig.y);
+    this.playerRig.setDepth(body.bottom);
 
     // 走进左侧大帐篷（帐内透视区域）平滑揭开「帐篷顶盖」，走出平滑盖回
     if (this.tentRoofImg && this.tentRevealRect) {
-      const inside = this.tentRevealRect.contains(this.playerRig.x, this.playerRig.y);
+      const inside = this.tentRevealRect.contains(body.center.x, body.center.y);
       const targetAlpha = inside ? 0 : 1;
       const cur = this.tentRoofImg.alpha;
       const lerp = Math.min(1, delta * 0.014);
@@ -686,9 +846,13 @@ export class HideoutScene extends Phaser.Scene {
       }
     }
 
-    // 瞄准角
-    if (this.touchAimState.active && this.touchAimState.angle !== null) {
-      this.aimAngle = this.touchAimState.angle;
+    // 瞄准角（触控模式下保留右摇杆方向，避免左摇杆触摸点抢夺瞄准）
+    if (this.useTouchAim) {
+      if (this.touchAimState.active && this.touchAimState.angle !== null) {
+        this.aimAngle = this.touchAimState.angle;
+      } else if (Math.hypot(this.touchMoveVec.x, this.touchMoveVec.y) > 0.15) {
+        this.aimAngle = Math.atan2(this.touchMoveVec.y, this.touchMoveVec.x);
+      }
     } else {
       const ptr = this.input.activePointer;
       const wp = this.cameras.main.getWorldPoint(ptr.x, ptr.y);
@@ -720,8 +884,8 @@ export class HideoutScene extends Phaser.Scene {
       this.tryInteractNearest();
     }
 
-    // 射击（鼠标左键或触控开火）
-    const pointerDown = this.input.activePointer.leftButtonDown();
+    // 射击（触控模式下仅由右摇杆触发，避免左摇杆误触开火）
+    const pointerDown = this.useTouchAim ? false : this.input.activePointer.leftButtonDown();
     if (pointerDown || this.touchAimState.firing) {
       this.fireRangeWeapon(time);
     }
@@ -737,9 +901,10 @@ export class HideoutScene extends Phaser.Scene {
       );
     }
     for (const s of this.stations) {
+      if (s.indoors) s.title.setAlpha(1 - (this.tentRoofImg?.alpha ?? 1));
       const active = nearest?.id === s.id;
-      s.ring.setFillStyle(s.accent, active ? 0.24 : 0.08);
-      s.ring.setScale(active ? 1.12 : 1);
+      s.outlineImg?.setVisible(active);
+      s.title.setColor(active ? '#fef08a' : '#f8fafc');
     }
 
     if (time - this.lastHudSyncAt > 250) {

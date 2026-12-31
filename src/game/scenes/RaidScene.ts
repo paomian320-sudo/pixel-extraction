@@ -4498,16 +4498,15 @@ export class RaidScene extends Phaser.Scene {
 
     if (!leftDown || this.isReloading) return angle;
 
-    const weaponId = this.loadout.weapon;
-    if (!weaponId || this.usingKnife) {
+    const rawBallistics = !this.usingKnife ? this.getActiveWeaponBallistics() : null;
+    if (!weaponId || this.usingKnife || !rawBallistics) {
       if (time - this.lastShotAt < RAID_COMBAT_CONFIG.knifeMelee.cooldownMs) return angle;
       this.lastShotAt = time;
       this.performKnifeSlash(angle);
       return angle;
     }
 
-    const ballistics: EffectiveWeaponBallistics =
-      this.getActiveWeaponBallistics() ?? WEAPON_BALLISTICS.pistol;
+    const ballistics: EffectiveWeaponBallistics = rawBallistics;
     const agg = ballistics.affixesAgg;
 
     if (ballistics.fireMode === 'semi' && !justPressed) return angle;

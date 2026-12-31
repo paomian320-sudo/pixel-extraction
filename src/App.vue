@@ -247,7 +247,7 @@ onUnmounted(() => {
   </div>
 
   <!-- 账号登录 / 注册弹窗 -->
-  <LoginModal v-if="auth.authChecked && !auth.isLoggedIn" />
+  <LoginModal v-if="auth.authChecked && !auth.isLoggedIn && !showTitle" />
 
   <!-- 手机竖屏横置提示 -->
   <div v-if="!dismissPortraitHint" class="portrait-lock-overlay">

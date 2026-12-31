@@ -22,6 +22,7 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet('limezu_soldier_1', '/assets/characters/limezu/custom_soldier_01.png', { frameWidth: 32, frameHeight: 64 });
     this.load.spritesheet('limezu_scout_sniper', '/assets/characters/limezu/custom_scout_sniper.png', { frameWidth: 32, frameHeight: 64 });
     this.load.spritesheet('limezu_zombie_1', '/assets/characters/limezu/limezu_zombie_1.png', { frameWidth: 32, frameHeight: 64 });
+    this.load.spritesheet('limezu_npc_trader', '/assets/characters/limezu/npc_trader.png', { frameWidth: 32, frameHeight: 64 });
     this.load.image('enemy', '/assets/sprites/enemy.png');
     this.load.spritesheet('enemy_walk_sheet', '/assets/sprites/enemy_walk_sheet.png', {
       frameWidth: 96,
