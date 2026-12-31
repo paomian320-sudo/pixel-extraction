@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { useMultiplayerStore, type HideoutPose } from '@/core/multiplayerStore';
+import { useGameStore } from '@/core/gameStore';
 import { RAID_COMBAT_CONFIG, WEAPON_BALLISTICS } from '@/config/gameConfig';
 import { eventBus } from '@/core/eventBus';
 import { soundEngine } from '@/audio/soundEngine';
@@ -26,6 +27,11 @@ import {
   extractTiledLights,
   type WorldLightDef,
 } from '@/game/map/lightingSystem';
+import {
+  applyWardrobeTextureToScene,
+  loadSavedWardrobe,
+  WARDROBE_TEXTURE_KEY,
+} from '@/data/wardrobe';
 
 function createWhiteOutlineCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   const w = src.width;
@@ -58,6 +64,18 @@ function createWhiteOutlineCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   }
   octx.putImageData(dstImg, 0, 0);
   return out;
+}
+
+interface HideoutPickup {
+  id: string;
+  defId: string;
+  name: string;
+  x: number;
+  y: number;
+  sprite: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Ellipse;
+  outline?: Phaser.GameObjects.Image;
+  collected: boolean;
 }
 
 interface HideoutStation {
@@ -107,9 +125,6 @@ const FOREST_OUTPOST_TMJ = '/assets/map/tiled/forest-outpost/forest-outpost.tmj'
 export class HideoutScene extends Phaser.Scene {
   private playerRig!: Phaser.GameObjects.Container;
   private playerBody!: Phaser.GameObjects.Sprite;
-  private playerHeadOverlay!: Phaser.GameObjects.Image;
-  private playerBodyOverlay!: Phaser.GameObjects.Image;
-  private playerBagOverlay!: Phaser.GameObjects.Image;
   private playerWeaponSprite!: Phaser.GameObjects.Image;
   private keys!: {
     W: Phaser.Input.Keyboard.Key;
@@ -144,6 +159,7 @@ export class HideoutScene extends Phaser.Scene {
   private campfireOutline?: Phaser.GameObjects.Image;
   private campfireLit = true;
   private readonly campfirePos = { x: 447, y: 553 };
+  private pickups: HideoutPickup[] = [];
   private weather?: WeatherController;
   private lighting?: LightingController;
   private foliageTargets: FoliageSwayEntry[] = [];
@@ -166,6 +182,7 @@ export class HideoutScene extends Phaser.Scene {
     backpack: null,
   };
   private operatorId = 'default';
+  private useCustomWardrobe = false;
   private ammoLevel = 1;
   private usingKnife = false;
   private weaponHolstered = true;
@@ -462,6 +479,7 @@ export class HideoutScene extends Phaser.Scene {
     }
 
     this.buildShootingRangeTargets(loaded);
+    this.buildGroundPickups();
 
     // 帐篷门口摆放现有 LimeZu 露营黄铜提灯（可按 E 提起随身照明，再次按 E 放到地面）
     const lx = this.lanternPos.x;
@@ -586,17 +604,17 @@ export class HideoutScene extends Phaser.Scene {
       icon: string;
     }[] = [
       { id: 'stash', label: '打开特勤仓库与整备', shortTitle: '特勤仓库', x: 167, y: 347, accent: 0x38bdf8, icon: 'STASH' },
-      { id: 'recruit', label: '干员招募与切换', shortTitle: '干员档案', x: 331, y: 355, accent: 0xa78bfa, icon: 'AGENT' },
+      { id: 'recruit', label: '切换异世界人物专精', shortTitle: '异世界专精', x: 331, y: 355, accent: 0xa78bfa, icon: 'AGENT' },
+      { id: 'wardrobe', label: '打开营地换装柜', shortTitle: '换装柜', x: 387, y: 315, accent: 0x34d399, icon: 'LOOK' },
       { id: 'squad', label: '好友组队联机', shortTitle: '组队电台', x: 547, y: 269, accent: 0x60a5fa, icon: 'SQUAD' },
       { id: 'safebox', label: '安全箱扩容', shortTitle: '安全箱', x: 714, y: 280, accent: 0xf59e0b, icon: 'SAFE' },
       { id: 'trader', label: '黑市军火交易', shortTitle: '黑市商人', x: 227, y: 660, accent: 0xfacc15, icon: 'SHOP' },
-      { id: 'trophy', label: '查看战利品收藏室', shortTitle: '收藏展柜', x: 919, y: 650, accent: 0xf472b6, icon: 'TROPHY' },
       { id: 'deploy', label: '选择战区出发', shortTitle: '战区出发', x: 633, y: 712, accent: 0x22c55e, icon: 'DEPLOY' },
     ];
 
     this.stations = defs.map((d) => {
       const { x, y } = d;
-      const isTent = d.id === 'stash' || d.id === 'recruit';
+      const isTent = d.id === 'stash' || d.id === 'recruit' || d.id === 'wardrobe';
       let outlineImg: Phaser.GameObjects.Image | undefined;
 
       // 黑市商人 NPC（使用 mi_Premade_Character_32x32_19，站立不动面向南 + 1px 白色外描边）
@@ -736,27 +754,35 @@ export class HideoutScene extends Phaser.Scene {
     } else {
       this.playerBody.setScale(0.55);
     }
-    this.playerHeadOverlay = this.add.image(0, -10, 'rig_helmet_lv1').setScale(0.55).setVisible(false);
-    this.playerBodyOverlay = this.add.image(0, 1, 'rig_armor_lv1').setScale(0.55).setVisible(false);
-    this.playerBagOverlay = this.add.image(-5, 2, 'gear_bag_tactical').setScale(0.45).setVisible(false);
     this.playerWeaponSprite = this.add.image(8, 2, 'weapon_knife').setScale(0.32);
 
     this.playerRig.add([
       playerShadow,
-      this.playerBagOverlay,
       this.playerBody,
-      this.playerBodyOverlay,
-      this.playerHeadOverlay,
       this.playerWeaponSprite,
     ]);
     this.refreshLoadoutVisuals();
+
+    const savedWardrobe = loadSavedWardrobe();
+    if (savedWardrobe.enabled) {
+      void applyWardrobeTextureToScene(this, savedWardrobe).then((key) => {
+        if (!key || !this.playerBody || !this.scene?.isActive()) return;
+        this.useCustomWardrobe = true;
+        this.refreshLoadoutVisuals();
+      });
+    }
 
     this.physics.add.collider(this.playerRig, this.wallGroup);
   }
 
   private refreshLoadoutVisuals(): void {
     const opDef = getOperatorDef(this.operatorId);
-    const sheetKey = this.textures.exists(opDef.sheetKey) ? opDef.sheetKey : 'operator_base_sheet';
+    const sheetKey =
+      this.useCustomWardrobe && this.textures.exists(WARDROBE_TEXTURE_KEY)
+        ? WARDROBE_TEXTURE_KEY
+        : this.textures.exists(opDef.sheetKey)
+        ? opDef.sheetKey
+        : 'operator_base_sheet';
     const isLmz = sheetKey.startsWith('limezu_');
     if (this.playerBody && this.playerBody.texture.key !== sheetKey) {
       this.playerBody.setTexture(sheetKey, isLmz ? 3 : 0);
@@ -764,32 +790,6 @@ export class HideoutScene extends Phaser.Scene {
         this.playerBody.setOrigin(0.5, 0.85).setPosition(0, 4).setScale(1.0);
       } else {
         this.playerBody.setOrigin(0.5, 0.5).setPosition(0, 0).setScale(0.55);
-      }
-    }
-    if (isLmz) {
-      this.playerHeadOverlay.setVisible(false);
-      this.playerBodyOverlay.setVisible(false);
-      this.playerBagOverlay.setVisible(false);
-    } else {
-      if (this.loadout.head) {
-        const hDef = getItemDef(this.loadout.head);
-        const lv = hDef.armorLevel ?? 1;
-        this.playerHeadOverlay.setTexture(`rig_helmet_lv${lv}`).setVisible(true);
-      } else {
-        this.playerHeadOverlay.setVisible(false);
-      }
-      if (this.loadout.body) {
-        const bDef = getItemDef(this.loadout.body);
-        const lv = bDef.armorLevel ?? 1;
-        this.playerBodyOverlay.setTexture(`rig_armor_lv${lv}`).setVisible(true);
-      } else {
-        this.playerBodyOverlay.setVisible(false);
-      }
-      if (this.loadout.backpack) {
-        const bagKey = this.loadout.backpack === 'gear_bag_heavy' ? 'gear_bag_heavy' : 'gear_bag_tactical';
-        this.playerBagOverlay.setTexture(bagKey).setVisible(true);
-      } else {
-        this.playerBagOverlay.setVisible(false);
       }
     }
     const wDef = !this.usingKnife && this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
@@ -842,6 +842,10 @@ export class HideoutScene extends Phaser.Scene {
     });
     kb.on('keydown-F', () => {
       if (this.isPausedByUi || !this.sys?.isActive()) return;
+      this.tryPickupNearest();
+    });
+    kb.on('keydown-L', () => {
+      if (this.isPausedByUi || !this.sys?.isActive()) return;
       this.lighting?.toggleFlashlight(true);
     });
   }
@@ -855,6 +859,10 @@ export class HideoutScene extends Phaser.Scene {
           (this.playerRig.body as Phaser.Physics.Arcade.Body).setVelocity(0, 0);
         }
       }),
+      eventBus.on('player:drop-item', ({ item }) => {
+        if (!this.sys?.isActive()) return;
+        this.spawnDroppedItem(item.defId, item.quantity);
+      }),
       eventBus.on('hideout:loadout-updated', ({ loadout, ammoLevel, operatorId }) => {
         if (!this.sys?.isActive() || !this.playerBody) return;
         this.loadout = { ...loadout };
@@ -866,6 +874,20 @@ export class HideoutScene extends Phaser.Scene {
         this.resetMagToFull();
         this.refreshLoadoutVisuals();
         this.syncRangeHud();
+      }),
+      eventBus.on('hideout:wardrobe-updated', (sel) => {
+        if (!this.sys?.isActive() || !this.playerBody) return;
+        if (!sel.enabled) {
+          this.useCustomWardrobe = false;
+          this.refreshLoadoutVisuals();
+          return;
+        }
+        void applyWardrobeTextureToScene(this, sel).then((key) => {
+          if (!key || !this.playerBody || !this.sys?.isActive()) return;
+          this.useCustomWardrobe = true;
+          this.playerBody.setTexture(key, 3).setOrigin(0.5, 0.85).setPosition(0, 4).setScale(1.0);
+          this.refreshLoadoutVisuals();
+        });
       }),
       eventBus.on('touch:move', (vec) => {
         this.touchMoveVec = vec;
@@ -880,7 +902,11 @@ export class HideoutScene extends Phaser.Scene {
       eventBus.on('touch:action', ({ type }) => {
         if (this.isPausedByUi || !this.sys?.isActive()) return;
         if (type === 'interact') {
-          this.tryInteractNearest();
+          if (this.getNearestPickup()) {
+            this.tryPickupNearest();
+          } else {
+            this.tryInteractNearest();
+          }
         } else if (type === 'reload') {
           this.startReload();
         } else if (type === 'weapon') {
@@ -930,6 +956,106 @@ export class HideoutScene extends Phaser.Scene {
       if (d < bestDist) {
         bestDist = d;
         best = s;
+      }
+    }
+    return best;
+  }
+
+  private buildGroundPickups(): void {
+    const specs: { id: string; defId: string; texKey: string; name: string; x: number; y: number }[] = [
+      { id: 'ball', defId: 'collectible_basketball', texKey: 'collectible_basketball', name: '校园篮球', x: 562, y: 572 },
+      { id: 'bino', defId: 'collectible_binoculars', texKey: 'collectible_binoculars', name: '军用望远镜', x: 702, y: 576 },
+    ];
+    this.pickups = [];
+    for (const s of specs) {
+      if (!this.textures.exists(s.texKey)) continue;
+      this.addGroundPickup(s.id, s.defId, s.texKey, s.name, s.x, s.y);
+    }
+  }
+
+  private addGroundPickup(
+    id: string,
+    defId: string,
+    texKey: string,
+    name: string,
+    x: number,
+    y: number
+  ): void {
+    if (!this.textures.exists(texKey)) return;
+    const shadow = this.add.ellipse(x, y + 1, 18, 6, 0x000000, 0.32).setDepth(y - 1);
+    const sprite = this.add
+      .image(x, y, texKey)
+      .setOrigin(0.5, 1)
+      .setScale(0.9)
+      .setDepth(y);
+    let outline: Phaser.GameObjects.Image | undefined;
+    const srcImg = this.textures.get(texKey).getSourceImage() as HTMLImageElement;
+    if (srcImg && srcImg.width > 0 && srcImg.height > 0) {
+      const tmp = document.createElement('canvas');
+      tmp.width = srcImg.width;
+      tmp.height = srcImg.height;
+      const ctx = tmp.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(srcImg, 0, 0);
+        const oKey = `__outline_pickup_${id}`;
+        if (this.textures.exists(oKey)) this.textures.remove(oKey);
+        if (this.textures.addCanvas(oKey, createWhiteOutlineCanvas(tmp))) {
+          outline = this.add
+            .image(x, y + 1, oKey)
+            .setOrigin(0.5, 1)
+            .setScale(0.9)
+            .setDepth(y + 0.05)
+            .setVisible(false);
+        }
+      }
+    }
+    this.pickups.push({
+      id,
+      defId,
+      name,
+      x,
+      y,
+      sprite,
+      shadow,
+      outline,
+      collected: false,
+    });
+  }
+
+  private spawnDroppedItem(defId: string, quantity = 1): void {
+    if (!this.playerRig) return;
+    const def = getItemDef(defId);
+    const x = Math.round(this.playerRig.x + Phaser.Math.Between(-18, 18));
+    const y = Math.round(this.playerRig.y + Phaser.Math.Between(12, 22));
+    const id = `drop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const name = quantity > 1 ? `${def.shortName} ×${quantity}` : def.shortName;
+    const iconKey = def.icon ? `item_icon:${def.icon}` : '';
+
+    if (iconKey && this.textures.exists(iconKey)) {
+      this.addGroundPickup(id, defId, iconKey, name, x, y);
+      return;
+    }
+    if (def.icon) {
+      this.load.image(iconKey, def.icon);
+      this.load.once(`filecomplete-image-${iconKey}`, () => {
+        if (!this.sys?.isActive()) return;
+        this.addGroundPickup(id, defId, iconKey, name, x, y);
+      });
+      this.load.start();
+    }
+  }
+
+  private getNearestPickup(): HideoutPickup | null {
+    // 只有收起武器（空手状态）时才能高亮并拾取收藏品
+    if (!this.playerRig || !this.weaponHolstered) return null;
+    let best: HideoutPickup | null = null;
+    let bestDist = 48;
+    for (const p of this.pickups) {
+      if (p.collected) continue;
+      const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, p.x, p.y - 6);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
       }
     }
     return best;
@@ -992,6 +1118,35 @@ export class HideoutScene extends Phaser.Scene {
         });
       }
     }
+  }
+
+  private tryPickupNearest(): void {
+    const pickup = this.getNearestPickup();
+    if (!pickup) return;
+    const store = useGameStore();
+    const dest = store.collectToPocketOrStash(pickup.defId, 1);
+    if (dest === 'full') {
+      soundEngine.playHit?.(false);
+      this.lighting?.notify('随身口袋、背包和安全箱都满了');
+      return;
+    }
+    pickup.collected = true;
+    pickup.outline?.setVisible(false);
+    pickup.shadow.setVisible(false);
+    soundEngine.playHit?.(true);
+    this.tweens.add({
+      targets: pickup.sprite,
+      y: pickup.y - 26,
+      scale: 0.4,
+      alpha: 0,
+      duration: 240,
+      ease: 'Quad.Out',
+      onComplete: () => pickup.sprite.destroy(),
+    });
+    const destLabel = dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : '安全箱';
+    this.lighting?.notify(`已拾取 ${pickup.name} → ${destLabel}`);
+    eventBus.emit('hideout:prompt', null);
+    this.lastPromptKey = '';
   }
 
   private tryInteractNearest(): void {
@@ -1483,11 +1638,14 @@ export class HideoutScene extends Phaser.Scene {
       this.fireRangeWeapon(time);
     }
 
-    // 靠近交互点提示（支持提灯拾取/放下 + 篝火点燃/熄灭 + 各营地设施）
-    const nearLantern = this.isNearLantern();
-    const nearCampfire = !nearLantern && this.isNearCampfire();
+    // 靠近交互点提示（支持直拾收藏品 + 提灯拾取/放下 + 篝火点燃/熄灭 + 各营地设施）
+    const nearPickup = this.getNearestPickup();
+    const nearLantern = !nearPickup && this.isNearLantern();
+    const nearCampfire = !nearPickup && !nearLantern && this.isNearCampfire();
     const nearest = this.getNearestStation();
-    const promptKey = nearLantern
+    const promptKey = nearPickup
+      ? `pickup_${nearPickup.id}`
+      : nearLantern
       ? 'lantern_pick'
       : nearCampfire
       ? `campfire_${this.campfireLit ? 'off' : 'on'}`
@@ -1498,7 +1656,12 @@ export class HideoutScene extends Phaser.Scene {
       : '';
     if (promptKey !== this.lastPromptKey) {
       this.lastPromptKey = promptKey;
-      if (nearLantern) {
+      if (nearPickup) {
+        eventBus.emit('hideout:prompt', {
+          stationId: `pickup_${nearPickup.id}`,
+          label: `拾取 ${nearPickup.name}`,
+        });
+      } else if (nearLantern) {
         eventBus.emit('hideout:prompt', { stationId: 'lantern_pick', label: '提起露营提灯' });
       } else if (nearCampfire) {
         eventBus.emit('hideout:prompt', {
@@ -1513,28 +1676,40 @@ export class HideoutScene extends Phaser.Scene {
         eventBus.emit('hideout:prompt', null);
       }
     }
+    for (const p of this.pickups) {
+      p.outline?.setVisible(!p.collected && nearPickup?.id === p.id);
+    }
     this.tentLanternOutline?.setVisible(nearLantern);
     this.campfireOutline?.setVisible(nearCampfire);
     for (const s of this.stations) {
       if (s.indoors) s.title.setAlpha(1 - (this.tentRoofImg?.alpha ?? 1));
-      const active = !nearLantern && !nearCampfire && nearest?.id === s.id;
+      const active = !nearPickup && !nearLantern && !nearCampfire && nearest?.id === s.id;
       s.outlineImg?.setVisible(active);
       s.title.setColor(active ? '#fef08a' : '#f8fafc');
     }
     if (this.interactKeyBadge) {
-      if (nearLantern && this.tentLanternImg) {
+      if (nearPickup) {
         const bob = Math.sin(time * 0.008) * 2;
         this.interactKeyBadge
+          .setText('[F]')
+          .setPosition(nearPickup.x, nearPickup.y - 30 + bob)
+          .setVisible(true);
+      } else if (nearLantern && this.tentLanternImg) {
+        const bob = Math.sin(time * 0.008) * 2;
+        this.interactKeyBadge
+          .setText('[E]')
           .setPosition(this.lanternPos.x, this.lanternPos.y - 32 + bob)
           .setVisible(true);
       } else if (nearCampfire && this.campfireSprite) {
         const bob = Math.sin(time * 0.008) * 2;
         this.interactKeyBadge
+          .setText('[E]')
           .setPosition(this.campfirePos.x, this.campfirePos.y - 34 + bob)
           .setVisible(true);
       } else if (nearest) {
         const bob = Math.sin(time * 0.008) * 2;
         this.interactKeyBadge
+          .setText('[E]')
           .setPosition(nearest.title.x, nearest.title.y - 16 + bob)
           .setVisible(true);
       } else {

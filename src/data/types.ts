@@ -190,17 +190,6 @@ export interface LootContainerData {
   items: InventoryItem[];
 }
 
-export interface QuestProgress {
-  id: string;
-  title: string;
-  description: string;
-  type: 'kills' | 'extracts' | 'rare_loot';
-  target: number;
-  progress: number;
-  rewardRoubles: number;
-  claimed: boolean;
-}
-
 export interface MinimapPing {
   x: number;
   y: number;

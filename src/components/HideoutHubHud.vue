@@ -3,10 +3,11 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } fr
 import HideoutScreen from '@/components/HideoutScreen.vue';
 import ModeSelectModal from '@/components/ModeSelectModal.vue';
 import OperatorRecruitModal from '@/components/OperatorRecruitModal.vue';
-import QuestShowcaseModal from '@/components/QuestShowcaseModal.vue';
 import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
 import SquadPanel from '@/components/SquadPanel.vue';
+import MerchantMissions from './MerchantMissions.vue';
 import TraderModal from '@/components/TraderModal.vue';
+import WardrobeModal from '@/components/WardrobeModal.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { useAuthStore } from '@/core/authStore';
 import { eventBus } from '@/core/eventBus';
@@ -42,10 +43,11 @@ type StationModalId =
   | 'stash'
   | 'safebox'
   | 'deploy'
+  | 'tradeShop'
   | 'trader'
   | 'squad'
   | 'recruit'
-  | 'trophy'
+  | 'wardrobe'
   | 'config'
   | 'admin';
 
@@ -71,7 +73,12 @@ function setPaused(paused: boolean): void {
 }
 
 function openStation(stationId: string): void {
-  if (stationId === 'lantern_pick' || stationId === 'lantern_drop' || stationId === 'campfire_toggle') {
+  if (
+    stationId === 'lantern_pick' ||
+    stationId === 'lantern_drop' ||
+    stationId === 'campfire_toggle' ||
+    stationId.startsWith('pickup_')
+  ) {
     eventBus.emit('touch:action', { type: 'interact' });
     return;
   }
@@ -114,14 +121,30 @@ async function onToggleFullscreen(): Promise<void> {
   fullscreenActive.value = isFullscreenActive();
 }
 
-// 触控双摇杆状态（左移动 + 右瞄准开火，与 RaidHud 一致）
+// 触控双摇杆状态（王者荣耀式动态随点随出 + 右半区轻点单发/拖动连射）
 const isTouchDevice = ref(
   typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
 );
-const moveKnob = ref<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
-const aimKnob = ref<{ active: boolean; x: number; y: number; firing: boolean }>({
+const STICK_MAX_R = 44;
+const moveKnob = ref<{ active: boolean; baseX: number; baseY: number; x: number; y: number }>({
   active: false,
+  baseX: 0,
+  baseY: 0,
+  x: 0,
+  y: 0,
+});
+const aimKnob = ref<{
+  active: boolean;
+  baseX: number;
+  baseY: number;
+  x: number;
+  y: number;
+  firing: boolean;
+}>({
+  active: false,
+  baseX: 0,
+  baseY: 0,
   x: 0,
   y: 0,
   firing: false,
@@ -130,6 +153,9 @@ let movePointerId: number | null = null;
 let moveCenter = { x: 0, y: 0 };
 let aimPointerId: number | null = null;
 let aimCenter = { x: 0, y: 0 };
+let aimDownAt = 0;
+let aimHasDragged = false;
+let tapPulseTimer: number | null = null;
 
 function onMoveStickDown(e: PointerEvent): void {
   if (movePointerId !== null && movePointerId !== e.pointerId) return;
@@ -140,8 +166,12 @@ function onMoveStickDown(e: PointerEvent): void {
     // ignore
   }
   movePointerId = e.pointerId;
-  const rect = el.getBoundingClientRect();
-  moveCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  const vw = window.innerWidth || 844;
+  const vh = window.innerHeight || 390;
+  moveCenter = {
+    x: Math.max(54, Math.min(vw * 0.42, e.clientX)),
+    y: Math.max(100, Math.min(vh - 58, e.clientY)),
+  };
   updateMoveStick(e.clientX, e.clientY);
 }
 function onMoveStickMove(e: PointerEvent): void {
@@ -151,19 +181,33 @@ function onMoveStickMove(e: PointerEvent): void {
 function onMoveStickUp(e: PointerEvent): void {
   if (e.pointerId !== movePointerId) return;
   movePointerId = null;
-  moveKnob.value = { active: false, x: 0, y: 0 };
+  moveKnob.value = { active: false, baseX: 0, baseY: 0, x: 0, y: 0 };
   eventBus.emit('touch:move', { x: 0, y: 0, sprint: false });
 }
 function updateMoveStick(clientX: number, clientY: number): void {
-  const dx = clientX - moveCenter.x;
-  const dy = clientY - moveCenter.y;
-  const maxR = 40;
-  const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, maxR);
+  let dx = clientX - moveCenter.x;
+  let dy = clientY - moveCenter.y;
+  let dist = Math.hypot(dx, dy);
+  // 中心轻微跟随防拖死
+  if (dist > STICK_MAX_R + 14) {
+    const shift = dist - (STICK_MAX_R + 14);
+    moveCenter.x += (dx / dist) * shift;
+    moveCenter.y += (dy / dist) * shift;
+    dx = clientX - moveCenter.x;
+    dy = clientY - moveCenter.y;
+    dist = Math.hypot(dx, dy);
+  }
+  const clamped = Math.min(dist, STICK_MAX_R);
   const ang = Math.atan2(dy, dx);
-  const nx = dist > 5 ? (Math.cos(ang) * clamped) / maxR : 0;
-  const ny = dist > 5 ? (Math.sin(ang) * clamped) / maxR : 0;
-  moveKnob.value = { active: true, x: nx * 28, y: ny * 28 };
+  const nx = dist > 5 ? (Math.cos(ang) * clamped) / STICK_MAX_R : 0;
+  const ny = dist > 5 ? (Math.sin(ang) * clamped) / STICK_MAX_R : 0;
+  moveKnob.value = {
+    active: true,
+    baseX: moveCenter.x,
+    baseY: moveCenter.y,
+    x: dist > 0.001 ? (dx / dist) * clamped : 0,
+    y: dist > 0.001 ? (dy / dist) * clamped : 0,
+  };
   eventBus.emit('touch:move', { x: nx, y: ny, sprint: false });
 }
 
@@ -175,9 +219,19 @@ function onAimStickDown(e: PointerEvent): void {
   } catch {
     // ignore
   }
+  if (tapPulseTimer !== null) {
+    window.clearTimeout(tapPulseTimer);
+    tapPulseTimer = null;
+  }
   aimPointerId = e.pointerId;
-  const rect = el.getBoundingClientRect();
-  aimCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  aimDownAt = performance.now();
+  aimHasDragged = false;
+  const vw = window.innerWidth || 844;
+  const vh = window.innerHeight || 390;
+  aimCenter = {
+    x: Math.max(vw * 0.56, Math.min(vw - 54, e.clientX)),
+    y: Math.max(100, Math.min(vh - 58, e.clientY)),
+  };
   updateAimStick(e.clientX, e.clientY);
 }
 function onAimStickMove(e: PointerEvent): void {
@@ -187,22 +241,33 @@ function onAimStickMove(e: PointerEvent): void {
 function onAimStickUp(e: PointerEvent): void {
   if (e.pointerId !== aimPointerId) return;
   aimPointerId = null;
-  aimKnob.value = { active: false, x: 0, y: 0, firing: false };
-  eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+  const wasQuickTap = !aimHasDragged && performance.now() - aimDownAt < 240;
+  aimKnob.value = { active: false, baseX: 0, baseY: 0, x: 0, y: 0, firing: false };
+  if (wasQuickTap) {
+    eventBus.emit('touch:aim', { angle: null, active: false, firing: true });
+    tapPulseTimer = window.setTimeout(() => {
+      tapPulseTimer = null;
+      eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+    }, 95);
+  } else {
+    eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+  }
 }
 function updateAimStick(clientX: number, clientY: number): void {
   const dx = clientX - aimCenter.x;
   const dy = clientY - aimCenter.y;
-  const maxR = 40;
   const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, maxR);
+  const clamped = Math.min(dist, STICK_MAX_R);
   const ang = Math.atan2(dy, dx);
-  const hasAngle = dist > 6;
-  const firing = dist >= 18;
+  const hasAngle = dist > 8;
+  if (hasAngle) aimHasDragged = true;
+  const firing = dist >= 16;
   aimKnob.value = {
     active: true,
-    x: hasAngle ? Math.cos(ang) * clamped * 0.72 : 0,
-    y: hasAngle ? Math.sin(ang) * clamped * 0.72 : 0,
+    baseX: aimCenter.x,
+    baseY: aimCenter.y,
+    x: dist > 0.001 ? (dx / dist) * clamped : 0,
+    y: dist > 0.001 ? (dy / dist) * clamped : 0,
     firing,
   };
   eventBus.emit('touch:aim', { angle: hasAngle ? ang : null, active: hasAngle, firing });
@@ -270,8 +335,15 @@ const hideoutLoadStatus = computed(() => {
   return '前哨安全屋已就绪';
 });
 
+function onGlobalPointerTypeCheck(e: PointerEvent): void {
+  if (e.pointerType === 'touch' && !isTouchDevice.value) {
+    isTouchDevice.value = true;
+  }
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('pointerdown', onGlobalPointerTypeCheck, { passive: true });
   loadTickTimer = window.setInterval(() => {
     if (hideoutProgress.value < 92) {
       hideoutProgress.value = Math.min(92, hideoutProgress.value + Math.round(4 + Math.random() * 8));
@@ -305,6 +377,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
+  window.removeEventListener('pointerdown', onGlobalPointerTypeCheck);
   if (loadTickTimer !== null) window.clearInterval(loadTickTimer);
   if (loadDoneTimer !== null) window.clearTimeout(loadDoneTimer);
   if (loadFallbackTimer !== null) window.clearTimeout(loadFallbackTimer);
@@ -355,14 +428,14 @@ onUnmounted(() => {
     <!-- 底部交互提示（仅靠近安全屋设施时显示） -->
     <div v-if="prompt && !activeModal && !escMenuOpen" class="hub-prompt-wrap">
       <button type="button" class="hub-prompt" @click="openStation(prompt.stationId)">
-        <span class="key-badge">E</span>
+        <span class="key-badge">{{ prompt.stationId.startsWith('pickup_') ? 'F' : 'E' }}</span>
         <span>{{ prompt.label }}</span>
       </button>
     </div>
 
     <!-- 移动操作提示（极简一行） -->
     <div v-if="!activeModal && !escMenuOpen && !isTouchDevice" class="hub-hint">
-      WASD 移动 · 靠近设施按 E 互动 · X 拔枪/收枪 · F 手电 · F8 时段 · F9 天气
+      WASD 移动 · E 互动 · F 拾取 · X 拔/收枪 · L 手电 · F8 时段 · F9 天气
     </div>
 
     <!-- 安全屋加载进度遮罩 -->
@@ -380,40 +453,55 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 移动端双摇杆（左移动 + 右瞄准开火）与交互按钮 -->
+    <!-- 移动端动态双摇杆（左半区隐形随点随出 + 右半区淡显靶心/动态出盘） -->
     <template v-if="isTouchDevice && !activeModal && !escMenuOpen">
       <div
-        class="touch-stick touch-stick-left"
-        :class="{ active: moveKnob.active }"
+        class="touch-zone touch-zone-left"
         @pointerdown.prevent="onMoveStickDown"
         @pointermove.prevent="onMoveStickMove"
         @pointerup.prevent="onMoveStickUp"
         @pointercancel.prevent="onMoveStickUp"
         @lostpointercapture="onMoveStickUp"
       >
-        <div class="stick-ring"><span class="stick-tag">移动</span></div>
         <div
-          class="touch-knob"
-          :style="{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }"
-        />
+          v-if="moveKnob.active"
+          class="touch-stick active"
+          :style="{ left: `${moveKnob.baseX}px`, top: `${moveKnob.baseY}px` }"
+        >
+          <div class="stick-ring"><span class="stick-tag">移动</span></div>
+          <div
+            class="touch-knob"
+            :style="{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }"
+          />
+        </div>
       </div>
 
       <div
-        class="touch-stick touch-stick-right"
-        :class="{ active: aimKnob.active, firing: aimKnob.firing }"
+        class="touch-zone touch-zone-right"
         @pointerdown.prevent="onAimStickDown"
         @pointermove.prevent="onAimStickMove"
         @pointerup.prevent="onAimStickUp"
         @pointercancel.prevent="onAimStickUp"
         @lostpointercapture="onAimStickUp"
       >
-        <div class="stick-ring">
-          <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
+        <div v-if="!aimKnob.active" class="aim-hint-badge">
+          <span class="aim-hint-icon">⊕</span>
+          <span class="aim-hint-txt">点按/拖动开火</span>
         </div>
         <div
-          class="touch-knob aim"
-          :style="{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }"
-        />
+          v-if="aimKnob.active"
+          class="touch-stick touch-stick-right active"
+          :class="{ firing: aimKnob.firing }"
+          :style="{ left: `${aimKnob.baseX}px`, top: `${aimKnob.baseY}px` }"
+        >
+          <div class="stick-ring">
+            <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
+          </div>
+          <div
+            class="touch-knob aim"
+            :style="{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }"
+          />
+        </div>
       </div>
 
       <div class="touch-actions">
@@ -424,6 +512,13 @@ onUnmounted(() => {
           @click="openStation(prompt.stationId)"
         >
           互动
+        </button>
+        <button
+          type="button"
+          class="t-btn"
+          @click="eventBus.emit('touch:action', { type: 'holster' })"
+        >
+          拔/收枪
         </button>
         <button
           v-if="!rangeHud.usingKnife"
@@ -488,7 +583,8 @@ onUnmounted(() => {
         @open-editor="closeAllModals(); emit('open-editor')"
         @play-tiled="onSelectTiled"
       />
-      <TraderModal v-if="activeModal === 'trader'" @close="closeAllModals" />
+      <MerchantMissions v-if="activeModal === 'trader'" @close="closeAllModals" @trade="activeModal='tradeShop'" />
+      <TraderModal v-if="activeModal === 'tradeShop'" @close="closeAllModals" />
       <ModeSelectModal
         v-if="activeModal === 'deploy'"
         :open="activeModal === 'deploy'"
@@ -506,7 +602,7 @@ onUnmounted(() => {
         </div>
       </div>
       <OperatorRecruitModal v-if="activeModal === 'recruit'" @close="closeAllModals" />
-      <QuestShowcaseModal v-if="activeModal === 'trophy'" @close="closeAllModals" />
+      <WardrobeModal v-if="activeModal === 'wardrobe'" @close="closeAllModals" />
       <SafeBoxUpgradeModal v-if="activeModal === 'safebox'" @close="closeAllModals" />
       <ConfigSettingsModal v-if="SHOW_DEV_TOOLS && auth.isAdmin && ConfigSettingsModal && activeModal === 'config'" @close="closeAllModals" />
       <AdminPanelModal
@@ -592,8 +688,8 @@ onUnmounted(() => {
 }
 .hub-top-left {
   position: fixed;
-  top: 12px;
-  left: 12px;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -625,8 +721,8 @@ onUnmounted(() => {
 }
 .hub-top-right {
   position: fixed;
-  top: 12px;
-  right: 12px;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
   display: flex;
   gap: 8px;
   pointer-events: auto;
@@ -755,24 +851,49 @@ onUnmounted(() => {
   letter-spacing: 1px;
 }
 
+.touch-zone {
+  position: fixed;
+  top: 56px;
+  bottom: 0;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 15;
+}
+.touch-zone-left { left: 0; width: 44vw; }
+.touch-zone-right { right: 0; width: 46vw; }
 .touch-stick {
   position: fixed;
-  bottom: 20px;
   width: 104px;
   height: 104px;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: rgba(15, 23, 42, 0.56);
-  border: 2px solid rgba(148, 163, 184, 0.42);
+  border: 2px solid rgba(56, 189, 248, 0.8);
   display: flex;
   align-items: center;
   justify-content: center;
-  pointer-events: auto;
-  touch-action: none;
+  pointer-events: none;
 }
-.touch-stick-left { left: 22px; }
-.touch-stick-right { right: 22px; }
-.touch-stick.active { border-color: #38bdf8; }
-.touch-stick-right.firing { border-color: #ef4444; box-shadow: 0 0 14px rgba(239, 68, 68, 0.45); }
+.touch-stick-right { border-color: rgba(248, 113, 113, 0.75); }
+.touch-stick-right.firing { border-color: #ef4444; box-shadow: 0 0 16px rgba(239, 68, 68, 0.5); }
+.aim-hint-badge {
+  position: fixed;
+  right: max(46px, env(safe-area-inset-right));
+  bottom: max(36px, env(safe-area-inset-bottom));
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(248, 113, 113, 0.45);
+  background: rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.aim-hint-icon { font-size: 20px; color: rgba(248, 113, 113, 0.65); line-height: 1; }
+.aim-hint-txt { font-size: 9px; color: rgba(226, 232, 240, 0.58); font-weight: 700; }
 .stick-ring {
   position: absolute;
   inset: 0;
@@ -785,25 +906,26 @@ onUnmounted(() => {
 .stick-tag {
   font-size: 10px;
   font-weight: 800;
-  color: rgba(226, 232, 240, 0.72);
+  color: rgba(226, 232, 240, 0.78);
 }
 .touch-knob {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: rgba(251, 191, 36, 0.85);
+  background: rgba(251, 191, 36, 0.88);
   pointer-events: none;
 }
 .touch-knob.aim {
-  background: rgba(239, 68, 68, 0.85);
+  background: rgba(239, 68, 68, 0.88);
 }
 .touch-actions {
   position: fixed;
-  right: 140px;
-  bottom: 26px;
+  right: max(136px, calc(env(safe-area-inset-right) + 124px));
+  bottom: max(30px, env(safe-area-inset-bottom));
   display: flex;
   gap: 10px;
   pointer-events: auto;
+  z-index: 35;
 }
 .t-btn {
   width: 52px;

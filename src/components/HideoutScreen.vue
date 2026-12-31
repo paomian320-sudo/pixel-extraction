@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import ModeSelectModal from '@/components/ModeSelectModal.vue';
-import QuestShowcaseModal from '@/components/QuestShowcaseModal.vue';
 import TraderModal from '@/components/TraderModal.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import SafeBoxUpgradeModal from '@/components/SafeBoxUpgradeModal.vue';
@@ -68,7 +67,7 @@ const auth = useAuthStore();
 const mp = useMultiplayerStore();
 const store = useGameStore();
 const shopOpen = ref(false);
-const questOpen = ref(false);
+const showcaseOpen = ref(false);
 const modeSelectOpen = ref(false);
 const rightTab = ref<'stash' | 'squad' | 'recruit'>('stash');
 const squadNotice = ref('');
@@ -670,27 +669,24 @@ onUnmounted(() => {
         <h1>{{ props.modalMode ? '特勤整备仓库 // STASH' : '无限地牢 // 特勤整备仓库' }}</h1>
       </div>
       <div class="topbar-right">
-        <button v-if="!props.modalMode && auth.isAdmin" class="quest-open-btn" style="border-color: rgba(243,198,79,0.55); color: #f3c64f;" @click="adminOpen = true">
+        <button v-if="!props.modalMode && auth.isAdmin" class="hideout-action-btn" style="border-color: rgba(243,198,79,0.55); color: #f3c64f;" @click="adminOpen = true">
           管理员后台
         </button>
-        <button v-if="!props.modalMode && SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="configOpen = true">
+        <button v-if="!props.modalMode && SHOW_DEV_TOOLS && auth.isAdmin" class="hideout-action-btn" @click="configOpen = true">
           配置设置
         </button>
-        <button v-if="!props.modalMode && SHOW_DEV_TOOLS && auth.isAdmin" class="quest-open-btn" @click="emit('open-editor')">
+        <button v-if="!props.modalMode && SHOW_DEV_TOOLS && auth.isAdmin" class="hideout-action-btn" @click="emit('open-editor')">
           地图编辑器
         </button>
-        <button v-if="!props.modalMode" class="quest-open-btn" @click="questOpen = true">
-          收藏室
-        </button>
         <button v-if="!props.modalMode" class="shop-open-btn" @click="shopOpen = !shopOpen">
-          {{ shopOpen ? '返回干员整备' : '黑市军火商 // 商店' }}
+          {{ shopOpen ? '返回角色整备' : '黑市军火商 // 商店' }}
         </button>
         <div class="currency-box">
           <span class="label">金币余额</span>
           <span class="value">{{ store.roubles.toLocaleString() }}</span>
           <span class="label muted">仓库 {{ store.stashValue.toLocaleString() }}</span>
         </div>
-        <button v-if="props.modalMode" class="quest-open-btn" style="border-color: #ef4444; color: #fca5a5;" @click="emit('close-modal')">
+        <button v-if="props.modalMode" class="hideout-action-btn" style="border-color: #ef4444; color: #fca5a5;" @click="emit('close-modal')">
           [ESC] 返回安全屋
         </button>
       </div>
@@ -718,7 +714,7 @@ onUnmounted(() => {
         />
         <template v-else>
         <div class="panel-header">
-          <h2>干员整备</h2>
+          <h2>角色整备</h2>
           <span class="armor-badge">
             {{ store.maxArmorLevel > 0 ? `Lv.${store.maxArmorLevel}` : '无护甲' }}
           </span>
@@ -1125,7 +1121,7 @@ onUnmounted(() => {
         </template>
       </section>
 
-      <!-- Right: Tabbed Panel (仓库 / 好友组队 / 干员招募) -->
+      <!-- Right: Tabbed Panel (仓库 / 好友组队 / 异世界专精) -->
       <section class="panel stash-panel">
         <template v-if="rightTab === 'stash'">
           <div class="panel-header">
@@ -1245,14 +1241,13 @@ onUnmounted(() => {
             :class="{ active: rightTab === 'recruit' }"
             @click="rightTab = 'recruit'"
           >
-            干员招募
+            异世界专精
           </button>
         </nav>
       </section>
     </main>
 
     <TraderModal v-if="false" @close="shopOpen = false" />
-    <QuestShowcaseModal v-if="questOpen" @close="questOpen = false" />
     <ModeSelectModal
       :open="modeSelectOpen"
       :in-squad="Boolean(mp.currentRoom)"
@@ -1330,7 +1325,7 @@ onUnmounted(() => {
   padding: 3px 8px;
 }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
-.quest-open-btn {
+.hideout-action-btn {
   position: relative;
   background: rgba(16, 20, 27, 0.9);
   color: #dce6f2;
@@ -1340,7 +1335,7 @@ onUnmounted(() => {
   font-size: 12px;
   cursor: pointer;
 }
-.quest-open-btn:hover {
+.hideout-action-btn:hover {
   border-color: #ff7a00;
   color: #ff9529;
 }
@@ -1976,7 +1971,7 @@ onUnmounted(() => {
     flex-wrap: wrap;
     gap: 4px;
   }
-  .quest-open-btn,
+  .hideout-action-btn,
   .shop-open-btn {
     padding: 4px 7px;
     font-size: 10px;

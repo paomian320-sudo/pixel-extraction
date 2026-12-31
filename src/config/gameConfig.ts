@@ -27,9 +27,9 @@ export const ECONOMY_AND_STORAGE_CONFIG = {
   /** 新存档初始金币余额 */
   initialRoubles: 35000,
   /** 特勤格子仓库列数（默认 15 列） */
-  stashCols: 15,
-  /** 特勤格子仓库行数（默认 50 行） */
-  stashRows: 50,
+  stashCols: 10,
+  /** 特勤格子仓库行数（默认 8 行，紧凑一屏） */
+  stashRows: 8,
   /** 随身口袋列数（默认 5 列） */
   pocketCols: 5,
   /** 随身口袋行数（默认 1 行） */
@@ -487,6 +487,107 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     enemyKnockbackM: 5, // 击退5米
     piercing: true, // 可穿透多个敌人
     tracer: true, // 开启即时射线白线曳光效果
+  },
+  /** 11. Glock 17（入门高射速手枪） */
+  glock: {
+    fireMode: 'semi',
+    fireIntervalMs: shotsPerSecondToIntervalMs(7.5),
+    magSize: 17,
+    reloadTimeMs: 1350,
+    damage: 19,
+    falloffStartM: 12,
+    falloffMultiplier: 0.65,
+    maxRangeM: 22,
+    bulletSpeedMps: 42,
+    hipSpread: 0.14,
+    aimSpread: 0.05,
+    moveSpeedPenalty: 0,
+    enemyKnockbackM: 0.4,
+  },
+  /** 12. 沙漠之鹰（重型大威力手枪） */
+  deagle: {
+    fireMode: 'semi',
+    fireIntervalMs: shotsPerSecondToIntervalMs(2.8),
+    magSize: 7,
+    reloadTimeMs: 1750,
+    damage: 58,
+    falloffStartM: 18,
+    falloffMultiplier: 0.72,
+    maxRangeM: 32,
+    bulletSpeedMps: 56,
+    hipSpread: 0.2,
+    aimSpread: 0.04,
+    moveSpeedPenalty: 0.02,
+    enemyKnockbackM: 2.2,
+    tracer: true,
+  },
+  /** 13. 左轮手枪（高伤害精准副武器） */
+  revolver: {
+    fireMode: 'semi',
+    fireIntervalMs: shotsPerSecondToIntervalMs(2.4),
+    magSize: 6,
+    reloadTimeMs: 2100,
+    damage: 48,
+    falloffStartM: 16,
+    falloffMultiplier: 0.7,
+    maxRangeM: 30,
+    bulletSpeedMps: 52,
+    hipSpread: 0.16,
+    aimSpread: 0.04,
+    moveSpeedPenalty: 0.01,
+    enemyKnockbackM: 1.8,
+  },
+  /** 14. TDI Vector（超高射速近战激光冲锋枪） */
+  vector: {
+    fireMode: 'auto',
+    fireIntervalMs: shotsPerSecondToIntervalMs(16),
+    magSize: 25,
+    reloadTimeMs: 1500,
+    damage: 16,
+    falloffStartM: 10,
+    falloffMultiplier: 0.6,
+    maxRangeM: 20,
+    bulletSpeedMps: 44,
+    hipSpread: 0.16,
+    aimSpread: 0.06,
+    moveSpeedPenalty: 0.03,
+    enemyKnockbackM: 0.5,
+  },
+  /** 15. SPAS-12（重型战术霰弹枪） */
+  spas12: {
+    fireMode: 'semi',
+    fireIntervalMs: shotsPerSecondToIntervalMs(1.6),
+    magSize: 8,
+    reloadTimeMs: 2400,
+    damage: 64,
+    pelletCount: 6,
+    pelletDamage: 12,
+    falloffStartM: 9,
+    falloffMultiplier: 0.45,
+    maxRangeM: 16,
+    bulletSpeedMps: 46,
+    hipSpread: 0.24,
+    aimSpread: 0.12,
+    moveSpeedPenalty: 0.06,
+    enemyKnockbackM: 3.6,
+  },
+  /** 16. M79（单发重型榴弹/重弹发射器） */
+  m79: {
+    fireMode: 'semi',
+    fireIntervalMs: shotsPerSecondToIntervalMs(0.75),
+    magSize: 1,
+    reloadTimeMs: 2200,
+    damage: 135,
+    falloffStartM: 28,
+    falloffMultiplier: 0.85,
+    maxRangeM: 36,
+    bulletSpeedMps: 38,
+    hipSpread: 0.12,
+    aimSpread: 0.05,
+    moveSpeedPenalty: 0.08,
+    enemyKnockbackM: 6.5,
+    piercing: true,
+    tracer: true,
   },
 };
 

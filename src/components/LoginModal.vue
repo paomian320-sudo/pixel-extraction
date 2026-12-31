@@ -50,7 +50,7 @@ async function quickLogin(u: string, p: string): Promise<void> {
 
       <h2 class="login-title">无限地牢 · 云端存档系统</h2>
       <p class="login-sub">
-        登录后自动同步云端仓库、任务进度与装备；管理员账号可管理全服玩家存档及开发配置。
+        登录后自动同步云端仓库与装备；管理员账号可管理全服玩家存档及开发配置。
       </p>
 
       <div class="tab-row">

@@ -7,6 +7,7 @@ import {
   extractTiledPortals,
   extractTiledYSortObjects,
   loadTiledMap,
+  matchCollectibleDefByTile,
   renderTiledObjectToCanvas,
   STANDALONE_TILED_MAPS,
   type TiledPortalRect,
@@ -830,7 +831,7 @@ export class RaidScene extends Phaser.Scene {
     const applyResponsiveZoom = () => {
       const compact = this.scale.height < 540 || this.scale.width < 920;
       this.baseCameraZoom = compact ? 1 : 2;
-      this.cameras.main.setZoom(this.baseCameraZoom);
+      this.cameras.main.setZoom(this.weaponHolstered ? this.baseCameraZoom * 0.88 : this.baseCameraZoom);
     };
     applyResponsiveZoom();
     this.scale.on('resize', applyResponsiveZoom);
@@ -1282,6 +1283,23 @@ export class RaidScene extends Phaser.Scene {
           // 做法 A：非前景对象层中的每个图块对象独立生成 Y 排序 Sprite + 靠近自动半透明
           const ySortObjs = extractTiledYSortObjects(loaded);
           ySortObjs.forEach((obj, idx) => {
+            // 若该物件已加入「收藏品管理」且未设置 lootable=false，自动生成可拾取的地面收藏品
+            const colDef = matchCollectibleDefByTile(loaded, obj, ITEM_CATALOG);
+            if (colDef) {
+              const boxId = `drop_tiled_${obj.id}_${idx}`;
+              const cx = Math.round(obj.x + obj.width / 2);
+              const cy = Math.round(obj.bottomY - obj.height * 0.25);
+              this.spawnGroundItemSprite(boxId, cx, cy, colDef.name, {
+                uid: `tiled_${obj.id}_${Date.now().toString(36)}`,
+                defId: colDef.id,
+                quantity: 1,
+                gridX: 0,
+                gridY: 0,
+                rotated: false,
+                revealed: true,
+              });
+              return;
+            }
             const objCanvas = renderTiledObjectToCanvas(loaded, obj);
             if (!objCanvas) return;
             const texKey = `__tiled_obj_${obj.id}_${idx}`;
@@ -1493,6 +1511,7 @@ export class RaidScene extends Phaser.Scene {
       const rawTexKey = c.textureKey && this.textures.exists(c.textureKey) ? c.textureKey : `container_${c.kind}`;
       const texKey = this.textures.exists(rawTexKey) ? rawTexKey : 'loot_bag';
       const sprite = this.physics.add.staticImage(c.x, c.y, texKey);
+      sprite.setData('missionContainer', c.id);
       if (texKey.startsWith('container_')) {
         sprite.setScale(0.56).refreshBody();
       }
@@ -3334,6 +3353,7 @@ export class RaidScene extends Phaser.Scene {
     const shadowH = isNest ? 28 : isChief || isHeavyGunner ? 20 : isBlackBug || isRedBug ? 10 : 14;
     const groundShadow = this.add.ellipse(x + 3, y, shadowW, shadowH, 0x050709, 0.36).setDepth(-9);
 
+    sprite.setData("missionSpawn", custom?.id);
     this.enemies.push({
       netId: this.nextEnemyNetId++,
       sprite,
@@ -5235,6 +5255,7 @@ export class RaidScene extends Phaser.Scene {
       }
       const curIdx = this.enemies.indexOf(enemy);
       if (curIdx !== -1) {
+        useGameStore().noteMissionGoal('kill', enemy.rank, this.registry.get('customMapDocument')?.id, enemy.sprite.getData('missionSpawn'));
         this.killEnemy(curIdx, {
           hasSoulRefill: Boolean(affixes?.hasSoulRefillBag),
           caliber: bulletCaliber ?? 'pistol',
@@ -5825,6 +5846,7 @@ export class RaidScene extends Phaser.Scene {
             }
           });
           if (enemy.hp <= 0) {
+            useGameStore().noteMissionGoal('kill', enemy.rank, this.registry.get('customMapDocument')?.id, enemy.sprite.getData('missionSpawn'));
             this.killEnemy(i);
           }
           // E23 荆棘：近战命中反弹 25% 伤害给玩家
@@ -6078,6 +6100,7 @@ export class RaidScene extends Phaser.Scene {
       this.openVicinityDrops(nearestCrate);
       return;
     }
+    useGameStore().noteMissionGoal('inspect', '', this.registry.get('customMapDocument')?.id, nearestCrate.sprite.getData('missionContainer'));
     nearestCrate.data.searched = true;
     this.refreshContainerVisual(nearestCrate);
     const mp = useMultiplayerStore();

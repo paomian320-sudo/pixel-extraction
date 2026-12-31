@@ -104,3 +104,5 @@
 | 2026-12-31 | 移除 | `stationId = "upgrade"` | 从安全屋 `HideoutScene` 与 `HideoutHubHud` 中移除改枪工作台/武器升级模块 |
 | 2026-12-31 | 新增 | `wind` (bool) / `windStrength` (number) | 物件可选自定义属性：控制是否随天气风速摇摆（默认自动匹配 `外围树林`/`植被`/`foliage` 图层或树/花/草名称）与摆幅倍率（默认 `1`） |
 | 2026-12-31 | 新增 | `lights` 对象层（`color` / `radius` / `intensity` / `flicker` / `indoor`） | 可选灯光点位层：Tiled 仅标位置与参数，Phaser 在黄昏/夜晚/雷暴自动挖洞照亮并叠加暖色光晕（`indoor=true` 仅在揭顶后亮起） |
+| 2026-12-31 | 新增 | `stationId = "wardrobe"` | 安全屋大帐篷储物柜前新增「换装柜」交互点，使用原生 LimeZu `32×64` 分层实时合成角色外观 |
+| 2026-12-31 | 新增 | `lootable` (bool) / `itemName` (string) / `value` (number) / `rarity` (string) | 地图物件直拾收藏品属性：走近亮 `1px` 白色外描边，按 `E` 后物件从地图消失并直接进入 `1×1` 口袋/仓库（复用同一张 LimeZu PNG 作为背包图标） |

@@ -11,11 +11,12 @@ import { useGameStore } from '@/core/gameStore';
 import type { SafeBoxLevel } from '@/data/safeBoxUpgrade';
 import type { ItemDefinition, ItemRarity, UpgradeDimension } from '@/data/types';
 import { UPGRADE_DIMENSION_TEMPLATES, UPGRADE_DIMENSIONS, type UpgradeMaterialReq } from '@/data/weaponUpgrade';
+import CollectiblePickerTab from '@/components/CollectiblePickerTab.vue';
 
 const emit = defineEmits<{ close: []; saved: [] }>();
 const store = useGameStore();
 
-type ConfigTab = 'player' | 'enemy' | 'weapon' | 'upgrade' | 'gear' | 'loot' | 'collectible' | 'safebox';
+type ConfigTab = 'player' | 'enemy' | 'weapon' | 'upgrade' | 'gear' | 'loot' | 'collectible' | 'picker' | 'safebox';
 const ENEMY_CONFIG_TABS = [
   { key: 'ranged_common', label: '远程通用AI' },
   { key: 'scavenger', label: '拾荒者' },
@@ -307,6 +308,9 @@ async function handleReset(): Promise<void> {
         </button>
         <button :class="{ active: activeTab === 'collectible' }" @click="activeTab = 'collectible'">
           收藏品管理 ({{ collectibleItems.length }})
+        </button>
+        <button :class="{ active: activeTab === 'picker' }" @click="activeTab = 'picker'">
+          收藏品图鉴 (873)
         </button>
         <button :class="{ active: activeTab === 'safebox' }" @click="activeTab = 'safebox'">
           安全箱配置
@@ -1166,6 +1170,10 @@ async function handleReset(): Promise<void> {
         </section>
 
         <!-- 7. 安全箱扩容配置 -->
+        <section v-if="activeTab === 'picker'" class="cfg-section">
+          <CollectiblePickerTab @updated="draft = snapshotLiveConfig()" />
+        </section>
+
         <section v-if="activeTab === 'safebox'" class="cfg-section">
           <div class="cfg-card">
             <h3>安全箱 4 档扩容配置（初始 1×2 → 2×2 → 2×3 → 3×3）</h3>

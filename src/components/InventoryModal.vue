@@ -169,6 +169,16 @@ function selectCarryItem(target: CarryTarget, item: InventoryItem): void {
   selectedCarry.value = { target, uid: item.uid };
 }
 
+function onTapEmptyCell(target: CarryTarget, cellIdx: number, cols: number): void {
+  if (!selectedCarry.value) return;
+  const zeroIdx = cellIdx - 1;
+  const gx = zeroIdx % cols;
+  const gy = Math.floor(zeroIdx / cols);
+  if (store.moveGridItem(selectedCarry.value.target, target, selectedCarry.value.uid, gx, gy)) {
+    selectedCarry.value = null;
+  }
+}
+
 function onSelectedUse(): void {
   if (!selectedCarry.value || !selectedCarryItemObj.value) return;
   store.useBackpackItem(selectedCarryItemObj.value.uid);
@@ -452,6 +462,8 @@ function onDropToGround(): void {
     activeDrag.value.source === 'safe'
   ) {
     store.dropBackpackItem(activeDrag.value.uid);
+  } else if (activeDrag.value.source === 'slot' && activeDrag.value.slot) {
+    store.dropEquippedSlot(activeDrag.value.slot);
   }
   clearDrag();
 }
@@ -586,9 +598,14 @@ function previewStyle(
                 </span>
               </div>
             </div>
-            <button v-if="equippedHead" class="unequip-btn" @click.stop="store.unequipSlot('head', 'pocket')">
-              卸下
-            </button>
+            <div v-if="equippedHead" class="slot-actions">
+              <button class="unequip-btn" @click.stop="store.unequipSlot('head', 'pocket')">
+                卸下
+              </button>
+              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('head')">
+                丢弃
+              </button>
+            </div>
           </div>
 
           <div
@@ -617,9 +634,14 @@ function previewStyle(
                 </span>
               </div>
             </div>
-            <button v-if="equippedBody" class="unequip-btn" @click.stop="store.unequipSlot('body', 'pocket')">
-              卸下
-            </button>
+            <div v-if="equippedBody" class="slot-actions">
+              <button class="unequip-btn" @click.stop="store.unequipSlot('body', 'pocket')">
+                卸下
+              </button>
+              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('body')">
+                丢弃
+              </button>
+            </div>
           </div>
 
           <div
@@ -653,9 +675,14 @@ function previewStyle(
                 </span>
               </div>
             </div>
-            <button v-if="equippedWeapon" class="unequip-btn" @click.stop="store.unequipSlot('weapon', 'pocket')">
-              卸下
-            </button>
+            <div v-if="equippedWeapon" class="slot-actions">
+              <button class="unequip-btn" @click.stop="store.unequipSlot('weapon', 'pocket')">
+                卸下
+              </button>
+              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('weapon')">
+                丢弃
+              </button>
+            </div>
           </div>
 
           <div
@@ -679,9 +706,14 @@ function previewStyle(
               <div class="slot-title">背包</div>
               <div class="slot-name">{{ equippedBag ? equippedBag.shortName : '未装备' }}</div>
             </div>
-            <button v-if="equippedBag" class="unequip-btn" @click.stop="store.unequipSlot('backpack', 'pocket')">
-              卸下
-            </button>
+            <div v-if="equippedBag" class="slot-actions">
+              <button class="unequip-btn" @click.stop="store.unequipSlot('backpack', 'pocket')">
+                卸下
+              </button>
+              <button class="slot-drop-btn" @click.stop="store.dropEquippedSlot('backpack')">
+                丢弃
+              </button>
+            </div>
           </div>
         </div>
 
@@ -704,7 +736,12 @@ function previewStyle(
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropTarget('pocket')"
               >
-                <div v-for="idx in store.pocketCols * store.pocketRows" :key="idx" class="bag-cell"></div>
+                <div
+                  v-for="idx in store.pocketCols * store.pocketRows"
+                  :key="idx"
+                  class="bag-cell"
+                  @click="onTapEmptyCell('pocket', idx, store.pocketCols)"
+                ></div>
                 <div
                   v-if="activeDrag && hoverGrid?.target === 'pocket'"
                   class="drop-preview"
@@ -760,7 +797,12 @@ function previewStyle(
                 @dragleave="hoverGrid = null"
                 @drop.prevent="onDropTarget('safe')"
               >
-                <div v-for="idx in store.safeCols * store.safeRows" :key="idx" class="bag-cell"></div>
+                <div
+                  v-for="idx in store.safeCols * store.safeRows"
+                  :key="idx"
+                  class="bag-cell"
+                  @click="onTapEmptyCell('safe', idx, store.safeCols)"
+                ></div>
                 <div
                   v-if="activeDrag && hoverGrid?.target === 'safe'"
                   class="drop-preview"
@@ -819,7 +861,12 @@ function previewStyle(
               @dragleave="hoverGrid = null"
               @drop.prevent="onDropTarget('bag')"
             >
-              <div v-for="idx in store.bagCols * store.bagRows" :key="idx" class="bag-cell"></div>
+              <div
+                v-for="idx in store.bagCols * store.bagRows"
+                :key="idx"
+                class="bag-cell"
+                @click="onTapEmptyCell('bag', idx, store.bagCols)"
+              ></div>
               <div
                 v-if="activeDrag && hoverGrid?.target === 'bag'"
                 class="drop-preview"
@@ -1203,6 +1250,25 @@ function previewStyle(
   font-size: 10px;
   font-weight: 700;
   color: #5ef29d;
+}
+.slot-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.slot-drop-btn {
+  cursor: pointer;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.slot-drop-btn:hover {
+  background: rgba(239, 68, 68, 0.32);
+  color: #fff;
 }
 .unequip-btn {
   background: #2d3642;

@@ -134,8 +134,8 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
     <div class="recruit-panel" :class="{ embedded: props.embedded }">
       <header class="recruit-header">
         <div>
-          <h2>干员招募 // OPERATOR ROSTER</h2>
-          <p class="sub">点击上方头像切换查看干员属性与技能；招募与技能升级永久保留，阵亡/失踪不会丢失。</p>
+          <h2>异世界人物专精 // OTHERWORLD PERSONA</h2>
+          <p class="sub">将异世界人物的技能与被动附体在自己身上，切换专精保留你在「换装柜」搭配的外观；不同世界可解锁更多人物。</p>
         </div>
         <div v-if="!props.embedded" class="header-right">
           <span class="gold-pill">{{ store.roubles.toLocaleString() }}</span>
@@ -159,8 +159,8 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
         >
           <div class="tab-img-box">
             <img :src="op.avatarSrc" :alt="op.name" class="tab-img pixel-art" />
-            <span v-if="isSelected(op)" class="dot-active" title="出战中"></span>
-            <span v-else-if="!isUnlocked(op)" class="lock-tag">待招募</span>
+            <span v-if="isSelected(op)" class="dot-active" title="附体中"></span>
+            <span v-else-if="!isUnlocked(op)" class="lock-tag">未解锁</span>
           </div>
           <span class="tab-name">{{ op.name }}</span>
         </button>
@@ -176,8 +176,8 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
             <div class="hero-meta">
               <div class="op-name-row">
                 <span class="op-name">{{ previewOp.name }}</span>
-                <span v-if="isSelected(previewOp)" class="badge active">出战中</span>
-                <span v-else-if="isUnlocked(previewOp)" class="badge owned">已招募</span>
+                <span v-if="isSelected(previewOp)" class="badge active">附体中</span>
+                <span v-else-if="isUnlocked(previewOp)" class="badge owned">已解锁</span>
                 <span v-else class="badge cost">{{ previewOp.recruitCost.toLocaleString() }}</span>
               </div>
               <div class="op-title">{{ previewOp.title }}</div>
@@ -213,13 +213,13 @@ function getSkillCdLabel(slot: OperatorSkillSlot): string {
             :disabled="isSelected(previewOp) || (!isUnlocked(previewOp) && store.roubles < previewOp.recruitCost)"
             @click="handleAction(previewOp)"
           >
-            <template v-if="isSelected(previewOp)">当前出战干员</template>
-            <template v-else-if="isUnlocked(previewOp)">选择出战</template>
+            <template v-if="isSelected(previewOp)">当前附体专精</template>
+            <template v-else-if="isUnlocked(previewOp)">切换附体</template>
             <template v-else-if="store.roubles < previewOp.recruitCost">
               金币不足（需要 {{ previewOp.recruitCost.toLocaleString() }}）
             </template>
             <template v-else>
-              招募干员（{{ previewOp.recruitCost.toLocaleString() }}）
+              解锁专精（{{ previewOp.recruitCost.toLocaleString() }}）
             </template>
           </button>
         </div>

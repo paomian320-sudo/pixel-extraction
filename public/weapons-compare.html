@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>武器包对比 · 当前武器 vs PixelGuns DemoPack</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px 40px; background: #0d120f; color: #f5f1e6; font-family: "Microsoft YaHei", system-ui, sans-serif; }
+  header { border-bottom: 2px solid #41523f; padding-bottom: 12px; margin-bottom: 18px; }
+  .kicker { font-family: monospace; font-size: 11px; color: #d9a441; letter-spacing: 0.08em; }
+  h1 { margin: 4px 0; font-size: 22px; }
+  p { margin: 0; font-size: 12px; color: #9ca89e; }
+  .pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+  .pair { background: #141b17; border: 1px solid #344333; padding: 12px; }
+  .pair-title { font-size: 14px; font-weight: 700; color: #f0b84e; margin-bottom: 8px; }
+  .pair-grid { display: grid; grid-template-columns: 1fr 24px 1fr; align-items: center; gap: 8px; }
+  .arrow { text-align: center; color: #6e806b; font-size: 18px; font-weight: 700; }
+  .cell { background: #0f1511; border: 1px solid #2b382a; padding: 8px; }
+  .cell.new { border-color: #4f6c4b; }
+  .cell.empty { text-align: center; color: #6b766c; font-size: 12px; padding: 28px 8px; }
+  .stage { height: 76px; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(#161f19 0% 25%, #111813 0% 50%) 0 0 / 12px 12px; margin-bottom: 6px; }
+  .w-img { max-width: 92%; max-height: 64px; image-rendering: pixelated; object-fit: contain; }
+  .meta { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+  .meta b { color: #f5f1e6; font-family: monospace; font-size: 11px; }
+  .meta span { color: #8c9a8e; font-family: monospace; font-size: 10px; }
+  h2 { margin: 26px 0 12px; font-size: 16px; color: #d9a441; }
+  .extras { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .extra-card { background: #141b17; border: 1px solid #344333; padding: 10px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; margin-top: 6px; color: #c7cfc8; }
+  .dot-cur { color: #94a3b8; } .dot-new { color: #86efac; }
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">WEAPON COMPARISON // CURRENT VS PIXELGUNS DEMOPACK</div>
+  <h1>武器画风对比（左：当前项目武器 · 右：新上传武器包）</h1>
+  <div class="legend"><span class="dot-cur">■ 左：当前武器</span><span class="dot-new">■ 右：PixelGuns DemoPack（绿框）</span></div>
+</header>
+<div class="pairs">
+  <div class="pair">
+    <div class="pair-title">AK 步枪</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_ak74.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_ak74.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/AK-47.png" class="w-img" /></div><div class="meta"><b>AK-47.png</b><span>89×27 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">M4 / 突击步枪</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_ar.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_ar.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/M4A1.png" class="w-img" /></div><div class="meta"><b>M4A1.png</b><span>89×35 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">战术匕首</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_knife.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_knife.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Knife.png" class="w-img" /></div><div class="meta"><b>Knife.png</b><span>9×31 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">栓动狙击 (M24)</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_m24.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_m24.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Steyr%20Scout.png" class="w-img" /></div><div class="meta"><b>Steyr Scout.png</b><span>93×24 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">手枪 (M9)</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_pistol.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_pistol.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Beretta%20M9.png" class="w-img" /></div><div class="meta"><b>Beretta M9.png</b><span>20×14 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">犀牛 / 左轮</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_rhino.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_rhino.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Revolver.png" class="w-img" /></div><div class="meta"><b>Revolver.png</b><span>28×15 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">轻机枪 (RPK/M249)</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_rpk.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_rpk.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/M249.png" class="w-img" /></div><div class="meta"><b>M249.png</b><span>118×39 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">霰弹枪</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_shotgun.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_shotgun.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Benelli%20M3.png" class="w-img" /></div><div class="meta"><b>Benelli M3.png</b><span>96×22 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">精确射手 (SKS/SVD)</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_sks.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_sks.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Dragunov%20SVD.png" class="w-img" /></div><div class="meta"><b>Dragunov SVD.png</b><span>114×27 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">冲锋枪 (MP5)</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_smg.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_smg.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell new"><div class="stage"><img src="./assets/weapons/demo_pack_preview/MP5.png" class="w-img" /></div><div class="meta"><b>MP5.png</b><span>52×29 px</span></div></div>
+    </div>
+  </div>
+  <div class="pair">
+    <div class="pair-title">弹弓（无对应）</div>
+    <div class="pair-grid">
+      <div class="cell cur">
+        <div class="stage"><img src="./assets/weapons/weapon_slingshot.png" class="w-img" /></div>
+        <div class="meta"><b>weapon_slingshot.png</b><span>96×96 px</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="cell empty">新包无对应武器</div>
+    </div>
+  </div></div>
+<h2>新武器包里的额外武器（共 8 件）</h2>
+<div class="extras"><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Glock.png" class="w-img" /></div><div class="meta"><b>Glock.png</b><span>19×13 px</span></div></div><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Desert%20Eagle.png" class="w-img" /></div><div class="meta"><b>Desert Eagle.png</b><span>28×18 px</span></div></div><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/MAC-10.png" class="w-img" /></div><div class="meta"><b>MAC-10.png</b><span>28×26 px</span></div></div><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/TDI%20Vector.png" class="w-img" /></div><div class="meta"><b>TDI Vector.png</b><span>68×32 px</span></div></div><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/SPAS-12.png" class="w-img" /></div><div class="meta"><b>SPAS-12.png</b><span>72×19 px</span></div></div><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/M79.png" class="w-img" /></div><div class="meta"><b>M79.png</b><span>77×23 px</span></div></div><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Fragmentation%20Grenade.png" class="w-img" /></div><div class="meta"><b>Fragmentation Grenade.png</b><span>13×15 px</span></div></div><div class="extra-card"><div class="stage"><img src="./assets/weapons/demo_pack_preview/Smoke%20Grenade.png" class="w-img" /></div><div class="meta"><b>Smoke Grenade.png</b><span>12×21 px</span></div></div></div>
+</body>
+</html>

@@ -153,19 +153,17 @@ function getAuthUser(req) {
 
 function summarizeSave(rawJson) {
   if (!rawJson) {
-    return { roubles: 0, stashCount: 0, safeBoxLevel: 1, questClaimed: 0 };
+    return { roubles: 0, stashCount: 0, safeBoxLevel: 1 };
   }
   try {
     const parsed = JSON.parse(rawJson);
-    const quests = Array.isArray(parsed.quests) ? parsed.quests : [];
     return {
       roubles: typeof parsed.roubles === 'number' ? parsed.roubles : 0,
       stashCount: Array.isArray(parsed.stash) ? parsed.stash.length : 0,
       safeBoxLevel: typeof parsed.safeBoxLevel === 'number' ? parsed.safeBoxLevel : 1,
-      questClaimed: quests.filter((q) => q && q.claimed).length,
     };
   } catch {
-    return { roubles: 0, stashCount: 0, safeBoxLevel: 1, questClaimed: 0 };
+    return { roubles: 0, stashCount: 0, safeBoxLevel: 1 };
   }
 }
 

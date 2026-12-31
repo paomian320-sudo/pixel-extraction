@@ -36,7 +36,6 @@ let rafId = 0;
 let mapCanvas: HTMLCanvasElement | null = null;
 let startTs = 0;
 
-const completedQuests = computed(() => store.quests.filter((q) => q.claimed).length);
 const activeStandSrc = computed(
   () => store.activeOperatorDef.standSrc ?? '/assets/characters/limezu/stand_scout_1.png'
 );
@@ -285,10 +284,6 @@ onUnmounted(() => {
           <div class="p-stat">
             <span class="p-lbl">仓库资产</span>
             <span class="p-val">{{ store.stashValue.toLocaleString() }}</span>
-          </div>
-          <div class="p-stat">
-            <span class="p-lbl">任务</span>
-            <span class="p-val">{{ completedQuests }} / {{ store.quests.length }}</span>
           </div>
         </div>
 

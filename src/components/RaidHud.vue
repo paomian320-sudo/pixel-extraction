@@ -69,12 +69,15 @@ const touchControlsEnabled = ref(
       ('ontouchstart' in window && window.innerWidth <= 1024))
 );
 const adsActive = ref(false);
-const moveKnob = ref({ x: 0, y: 0, active: false, sprint: false });
-const aimKnob = ref({ x: 0, y: 0, active: false, firing: false });
+const moveKnob = ref({ x: 0, y: 0, baseX: 0, baseY: 0, active: false, sprint: false });
+const aimKnob = ref({ x: 0, y: 0, baseX: 0, baseY: 0, active: false, firing: false });
 let movePointerId: number | null = null;
 let aimPointerId: number | null = null;
 let moveCenter = { x: 0, y: 0 };
 let aimCenter = { x: 0, y: 0 };
+let aimDownAt = 0;
+let aimHasDragged = false;
+let tapPulseTimer: number | null = null;
 const STICK_MAX_R = 44;
 
 function onGlobalPointerTypeCheck(e: PointerEvent): void {
@@ -98,12 +101,12 @@ function toggleAds(): void {
 function resetAllTouchSticks(): void {
   if (movePointerId !== null) {
     movePointerId = null;
-    moveKnob.value = { x: 0, y: 0, active: false, sprint: false };
+    moveKnob.value = { x: 0, y: 0, baseX: 0, baseY: 0, active: false, sprint: false };
     eventBus.emit('touch:move', { x: 0, y: 0, sprint: false });
   }
   if (aimPointerId !== null) {
     aimPointerId = null;
-    aimKnob.value = { x: 0, y: 0, active: false, firing: false };
+    aimKnob.value = { x: 0, y: 0, baseX: 0, baseY: 0, active: false, firing: false };
     eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
   }
 }
@@ -117,8 +120,12 @@ function onMoveStickDown(e: PointerEvent): void {
     // 某些手机 WebView 在多指快速切换时会抛 InvalidStateError
   }
   movePointerId = e.pointerId;
-  const rect = el.getBoundingClientRect();
-  moveCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  const vw = window.innerWidth || 844;
+  const vh = window.innerHeight || 390;
+  moveCenter = {
+    x: Math.max(54, Math.min(vw * 0.42, e.clientX)),
+    y: Math.max(100, Math.min(vh - 58, e.clientY)),
+  };
   updateMoveStick(e.clientX, e.clientY);
 }
 
@@ -130,20 +137,28 @@ function onMoveStickMove(e: PointerEvent): void {
 function onMoveStickUp(e: PointerEvent): void {
   if (e.pointerId !== movePointerId) return;
   movePointerId = null;
-  moveKnob.value = { x: 0, y: 0, active: false, sprint: false };
+  moveKnob.value = { x: 0, y: 0, baseX: 0, baseY: 0, active: false, sprint: false };
   eventBus.emit('touch:move', { x: 0, y: 0, sprint: false });
 }
 
 function updateMoveStick(clientX: number, clientY: number): void {
-  const dx = clientX - moveCenter.x;
-  const dy = clientY - moveCenter.y;
-  const dist = Math.hypot(dx, dy);
+  let dx = clientX - moveCenter.x;
+  let dy = clientY - moveCenter.y;
+  let dist = Math.hypot(dx, dy);
+  if (dist > STICK_MAX_R + 14) {
+    const shift = dist - (STICK_MAX_R + 14);
+    moveCenter.x += (dx / dist) * shift;
+    moveCenter.y += (dy / dist) * shift;
+    dx = clientX - moveCenter.x;
+    dy = clientY - moveCenter.y;
+    dist = Math.hypot(dx, dy);
+  }
   const clamped = Math.min(dist, STICK_MAX_R);
   const ratio = clamped / STICK_MAX_R;
   const nx = dist > 0.001 ? (dx / dist) * clamped : 0;
   const ny = dist > 0.001 ? (dy / dist) * clamped : 0;
   const sprint = ratio >= 0.78;
-  moveKnob.value = { x: nx, y: ny, active: true, sprint };
+  moveKnob.value = { x: nx, y: ny, baseX: moveCenter.x, baseY: moveCenter.y, active: true, sprint };
   eventBus.emit('touch:move', {
     x: dist > 4 ? dx / Math.max(dist, STICK_MAX_R) : 0,
     y: dist > 4 ? dy / Math.max(dist, STICK_MAX_R) : 0,
@@ -159,9 +174,19 @@ function onAimStickDown(e: PointerEvent): void {
   } catch {
     // 某些手机 WebView 在多指快速切换时会抛 InvalidStateError
   }
+  if (tapPulseTimer !== null) {
+    window.clearTimeout(tapPulseTimer);
+    tapPulseTimer = null;
+  }
   aimPointerId = e.pointerId;
-  const rect = el.getBoundingClientRect();
-  aimCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  aimDownAt = performance.now();
+  aimHasDragged = false;
+  const vw = window.innerWidth || 844;
+  const vh = window.innerHeight || 390;
+  aimCenter = {
+    x: Math.max(vw * 0.56, Math.min(vw - 54, e.clientX)),
+    y: Math.max(100, Math.min(vh - 58, e.clientY)),
+  };
   updateAimStick(e.clientX, e.clientY);
 }
 
@@ -173,8 +198,17 @@ function onAimStickMove(e: PointerEvent): void {
 function onAimStickUp(e: PointerEvent): void {
   if (e.pointerId !== aimPointerId) return;
   aimPointerId = null;
-  aimKnob.value = { x: 0, y: 0, active: false, firing: false };
-  eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+  const wasQuickTap = !aimHasDragged && performance.now() - aimDownAt < 240;
+  aimKnob.value = { x: 0, y: 0, baseX: 0, baseY: 0, active: false, firing: false };
+  if (wasQuickTap) {
+    eventBus.emit('touch:aim', { angle: null, active: false, firing: true });
+    tapPulseTimer = window.setTimeout(() => {
+      tapPulseTimer = null;
+      eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+    }, 95);
+  } else {
+    eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
+  }
 }
 
 function updateAimStick(clientX: number, clientY: number): void {
@@ -185,10 +219,11 @@ function updateAimStick(clientX: number, clientY: number): void {
   const ratio = clamped / STICK_MAX_R;
   const nx = dist > 0.001 ? (dx / dist) * clamped : 0;
   const ny = dist > 0.001 ? (dy / dist) * clamped : 0;
-  const hasAngle = dist > 6;
+  const hasAngle = dist > 8;
+  if (hasAngle) aimHasDragged = true;
   const angle = hasAngle ? Math.atan2(dy, dx) : null;
-  const firing = ratio >= 0.42;
-  aimKnob.value = { x: nx, y: ny, active: true, firing };
+  const firing = ratio >= 0.36;
+  aimKnob.value = { x: nx, y: ny, baseX: aimCenter.x, baseY: aimCenter.y, active: true, firing };
   eventBus.emit('touch:aim', { angle, active: hasAngle, firing });
 }
 
@@ -797,45 +832,59 @@ async function onToggleFullscreen(): Promise<void> {
       </div>
     </div>
 
-    <!-- 手机横屏双摇杆与战术触控按键 -->
+    <!-- 手机横屏动态双摇杆（左半区隐形随点随出 + 右半区淡显靶心/点按单发+拖动连射） -->
     <template v-if="touchControlsEnabled && !store.inventoryOpen">
-      <!-- 左手移动摇杆（外圈自动冲刺） -->
       <div
-        class="touch-stick touch-stick-left"
-        :class="{ active: moveKnob.active, sprint: moveKnob.sprint }"
+        class="touch-zone touch-zone-left"
         @pointerdown.prevent="onMoveStickDown"
         @pointermove.prevent="onMoveStickMove"
         @pointerup.prevent="onMoveStickUp"
         @pointercancel.prevent="onMoveStickUp"
         @lostpointercapture="onMoveStickUp"
       >
-        <div class="stick-ring">
-          <span v-if="moveKnob.sprint" class="stick-tag">冲刺</span>
-          <span v-else class="stick-tag">移动</span>
-        </div>
         <div
-          class="stick-knob"
-          :style="{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }"
-        ></div>
+          v-if="moveKnob.active"
+          class="touch-stick active"
+          :class="{ sprint: moveKnob.sprint }"
+          :style="{ left: `${moveKnob.baseX}px`, top: `${moveKnob.baseY}px` }"
+        >
+          <div class="stick-ring">
+            <span v-if="moveKnob.sprint" class="stick-tag">冲刺</span>
+            <span v-else class="stick-tag">移动</span>
+          </div>
+          <div
+            class="stick-knob"
+            :style="{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }"
+          ></div>
+        </div>
       </div>
 
-      <!-- 右手瞄准+开火摇杆 -->
       <div
-        class="touch-stick touch-stick-right"
-        :class="{ active: aimKnob.active, firing: aimKnob.firing }"
+        class="touch-zone touch-zone-right"
         @pointerdown.prevent="onAimStickDown"
         @pointermove.prevent="onAimStickMove"
         @pointerup.prevent="onAimStickUp"
         @pointercancel.prevent="onAimStickUp"
         @lostpointercapture="onAimStickUp"
       >
-        <div class="stick-ring">
-          <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
+        <div v-if="!aimKnob.active" class="aim-hint-badge">
+          <span class="aim-hint-icon">⊕</span>
+          <span class="aim-hint-txt">点按/拖动开火</span>
         </div>
         <div
-          class="stick-knob aim"
-          :style="{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }"
-        >⊕</div>
+          v-if="aimKnob.active"
+          class="touch-stick touch-stick-right active"
+          :class="{ firing: aimKnob.firing }"
+          :style="{ left: `${aimKnob.baseX}px`, top: `${aimKnob.baseY}px` }"
+        >
+          <div class="stick-ring">
+            <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
+          </div>
+          <div
+            class="stick-knob aim"
+            :style="{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }"
+          >⊕</div>
+        </div>
       </div>
 
       <!-- 右侧高频触控按键：精确瞄准 / 换弹 / 交互 -->
@@ -1109,6 +1158,7 @@ async function onToggleFullscreen(): Promise<void> {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  z-index: 36;
 }
 .div-vitals {
   width: 310px;
@@ -1551,26 +1601,60 @@ async function onToggleFullscreen(): Promise<void> {
   cursor: pointer;
 }
 
-/* ── 手机横屏虚拟摇杆与触控按键 ── */
-.touch-stick {
+/* ── 手机横屏动态虚拟摇杆与触控按键 ── */
+.touch-zone {
   position: fixed;
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
+  top: 56px;
+  bottom: 0;
   pointer-events: auto;
   touch-action: none;
+  z-index: 15;
+}
+.touch-zone-left {
+  left: 0;
+  width: 44vw;
+}
+.touch-zone-right {
+  right: 0;
+  width: 46vw;
+}
+.touch-stick {
+  position: fixed;
+  width: 112px;
+  height: 112px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 35;
 }
-.touch-stick-left {
-  left: max(18px, env(safe-area-inset-left));
-  bottom: max(18px, env(safe-area-inset-bottom));
+.aim-hint-badge {
+  position: fixed;
+  right: max(46px, env(safe-area-inset-right));
+  bottom: max(36px, env(safe-area-inset-bottom));
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 77, 79, 0.48);
+  background: rgba(10, 14, 18, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
 }
-.touch-stick-right {
-  right: max(20px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
+.aim-hint-icon {
+  font-size: 20px;
+  color: rgba(255, 110, 112, 0.72);
+  line-height: 1;
+}
+.aim-hint-txt {
+  font-size: 9px;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.6);
 }
 .stick-ring {
   position: absolute;
@@ -1779,9 +1863,11 @@ async function onToggleFullscreen(): Promise<void> {
     font-size: 15px;
   }
   .touch-action-cluster {
-    right: max(122px, calc(env(safe-area-inset-right) + 116px));
-    bottom: max(14px, env(safe-area-inset-bottom));
-    gap: 5px;
+    right: max(18px, env(safe-area-inset-right));
+    bottom: max(118px, calc(env(safe-area-inset-bottom) + 112px));
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 6px;
   }
   .touch-btn {
     min-width: 60px;

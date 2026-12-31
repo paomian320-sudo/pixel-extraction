@@ -5,6 +5,7 @@ import type {
   LootContainerData,
   RaidSummary,
 } from '@/data/types';
+import type { WardrobeSelection } from '@/data/wardrobe';
 
 export interface CrosshairUpdatePayload {
   visible: boolean;
@@ -114,6 +115,7 @@ export interface GameEvents {
     ammoName: string;
     operatorId: string;
   };
+  'hideout:wardrobe-updated': WardrobeSelection;
   'hideout:range-hud': {
     weaponName: string;
     usingKnife: boolean;

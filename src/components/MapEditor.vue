@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MissionEditor from "./MissionEditor.vue";
 import { type PropArrangement } from '@/data/industrialProps';
 import {
   formatModernExteriorsLabel,
@@ -138,6 +139,7 @@ const initialDoc = createEmptyMapDocument('prefab', '新据点蓝图');
 initialDoc.prefabMeta = { ...DEFAULT_PREFAB_META };
 ensureWallGrid(initialDoc);
 
+const editingMissions = ref(false);
 const doc = ref<MapDocument>(initialDoc);
 const loadedTiledBackdrop = ref<LoadedTiledMap | null>(null);
 const showTiledBackdropModal = ref(false);
@@ -3386,6 +3388,7 @@ function isTypingInInput(target: EventTarget | null): boolean {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
+  if (editingMissions.value) return;
   if (isTypingInInput(e.target)) return;
   if (e.key === 'Escape' && editingProps.value) { exitPropEdit(); draw(); return; }
   if (e.code === 'Space') {
@@ -3447,10 +3450,12 @@ onUnmounted(() => {
 
 <template>
   <div class="editor-root">
+    <MissionEditor v-if="editingMissions" :doc="doc" @close="editingMissions=false" />
     <!-- Top Toolbar -->
     <header class="ed-toolbar">
       <div class="tb-left">
         <button class="tb-btn ghost" @click="emit('close')">← 返回</button>
+        <button class="tb-btn" @click="editingMissions=true">任务编辑器</button>
         <div class="mode-switch">
           <button :class="{ active: doc.mode === 'prefab' }" @click="switchMode('prefab')">
             据点蓝图

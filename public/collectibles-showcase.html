@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>《无限地牢》收藏品总览（53 件）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 24px 40px;
+    background: #0d120f;
+    color: #f5f1e6;
+    font-family: "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 2px solid #41523f;
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+  }
+  .kicker { font-family: monospace; font-size: 11px; color: #d9a441; letter-spacing: 0.08em; }
+  h1 { margin: 4px 0 0; font-size: 22px; }
+  .sub { margin: 4px 0 0; font-size: 12px; color: #9ca89e; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .controls button {
+    background: #18211b;
+    border: 1px solid #3c4d3b;
+    color: #dcd8ce;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .controls button.active {
+    background: #2c3b2c;
+    border-color: #f0b84e;
+    color: #fef08a;
+  }
+  .controls input {
+    background: #101612;
+    border: 1px solid #41523f;
+    color: #f5f1e6;
+    padding: 6px 10px;
+    font-size: 12px;
+    width: 190px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .card {
+    background: #141b17;
+    border: 1px solid #344333;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card.common { border-top: 3px solid #94a3b8; }
+  .card.uncommon { border-top: 3px solid #34d399; }
+  .card.rare { border-top: 3px solid #38bdf8; }
+  .card.epic { border-top: 3px solid #a78bfa; }
+  .card.legendary { border-top: 3px solid #f59e0b; }
+  .card.mythic { border-top: 3px solid #f87171; }
+  .top { display: flex; gap: 12px; align-items: center; }
+  .icon-box {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    background: #0d130f;
+    border: 1px solid #2b382a;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .icon-box img {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .meta { min-width: 0; }
+  .name { font-size: 15px; font-weight: 700; color: #f8f5ec; }
+  .id { font-family: monospace; font-size: 10px; color: #839186; margin-top: 2px; word-break: break-all; }
+  .stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 11px; }
+  .pill { padding: 1px 6px; background: #1d2720; border: 1px solid #354434; }
+  .price { color: #f0b84e; font-weight: 700; font-family: monospace; }
+  .desc { font-size: 12px; color: #c7cfc8; line-height: 1.45; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="kicker">INFINITE DUNGEON // COLLECTIBLES SHOWCASE</div>
+    <h1>《无限地牢》原生 LimeZu 收藏品总览（53 件）</h1>
+    <p class="sub">统一 1×1 单格 · 地图物件与背包图标共用同一张透明底 LimeZu PNG · 按现实物价定价</p>
+  </div>
+  <div class="controls" id="controls">
+    <button data-r="all" class="active">全部 (53)</button>
+    <button data-r="common">白色</button>
+    <button data-r="uncommon">绿色</button>
+    <button data-r="rare">蓝色</button>
+    <button data-r="epic">紫色</button>
+    <button data-r="legendary">金色</button>
+    <input id="search" type="text" placeholder="搜索名称 / 简介 / ID…" />
+  </div>
+</header>
+<div class="grid" id="grid"></div>
+<script>
+const ITEMS = [{"id":"collectible_basketball","name":"校园篮球","rarity":"rare","price":80,"weight":0.6,"icon":"./assets/map/modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Basketball_Ball_1.png","desc":"从异世界操场顺手带回的经典橙色篮球，摆在安全屋展柜里很显眼。"},{"id":"collectible_binoculars","name":"军用望远镜","rarity":"epic","price":350,"weight":0.8,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Binoculars_1.png","desc":"成色极佳的前哨观测望远镜，镜片清晰无划痕。"},{"id":"collectible_red_lantern","name":"复古红提灯","rarity":"uncommon","price":120,"weight":0.7,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_2.png","desc":"漆面完好的露营煤油提灯，夜晚能散发出温暖光晕。"},{"id":"collectible_apple","name":"红苹果","rarity":"common","price":8,"weight":0.2,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Apples_1.png","desc":"刚从林间摘下的清脆红苹果，闻起来带着淡淡果香。"},{"id":"collectible_beach_ball","name":"彩条皮球","rarity":"common","price":25,"weight":0.3,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Ball_1.png","desc":"露营地常见的轻便充气球，气足得能弹很高。"},{"id":"collectible_picnic_basket","name":"野餐藤篮","rarity":"uncommon","price":65,"weight":0.9,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Basket_1.png","desc":"编织工整的竹藤提篮，装零食和杂物刚刚好。"},{"id":"collectible_camping_bottle","name":"户外水壶","rarity":"common","price":35,"weight":0.4,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Bottle_1.png","desc":"密封良好的户外随身水壶，长途跋涉必备。"},{"id":"collectible_iron_bucket","name":"铁皮水桶","rarity":"common","price":30,"weight":0.8,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Bucket_1.png","desc":"略带磕碰痕的旧水桶，还能用来打水或灭火。"},{"id":"collectible_fish_bucket","name":"装鱼水桶","rarity":"uncommon","price":75,"weight":1.8,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Fish_Bucket_1.png","desc":"刚从溪边提回来的鱼桶，里面还扑腾着新鲜河鱼。"},{"id":"collectible_camping_backpack","name":"户外登山包","rarity":"rare","price":280,"weight":1.2,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Backpack_10.png","desc":"耐磨帆布材质的小型登山包，扣件全都完好。"},{"id":"collectible_barbecue_grill","name":"便携烤肉炉","rarity":"rare","price":220,"weight":3.2,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Barbecue_1.png","desc":"折叠式户外碳烤炉，营地夜宵的灵魂装备。"},{"id":"collectible_rope","name":"尼龙攀岩绳","rarity":"uncommon","price":95,"weight":1.1,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Rope_1.png","desc":"结实耐拉的编织粗绳，穿越废墟时总能派上用场。"},{"id":"collectible_pine_cone","name":"森林松果","rarity":"common","price":5,"weight":0.1,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Pine_Cone_1.png","desc":"干燥饱满的松果，当引火物比干草还好使。"},{"id":"collectible_mushrooms","name":"林地蘑菇","rarity":"common","price":20,"weight":0.2,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Mushrooms_1.png","desc":"树荫下长出来的丛生小蘑菇，最好先确认能不能吃。"},{"id":"collectible_camp_plate","name":"搪瓷餐盘","rarity":"common","price":18,"weight":0.3,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Plate_1.png","desc":"摔不碎的经典露营餐盘，边缘稍微掉了一点漆。"},{"id":"collectible_life_buoy","name":"救生浮圈","rarity":"uncommon","price":110,"weight":1.5,"icon":"./assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Life_Buoy_1.png","desc":"醒目的红白救生圈，岸边应急必备。"},{"id":"collectible_soldier_helmet","name":"制式钢盔","rarity":"rare","price":320,"weight":1.4,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Soldier_Helmet.png","desc":"漆面有些斑驳的旧式钢盔，很有纪念收藏价值。"},{"id":"collectible_med_kit_red","name":"军用红急救箱","rarity":"epic","price":260,"weight":1.1,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_First_Aid_Kit_Red.png","desc":"密封完好的红色医疗箱，内置基础绷带与消毒片。"},{"id":"collectible_med_kit_green","name":"野战绿急救箱","rarity":"rare","price":190,"weight":1,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_First_Aid_Kit_Green.png","desc":"涂装低调的野战急救包，适合塞进背包备用。"},{"id":"collectible_med_kit_dark","name":"特种急救包","rarity":"epic","price":420,"weight":1.2,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_First_Aid_Kit_Dark_Green.png","desc":"深绿迷彩外壳的高阶急救箱，密封条还没撕开。"},{"id":"collectible_landmine","name":"未引爆地雷","rarity":"epic","price":680,"weight":2.5,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Mine_1.png","desc":"已经拆除了引信的旧地雷，拿在手里依然沉甸甸的。"},{"id":"collectible_military_paper","name":"作战简报文件","rarity":"rare","price":150,"weight":0.2,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_Table_Paper.png","desc":"写满坐标与撤离标注的折叠纸张，情报价值不低。"},{"id":"collectible_military_bottle","name":"战术药剂瓶","rarity":"uncommon","price":60,"weight":0.3,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_Bottle_1.png","desc":"贴着简明标签的野战塑料瓶，装的是电解质粉末。"},{"id":"collectible_ammo_small_box","name":"前哨物资小盒","rarity":"uncommon","price":85,"weight":0.7,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_Box_Small_1.png","desc":"印着编号的金属收纳小盒，适合存放零碎零件。"},{"id":"collectible_warning_sign","name":"金属警示牌","rarity":"common","price":45,"weight":1.3,"icon":"./assets/map/modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Warning_Sign_1.png","desc":"白底红字的警告牌，摆在营地门口还挺像回事。"},{"id":"collectible_drone","name":"侦察无人机","rarity":"legendary","price":2600,"weight":1.6,"icon":"./assets/map/modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Drone_1.png","desc":"折叠四旋翼民用航拍机，云台镜头完好无损。"},{"id":"collectible_drone_ctrl","name":"无人机遥控器","rarity":"epic","price":780,"weight":0.6,"icon":"./assets/map/modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Drone_Controller_1.png","desc":"带高清图传屏的手柄遥控器，电量还剩大半格。"},{"id":"collectible_soccer_ball","name":"校园足球","rarity":"rare","price":95,"weight":0.5,"icon":"./assets/map/modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Soccer_Ball_1.png","desc":"经典的黑白缝线足球，从某个校园世界的操场带出来的。"},{"id":"collectible_school_toy","name":"操场小玩具","rarity":"common","price":30,"weight":0.4,"icon":"./assets/map/modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_School_Yard_Toy_8.png","desc":"色彩明亮的儿童玩具，留着当展柜摆件很可爱。"},{"id":"collectible_police_siren","name":"警用爆闪灯","rarity":"rare","price":360,"weight":1.1,"icon":"./assets/map/modern_exteriors/15_Police_Station_Singles_32x32/ME_Singles_Police_Station_32x32_Siren_1.png","desc":"接通电源就能红蓝闪烁的警车顶灯，相当拉风。"},{"id":"collectible_traffic_cone","name":"橙色交通锥","rarity":"common","price":28,"weight":1,"icon":"./assets/map/modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Cone_3.png","desc":"城市街道随处可见的反光锥桶，意外地很结实。"},{"id":"collectible_metal_barrel","name":"工业铁桶","rarity":"uncommon","price":90,"weight":4.5,"icon":"./assets/map/modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Barrel_1.png","desc":"工厂留下的空钢桶，稍微清洗一下就能储水。"},{"id":"collectible_propeller","name":"无人机螺旋桨","rarity":"uncommon","price":65,"weight":0.1,"icon":"./assets/map/modern_exteriors/3_City_Props_Singles_32x32/ME_Singles_City_Props_32x32_Drone_Helix_Propeller.png","desc":"碳纤维材质的备用桨叶，轻量又高强度。"},{"id":"collectible_scissors","name":"园艺剪刀","rarity":"common","price":35,"weight":0.3,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Scissors.png","desc":"锋利顺手的修枝剪刀，剪绳子剪纸都很利落。"},{"id":"collectible_red_rake","name":"红柄小耙子","rarity":"common","price":42,"weight":0.8,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Red_Rake_1.png","desc":"木柄铁齿的园艺小耙，打理花坛刚刚好。"},{"id":"collectible_birdhouse_blue","name":"蓝色鸟屋","rarity":"uncommon","price":88,"weight":1.2,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Blue_Little_Bird_House.png","desc":"刷着浅蓝油漆的木头小屋，挂在树上说不定会招来小鸟。"},{"id":"collectible_birdhouse_pink","name":"粉色鸟屋","rarity":"uncommon","price":88,"weight":1.2,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Pink_Little_Bird_House.png","desc":"温馨可爱的粉漆鸟屋，做工出乎意料地细致。"},{"id":"collectible_sunflower_vase","name":"向日葵花瓶","rarity":"rare","price":120,"weight":1,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Big_Sunflower_Vase.png","desc":"插着盛开向日葵的陶瓷花瓶，摆在安全屋桌子上很治愈。"},{"id":"collectible_red_flower_vase","name":"红花瓷瓶","rarity":"uncommon","price":70,"weight":0.9,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Big_Red_Flower_Vase.png","desc":"色彩艳丽的红花盆栽，给灰暗营地添一点生气。"},{"id":"collectible_potted_bush","name":"盆栽绿植","rarity":"common","price":48,"weight":1.1,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Bush_Potted_1.png","desc":"生命力顽强的小灌木盆栽，几天不浇水也照样绿油油。"},{"id":"collectible_blue_vase_empty","name":"青花空花瓶","rarity":"uncommon","price":68,"weight":0.8,"icon":"./assets/map/modern_exteriors/17_Garden_Singles_32x32/ME_Singles_Garden_32x32_Blue_Vase_1_Empty.png","desc":"釉面温润的蓝色花瓶，虽然空着但也挺好看。"},{"id":"collectible_gold_shell","name":"金色海螺","rarity":"legendary","price":1200,"weight":0.3,"icon":"./assets/map/modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Gold_Shell_1_Vers_1.png","desc":"泛着柔和金光的稀有海螺，贴在耳边好像能听见海浪。"},{"id":"collectible_starfish_blue","name":"蓝海星标本","rarity":"rare","price":160,"weight":0.2,"icon":"./assets/map/modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Blue_Big_Starfish.png","desc":"色泽鲜明的海洋星体标本，是海滩世界的经典纪念品。"},{"id":"collectible_starfish_yellow","name":"金黄海星","rarity":"uncommon","price":85,"weight":0.2,"icon":"./assets/map/modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Yellow_Big_Starfish.png","desc":"阳光晒干后的金黄海星，触感硬硬的。"},{"id":"collectible_cocktail","name":"海岛鸡尾酒","rarity":"uncommon","price":58,"weight":0.4,"icon":"./assets/map/modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Ship_Bar_Cocktail_1_Table.png","desc":"点缀着小装饰的海滨特饮，居然还没怎么化。"},{"id":"collectible_beach_bucket","name":"沙滩小桶铲","rarity":"common","price":32,"weight":0.4,"icon":"./assets/map/modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_Example_Bucket_With_Shovel.png","desc":"塑料小水桶和沙滩铲套装，堆沙堡专用。"},{"id":"collectible_white_shell","name":"珍珠白贝壳","rarity":"common","price":24,"weight":0.1,"icon":"./assets/map/modern_exteriors/21_Beach_Singles_32x32/21_Beach_32x32_White_Shell_1_Vers_1.png","desc":"纹路干净的白色扇贝，海边随便走两步就能捡到。"},{"id":"collectible_red_candle","name":"长燃红蜡烛","rarity":"uncommon","price":45,"weight":0.3,"icon":"./assets/map/modern_exteriors/19_Graveyard_Singles_32x32/ME_Singles_Graveyard_32x32_Big_Red_Candle.png","desc":"蜡油厚实的粗蜡烛，停电的时候特别管用。"},{"id":"collectible_four_leaf_clover","name":"幸运四叶草","rarity":"epic","price":380,"weight":0.05,"icon":"./assets/map/modern_exteriors/19_Graveyard_Singles_32x32/ME_Singles_Graveyard_32x32_Group_Four_Leaf_Clover_1.png","desc":"万中无一的四叶幸运草，带上它说不定爆率会变高。"},{"id":"collectible_pumpkin_lit","name":"南瓜小夜灯","rarity":"rare","price":130,"weight":1.4,"icon":"./assets/map/modern_exteriors/19_Graveyard_Singles_32x32/ME_Singles_Graveyard_32x32_Little_Yellow_Lights_Pumpkin_1.png","desc":"雕着笑脸的暖光南瓜灯，放在营地门口氛围感十足。"},{"id":"collectible_skull","name":"神秘头骨","rarity":"epic","price":460,"weight":0.9,"icon":"./assets/map/modern_exteriors/19_Graveyard_Singles_32x32/ME_Singles_Graveyard_32x32_Skull.png","desc":"保存完好的奇异头骨，似乎来自某个古老的奇幻世界。"},{"id":"collectible_shovel","name":"铁锹","rarity":"common","price":55,"weight":1.8,"icon":"./assets/map/modern_exteriors/19_Graveyard_Singles_32x32/ME_Singles_Graveyard_32x32_Shovel.png","desc":"结实耐用的木柄铁锹，荒野求生实用工具。"},{"id":"collectible_crow_statue","name":"乌鸦摆件","rarity":"rare","price":180,"weight":0.6,"icon":"./assets/map/modern_exteriors/19_Graveyard_Singles_32x32/ME_Singles_Graveyard_32x32_Crow_Front.png","desc":"黑漆漆的乌鸦小雕像，眼神总感觉在盯着你看。"}];
+const R_LABEL = { common: "白色", uncommon: "绿色", rare: "蓝色", epic: "紫色", legendary: "金色", mythic: "红色" };
+let activeRarity = "all";
+const grid = document.getElementById("grid");
+const search = document.getElementById("search");
+function render() {
+  const kw = search.value.trim().toLowerCase();
+  const list = ITEMS.filter(it => {
+    if (activeRarity !== "all" && it.rarity !== activeRarity) return false;
+    if (kw && !(it.name + it.id + it.desc).toLowerCase().includes(kw)) return false;
+    return true;
+  });
+  grid.innerHTML = list.map((it, idx) => `
+    <div class="card ${it.rarity}">
+      <div class="top">
+        <div class="icon-box"><img src="${it.icon}" alt="${it.name}" loading="lazy" /></div>
+        <div class="meta">
+          <div class="name">#${idx + 1} ${it.name}</div>
+          <div class="id">${it.id}</div>
+          <div class="stats">
+            <span class="pill">${R_LABEL[it.rarity] || it.rarity}</span>
+            <span class="pill price">¥${it.price}</span>
+            <span class="pill">${it.weight}kg</span>
+          </div>
+        </div>
+      </div>
+      <div class="desc">${it.desc}</div>
+    </div>
+  `).join("");
+}
+document.getElementById("controls").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-r]");
+  if (!btn) return;
+  activeRarity = btn.dataset.r;
+  document.querySelectorAll("button[data-r]").forEach(b => b.classList.toggle("active", b === btn));
+  render();
+});
+search.addEventListener("input", render);
+render();
+</script>
+</body>
+</html>

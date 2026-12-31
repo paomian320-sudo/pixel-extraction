@@ -205,7 +205,11 @@ export function applyRuntimeConfigBundle(bundle: Partial<RuntimeConfigBundle>): 
   if (bundle.collectibles) {
     // 先移除已删除的收藏品，再写入新增/修改后的收藏品
     for (const id of Object.keys(ITEM_CATALOG)) {
-      if (ITEM_CATALOG[id].category === 'valuable' && !(id in bundle.collectibles)) {
+      if (
+        ITEM_CATALOG[id].category === 'valuable' &&
+        !id.startsWith('collectible_') &&
+        !(id in bundle.collectibles)
+      ) {
         delete ITEM_CATALOG[id];
       }
     }

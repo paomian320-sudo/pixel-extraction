@@ -21,11 +21,10 @@ interface AdminUserRow {
     roubles: number;
     stashCount: number;
     safeBoxLevel: number;
-    questClaimed: number;
   };
 }
 
-type AdminTab = 'overview' | 'items' | 'loadout' | 'quests' | 'json';
+type AdminTab = 'overview' | 'items' | 'loadout' | 'json';
 type BagSection = 'stash' | 'pocketItems' | 'safeItems' | 'backpackItems';
 
 const emit = defineEmits<{
@@ -411,14 +410,7 @@ onMounted(() => {
                 >
                   金币与干员
                 </button>
-                <button
-                  type="button"
-                  class="stab"
-                  :class="{ active: activeTab === 'quests' }"
-                  @click="activeTab = 'quests'"
-                >
-                  任务进度 ({{ selectedSave.quests?.length ?? 0 }})
-                </button>
+
                 <button
                   type="button"
                   class="stab"
@@ -698,44 +690,6 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- TAB: 任务进度 -->
-              <div v-else-if="activeTab === 'quests'" class="tab-content">
-                <div class="items-scroll">
-                  <div v-for="q in selectedSave.quests" :key="q.id" class="quest-row">
-                    <div class="q-info">
-                      <div class="it-name">{{ q.title }}</div>
-                      <div class="it-meta">{{ q.description }} · 奖励 {{ q.rewardRoubles.toLocaleString() }}</div>
-                    </div>
-                    <div class="it-actions">
-                      <input
-                        v-model.number="q.progress"
-                        type="number"
-                        min="0"
-                        :max="q.target"
-                        class="qty-in"
-                        @change="syncJsonPreview()"
-                      />
-                      <span class="qty-lbl">/ {{ q.target }}</span>
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        @click="q.progress = q.target; syncJsonPreview()"
-                      >
-                        标为完成
-                      </button>
-                      <label class="op-chk">
-                        <input
-                          v-model="q.claimed"
-                          type="checkbox"
-                          @change="syncJsonPreview()"
-                        />
-                        <span>已领奖</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
               <!-- TAB: JSON -->
               <div v-else class="json-editor">
                 <textarea v-model="rawJsonText" class="json-area" spellcheck="false"></textarea>
@@ -1004,8 +958,7 @@ onMounted(() => {
   font-size: 12px;
   padding: 20px;
 }
-.item-row,
-.quest-row {
+.item-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1027,8 +980,7 @@ onMounted(() => {
   border: 1px solid #25313e;
   flex-shrink: 0;
 }
-.it-info,
-.q-info {
+.it-info {
   flex: 1;
   min-width: 0;
 }

@@ -1,3 +1,4 @@
+import { configKey, publications, salvageAid, problem, type Mission } from '@/data/missions';
 import { applyRuntimeConfigBundle, type RuntimeConfigBundle } from '@/config/runtimeConfig';
 import type { MapDocument } from '@/data/mapCatalog';
 
@@ -60,6 +61,14 @@ export async function hydrateCloudData(): Promise<void> {
     if (cfgRes.ok) {
       const payload = (await cfgRes.json()) as { configs?: Record<string, unknown> };
       const configs = payload.configs ?? {};
+      const published = Object.entries(configs).flatMap(([key, data]) => {
+        if (!key.startsWith('mission_')) return [];
+        try {
+          const mission = data as Mission;
+          return configKey(mission.id) === key && !problem(mission) ? [mission] : [];
+        } catch { return []; }
+      });
+      publications.value = published.some(m => m.id === salvageAid.id) ? published : [salvageAid, ...published];
       if (configs.runtime_config && typeof configs.runtime_config === 'object') {
         applyRuntimeConfigBundle(configs.runtime_config as Partial<RuntimeConfigBundle>);
       }

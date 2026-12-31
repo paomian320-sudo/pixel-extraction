@@ -26,6 +26,14 @@ export class BootScene extends Phaser.Scene {
     this.load.image('camp_lantern_off', '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_3.png');
     this.load.image('camp_lantern_on', '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_4.png');
     this.load.image('camp_lantern_red_on', '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_2.png');
+    this.load.image('collectible_basketball', '/assets/map/modern_exteriors/13_School_Singles_32x32/ME_Singles_School_32x32_Basketball_Ball_1.png');
+    this.load.image('collectible_binoculars', '/assets/map/modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Binoculars_1.png');
+    // 同步注册为 item_icon:*，确保在副本里丢在地上也直接显示原图（不兜底成 loot_bag）
+    for (const def of Object.values(ITEM_CATALOG)) {
+      if (def.id.startsWith('collectible_') && def.icon) {
+        this.load.image(`item_icon:${def.icon}`, def.icon);
+      }
+    }
     this.load.spritesheet('camp_fire', '/assets/map/modern_exteriors/animated/sheets/Campfire_32x32.png', {
       frameWidth: 32,
       frameHeight: 64,
@@ -225,7 +233,6 @@ export class BootScene extends Phaser.Scene {
     this.load.image('gear_bag_heavy', '/assets/gear/bag_heavy.png');
 
     // Weapons (all 10 + knife)
-    this.load.image('weapon_slingshot', '/assets/weapons/weapon_slingshot.png');
     this.load.image('weapon_pistol', '/assets/weapons/weapon_pistol.png');
     this.load.image('weapon_smg', '/assets/weapons/weapon_smg.png');
     this.load.image('weapon_rhino', '/assets/weapons/weapon_rhino.png');
@@ -235,6 +242,12 @@ export class BootScene extends Phaser.Scene {
     this.load.image('weapon_shotgun', '/assets/weapons/weapon_shotgun.png');
     this.load.image('weapon_sks', '/assets/weapons/weapon_sks.png');
     this.load.image('weapon_m24', '/assets/weapons/weapon_m24.png');
+    this.load.image('weapon_glock', '/assets/weapons/weapon_glock.png');
+    this.load.image('weapon_deagle', '/assets/weapons/weapon_deagle.png');
+    this.load.image('weapon_revolver', '/assets/weapons/weapon_revolver.png');
+    this.load.image('weapon_vector', '/assets/weapons/weapon_vector.png');
+    this.load.image('weapon_spas12', '/assets/weapons/weapon_spas12.png');
+    this.load.image('weapon_m79', '/assets/weapons/weapon_m79.png');
     this.load.image('weapon_knife', '/assets/weapons/weapon_knife.png');
 
     // Modern Exteriors base ground tiles (old tiles removed)

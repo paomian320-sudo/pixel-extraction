@@ -426,6 +426,38 @@ export interface TiledYSortObject {
 
 const SKIP_OBJECT_LAYERS = new Set(['collision', 'colliders', 'solid', 'spawns', 'extracts', 'containers']);
 
+/** 获取某个 Tiled 图块对象引用的图片文件名（用于自动匹配收藏品图标） */
+export function getTiledObjectImageFilename(loaded: LoadedTiledMap, rawGid: number): string | null {
+  const gid = rawGid & GID_MASK;
+  if (gid <= 0) return null;
+  const ts = findTileset(loaded.raw.tilesets, gid);
+  if (!ts) return null;
+  const localId = gid - ts.firstgid;
+  const tileDef = ts.tiles?.find((t) => t.id === localId);
+  const src = tileDef?.image;
+  if (!src) return null;
+  const parts = src.replace(/\\/g, '/').split('/');
+  return parts[parts.length - 1] || null;
+}
+
+/** 根据 Tiled 物件的图块文件名自动匹配 ITEM_CATALOG 中已加入的收藏品（支持 lootable=false 排除） */
+export function matchCollectibleDefByTile<T extends { id: string; category: string; icon?: string }>(
+  loaded: LoadedTiledMap,
+  obj: TiledYSortObject,
+  catalog: Record<string, T>
+): T | null {
+  const lootProp = obj.raw.properties?.find((p) => p.name.toLowerCase() === 'lootable');
+  if (lootProp?.value === false) return null;
+  const file = getTiledObjectImageFilename(loaded, obj.gid);
+  if (!file) return null;
+  for (const def of Object.values(catalog)) {
+    if (def.category !== 'valuable' || !def.icon) continue;
+    const iconParts = def.icon.replace(/\\/g, '/').split('/');
+    if (iconParts[iconParts.length - 1] === file) return def;
+  }
+  return null;
+}
+
 /** 将单个 Tiled 图块对象渲染到独立的紧致 Canvas 上（用于 Y 排序和独立半透明） */
 export function renderTiledObjectToCanvas(loaded: LoadedTiledMap, obj: TiledYSortObject): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;

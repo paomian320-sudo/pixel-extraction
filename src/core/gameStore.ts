@@ -30,7 +30,6 @@ import type {
   HudSnapshot,
   InventoryItem,
   LootContainerData,
-  QuestProgress,
   RaidSummary,
   UpgradeDimension,
   WeaponAffixInstance,
@@ -75,6 +74,8 @@ export function resolveCatastropheRaidMap(mapId?: string, playtestMap?: MapDocum
   return importMapJson(candidate);
 }
 
+import { publications, recordGoal, type Journal } from '@/data/missions';
+
 export interface SavedProfile {
   roubles: number;
   loadout: EquipmentLoadout;
@@ -87,7 +88,7 @@ export interface SavedProfile {
   selectedOperatorId?: string;
   operatorUpgrades?: Record<string, OperatorSkillLevels>;
   activeRaid?: boolean;
-  quests: QuestProgress[];
+  missionJournal?: Journal;
   showcase: string[];
 }
 
@@ -161,41 +162,6 @@ function assignGridLayout(rawItems: InventoryItem[], cols: number, rows: number)
   return placed;
 }
 
-function defaultQuests(): QuestProgress[] {
-  return [
-    {
-      id: 'q_kills_1',
-      title: '清道夫行动',
-      description: '在战区中累计击倒 3 名敌对武装人员',
-      type: 'kills',
-      target: 3,
-      progress: 0,
-      rewardRoubles: 15000,
-      claimed: false,
-    },
-    {
-      id: 'q_extract_1',
-      title: '安全归来',
-      description: '携带战利品成功从撤离点撤离 1 次',
-      type: 'extracts',
-      target: 1,
-      progress: 0,
-      rewardRoubles: 12000,
-      claimed: false,
-    },
-    {
-      id: 'q_rare_1',
-      title: '高价值目标',
-      description: '成功带出 2 件蓝色（3级）以上稀有藏品',
-      type: 'rare_loot',
-      target: 2,
-      progress: 0,
-      rewardRoubles: 28000,
-      claimed: false,
-    },
-  ];
-}
-
 function createDefaultProfile(): SavedProfile {
   return {
     roubles: ECONOMY_AND_STORAGE_CONFIG.initialRoubles,
@@ -224,7 +190,6 @@ function createDefaultProfile(): SavedProfile {
     safeItems: [],
     safeBoxLevel: normalizeSafeBoxLevel(ECONOMY_AND_STORAGE_CONFIG.initialSafeBoxLevel, 1),
     backpackItems: [],
-    quests: defaultQuests(),
     showcase: [],
     unlockedOperators: ['default'],
     selectedOperatorId: 'default',
@@ -253,7 +218,6 @@ function normalizeLoadedProfile(parsed: SavedProfile): SavedProfile {
   const bRows = bagDef?.bagRows ?? 0;
   parsed.backpackItems =
     bCols > 0 ? assignGridLayout(parsed.backpackItems ?? [], bCols, bRows) : [];
-  parsed.quests = parsed.quests?.length ? parsed.quests : defaultQuests();
   parsed.showcase = parsed.showcase ?? [];
   return parsed;
 }
@@ -294,7 +258,41 @@ export const useGameStore = defineStore('game', () => {
   const safeCols = computed(() => getSafeBoxTierDef(safeBoxLevel.value).cols);
   const safeRows = computed(() => getSafeBoxTierDef(safeBoxLevel.value).rows);
   const raidBackpack = ref<InventoryItem[]>(initial.backpackItems);
-  const quests = ref<QuestProgress[]>(initial.quests);
+  const missionJournal = ref<Journal>(initial.missionJournal ?? {});
+  function acceptMission(id: string) {
+    const mission = publications.value.find(m => m.id === id);
+    if (inRaid.value || !mission || missionJournal.value[id]) return;
+    missionJournal.value[id] = { mission: JSON.parse(JSON.stringify(mission)), step: 0, count: 0, claimed: false };
+    saveProfile();
+  }
+  function deliverMission(id: string) {
+    const entry = missionJournal.value[id];
+    const goal = entry?.mission.goals[entry.step];
+    if (inRaid.value || !goal || goal.kind !== 'give') return;
+    const stacks = stash.value.filter(i => i.defId === goal.target);
+    if (stacks.reduce((n, i) => n + i.quantity, 0) < goal.amount) return;
+    let remaining = goal.amount;
+    for (const item of stacks) {
+      const used = Math.min(item.quantity, remaining);
+      item.quantity -= used;
+      remaining -= used;
+      if (!remaining) break;
+    }
+    stash.value = stash.value.filter(i => i.quantity > 0);
+    entry.step++;
+    entry.count = 0;
+    saveProfile();
+  }
+  function claimMission(id: string) {
+    const entry = missionJournal.value[id];
+    if (inRaid.value || !entry || entry.claimed || entry.step !== entry.mission.goals.length) return;
+    entry.claimed = true;
+    roubles.value += entry.mission.reward;
+    saveProfile();
+  }
+  function noteMissionGoal(kind: 'kill' | 'inspect', target: string, map?: string, object?: string) {
+    if (recordGoal(missionJournal.value, kind, target, map, object)) saveProfile();
+  }
   const showcase = ref<string[]>(initial.showcase);
   const unlockedOperators = ref<string[]>(
     Array.isArray(initial.unlockedOperators) && initial.unlockedOperators.length > 0
@@ -485,8 +483,8 @@ export const useGameStore = defineStore('game', () => {
       safeItems: safeBox.value,
       safeBoxLevel: safeBoxLevel.value,
       backpackItems: raidBackpack.value,
-      quests: quests.value,
-      showcase: showcase.value,
+      missionJournal: missionJournal.value,
+    showcase: showcase.value,
       unlockedOperators: unlockedOperators.value,
       selectedOperatorId: selectedOperatorId.value,
       operatorUpgrades: operatorUpgrades.value,
@@ -521,7 +519,7 @@ export const useGameStore = defineStore('game', () => {
     safeBox.value = norm.safeItems;
     safeBoxLevel.value = normalizeSafeBoxLevel(norm.safeBoxLevel, 1);
     raidBackpack.value = norm.backpackItems;
-    quests.value = norm.quests;
+    missionJournal.value = norm.missionJournal ?? {};
     showcase.value = norm.showcase;
     unlockedOperators.value =
       Array.isArray(norm.unlockedOperators) && norm.unlockedOperators.length > 0
@@ -1314,6 +1312,60 @@ function addItemToGrid(
     return true;
   }
 
+  function dropEquippedSlot(slot: EquipSlot): boolean {
+    if (!inRaid.value) return false;
+    const prevId = loadout.value[slot];
+    if (!prevId) return false;
+
+    const dropped: InventoryItem = {
+      uid: makeUid(),
+      defId: prevId,
+      quantity: 1,
+      revealed: true,
+    };
+
+    if (slot === 'head') {
+      if (loadout.value.headArmor) {
+        dropped.durability = loadout.value.headArmor.currentDurability;
+        dropped.maxDurability = loadout.value.headArmor.maxDurability;
+      }
+      if (loadout.value.headAffixes?.length) {
+        dropped.armorAffixes = normalizeArmorAffixes(loadout.value.headAffixes);
+      }
+      loadout.value = { ...loadout.value, head: null, headArmor: null, headAffixes: null };
+    } else if (slot === 'body') {
+      if (loadout.value.bodyArmor) {
+        dropped.durability = loadout.value.bodyArmor.currentDurability;
+        dropped.maxDurability = loadout.value.bodyArmor.maxDurability;
+      }
+      if (loadout.value.bodyAffixes?.length) {
+        dropped.armorAffixes = normalizeArmorAffixes(loadout.value.bodyAffixes);
+      }
+      loadout.value = { ...loadout.value, body: null, bodyArmor: null, bodyAffixes: null };
+    } else if (slot === 'weapon') {
+      if (loadout.value.weaponUpgrade) {
+        dropped.weaponUpgrade = normalizeWeaponUpgrade(loadout.value.weaponUpgrade);
+      }
+      if (loadout.value.weaponAffixes?.length) {
+        dropped.weaponAffixes = normalizeWeaponAffixes(loadout.value.weaponAffixes);
+      }
+      loadout.value = { ...loadout.value, weapon: null, weaponUpgrade: null, weaponAffixes: null };
+    } else if (slot === 'backpack') {
+      loadout.value = { ...loadout.value, backpack: null };
+      if (raidBackpack.value.length > 0) {
+        const spilled = raidBackpack.value.splice(0, raidBackpack.value.length);
+        for (const item of spilled) {
+          eventBus.emit('player:drop-item', { item: { ...item, revealed: true } });
+        }
+      }
+    }
+
+    eventBus.emit('player:drop-item', { item: dropped });
+    saveProfile();
+    eventBus.emit('player:loadout-change', { ...loadout.value });
+    return true;
+  }
+
   function repairEquippedWithKit(source: GridContainerKind, kitUid: string): boolean {
     const src = getContainerMeta(source);
     const idx = src.list.findIndex((i) => i.uid === kitUid);
@@ -1686,14 +1738,6 @@ function addItemToGrid(
     roubles.value -= def.baseValue;
     saveProfile();
     return true;
-  }
-
-  function claimQuest(questId: string): void {
-    const q = quests.value.find((item) => item.id === questId);
-    if (!q || q.claimed || q.progress < q.target) return;
-    q.claimed = true;
-    roubles.value += q.rewardRoubles;
-    saveProfile();
   }
 
   function consumeReserveAmmo(needed: number): number {
@@ -2115,7 +2159,6 @@ function addItemToGrid(
       }
     }
 
-    // Quests module temporarily disabled; keep stored quests for backward compatibility.
 
     const totalVal = keptItems.reduce(
       (s, i) => s + getItemDef(i.defId).baseValue * i.quantity,
@@ -2173,7 +2216,7 @@ function addItemToGrid(
     safeBox.value = profile.safeItems;
     safeBoxLevel.value = normalizeSafeBoxLevel(profile.safeBoxLevel, 1);
     raidBackpack.value = profile.backpackItems;
-    quests.value = profile.quests;
+    missionJournal.value = profile.missionJournal ?? {};
     showcase.value = profile.showcase;
     selectedAmmoId.value = playtestSelectedAmmoId;
     playtestProfile = null;
@@ -2267,8 +2310,8 @@ function addItemToGrid(
     carriedItems,
     bagCols,
     bagRows,
-    quests,
-    showcase,
+    missionJournal, acceptMission, deliverMission, claimMission, noteMissionGoal,
+        showcase,
     unlockedOperators,
     selectedOperatorId,
     activeOperatorDef,
@@ -2313,12 +2356,31 @@ function addItemToGrid(
     upgradeWeaponInstance,
     rerollWeaponAffixesInstance,
     buyItem,
-    claimQuest,
+    collectToPocketOrStash: (defId: string, quantity = 1): 'pocket' | 'backpack' | 'safe' | 'full' => {
+      if (addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, defId, quantity)) {
+        saveProfile();
+        return 'pocket';
+      }
+      if (
+        bagCols.value > 0 &&
+        bagRows.value > 0 &&
+        addItemToGrid(raidBackpack.value, bagCols.value, bagRows.value, defId, quantity)
+      ) {
+        saveProfile();
+        return 'backpack';
+      }
+      if (addItemToGrid(safeBox.value, safeCols.value, safeRows.value, defId, quantity)) {
+        saveProfile();
+        return 'safe';
+      }
+      return 'full';
+    },
     startRaid,
     transferFromContainer,
     transferAllFromContainer,
     useBackpackItem: useCarriedItem,
     dropBackpackItem: dropCarriedItem,
+    dropEquippedSlot,
     closeInventory,
     exitToHideout,
     loadFromCloud,

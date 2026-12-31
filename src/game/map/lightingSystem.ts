@@ -243,7 +243,7 @@ export class LightingController {
   toggleFlashlight(showToast = true): boolean {
     this.flashlightOn = !this.flashlightOn;
     if (showToast) {
-      this.showToast(`战术手电：${this.flashlightOn ? '开启' : '关闭'}（F 切换）`);
+      this.showToast(`战术手电：${this.flashlightOn ? '开启' : '关闭'}（L 切换）`);
     }
     return this.flashlightOn;
   }
