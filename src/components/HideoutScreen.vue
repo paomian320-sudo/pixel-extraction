@@ -36,13 +36,15 @@ function syncVpSize(): void {
 }
 const isCompactViewport = computed(() => vpSize.value.w <= 1280 || vpSize.value.h <= 800);
 const leftColPx = computed(() => {
+  if (props.gearOnly) return Math.min(304, Math.max(276, vpSize.value.w - 24));
   if (vpSize.value.w >= 1360 && vpSize.value.h > 820) return 490;
   if (vpSize.value.w >= 1180) return 430;
   return Math.max(240, Math.min(420, Math.floor(vpSize.value.w * 0.40)));
 });
 const carryCellPx = computed(() => {
   const totalCols = Math.max(7, store.pocketCols + store.safeCols);
-  const byWidth = Math.floor((leftColPx.value - 54) / totalCols);
+  const sideReserve = props.gearOnly ? 44 : 54;
+  const byWidth = Math.floor((leftColPx.value - sideReserve) / totalCols);
   // 同时根据屏幕高度自适应缩小口袋/安全箱/背包格子，保证整列一屏放得下无需滚动
   const hasBag = Boolean(store.loadout.backpack) && store.bagRows > 0;
   const totalRows = Math.max(store.pocketRows, store.safeRows) + (hasBag ? store.bagRows : 0);
@@ -56,7 +58,7 @@ const stashCellPx = computed(() => {
   const rightW = Math.max(220, vpSize.value.w - leftColPx.value - 92);
   return Math.max(19, Math.min(46, Math.floor(rightW / Math.max(1, store.stashCols))));
 });
-const props = defineProps<{ modalMode?: boolean }>();
+const props = defineProps<{ modalMode?: boolean; gearOnly?: boolean }>();
 const emit = defineEmits<{
   'back-title': [];
   'open-editor': [];
@@ -190,7 +192,39 @@ const hoveredItem = ref<{ container: GridContainerKind; uid: string } | null>(nu
 const hoverGrid = ref<{ container: GridContainerKind; x: number; y: number } | null>(null);
 const hoverSlot = ref<EquipSlot | null>(null);
 const hoverCharacter = ref(false);
+const hoverGroundDrop = ref(false);
 const hoverShop = ref(false);
+const canDropToGround = computed(() => {
+  if (!activeDrag.value) return false;
+  return (
+    activeDrag.value.source === 'slot' ||
+    activeDrag.value.source === 'pocket' ||
+    activeDrag.value.source === 'safe' ||
+    activeDrag.value.source === 'bag'
+  );
+});
+function onShellDragOver(e: DragEvent): void {
+  if (!props.gearOnly || !canDropToGround.value) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  hoverGroundDrop.value = true;
+}
+function onDropToGround(e?: DragEvent): void {
+  e?.preventDefault();
+  hoverGroundDrop.value = false;
+  if (!activeDrag.value) return;
+  const src = activeDrag.value;
+  if (src.source === 'slot') {
+    store.dropEquippedSlot(src.slot, true);
+  } else if (
+    src.source === 'pocket' ||
+    src.source === 'safe' ||
+    src.source === 'bag'
+  ) {
+    store.dropBackpackItem(src.uid, true);
+  }
+  clearDrag();
+}
 const shopDragDefId = ref<string | null>(null);
 
 function onShopBuyDragStart(defId: string): void {
@@ -605,6 +639,7 @@ function clearDrag(): void {
   hoverGrid.value = null;
   hoverSlot.value = null;
   hoverCharacter.value = false;
+  hoverGroundDrop.value = false;
 }
 
 function gridItemStyle(item: InventoryItem, cellPx: number): Record<string, string> {
@@ -642,7 +677,27 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="hideout-shell" :class="{ 'is-modal-mode': props.modalMode }">
+  <div
+    class="hideout-shell"
+    :class="{ 'is-modal-mode': props.modalMode, 'is-gear-only': props.gearOnly }"
+    @click.self="props.gearOnly && emit('close-modal')"
+    @dragover="onShellDragOver"
+    @dragleave.self="hoverGroundDrop = false"
+    @drop="props.gearOnly && canDropToGround && onDropToGround($event)"
+  >
+    <div
+      v-if="props.gearOnly && canDropToGround"
+      class="ground-drop-zone"
+      :class="{ 'is-hover': hoverGroundDrop }"
+      @dragover="onShellDragOver"
+      @dragleave.self="hoverGroundDrop = false"
+      @drop.stop="onDropToGround($event)"
+    >
+      <div class="ground-drop-hint">
+        <span class="drop-icon">⬇</span>
+        <span>松开丢弃到地面</span>
+      </div>
+    </div>
     <div v-if="store.miaNotice" class="mia-banner">
       <span>{{ store.miaNotice }}</span>
       <button type="button" class="mia-close" @click="store.dismissMiaNotice()">知道了</button>
@@ -666,7 +721,7 @@ onUnmounted(() => {
         <span v-if="!props.modalMode" class="tag" style="cursor: pointer" title="返回标题页" @click="emit('back-title')">
           返回标题
         </span>
-        <h1>{{ props.modalMode ? '特勤整备仓库 // STASH' : '无限地牢 // 特勤整备仓库' }}</h1>
+        <h1>{{ props.gearOnly ? '个人装备 // GEAR' : props.modalMode ? '特勤整备仓库 // STASH' : '无限地牢 // 特勤整备仓库' }}</h1>
       </div>
       <div class="topbar-right">
         <button v-if="!props.modalMode && auth.isAdmin" class="hideout-action-btn" style="border-color: rgba(243,198,79,0.55); color: #f3c64f;" @click="adminOpen = true">
@@ -686,7 +741,7 @@ onUnmounted(() => {
           <span class="value">{{ store.roubles.toLocaleString() }}</span>
           <span class="label muted">仓库 {{ store.stashValue.toLocaleString() }}</span>
         </div>
-        <button v-if="props.modalMode" class="hideout-action-btn" style="border-color: #ef4444; color: #fca5a5;" @click="emit('close-modal')">
+        <button v-if="props.modalMode && !props.gearOnly" class="hideout-action-btn" style="border-color: #ef4444; color: #fca5a5;" @click="emit('close-modal')">
           [ESC] 返回安全屋
         </button>
       </div>
@@ -694,7 +749,8 @@ onUnmounted(() => {
 
     <main
       class="hideout-two-col"
-      :style="isCompactViewport && vpSize.w > 640 ? { gridTemplateColumns: `${leftColPx}px minmax(0, 1fr)` } : undefined"
+      :class="{ 'is-single-col': props.gearOnly }"
+      :style="props.gearOnly ? { gridTemplateColumns: 'minmax(0, 1fr)' } : isCompactViewport && vpSize.w > 640 ? { gridTemplateColumns: `${leftColPx}px minmax(0, 1fr)` } : undefined"
     >
       <!-- Left: Operator Panel OR Embedded Black Market Shop (drag in to sell, drag out to buy) -->
       <section
@@ -1109,7 +1165,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <button class="deploy-btn" @click="modeSelectOpen = true">
+        <button v-if="!props.gearOnly && !props.modalMode" class="deploy-btn" @click="modeSelectOpen = true">
           {{
             mp.currentRoom
               ? mp.isHost
@@ -1122,7 +1178,7 @@ onUnmounted(() => {
       </section>
 
       <!-- Right: Tabbed Panel (仓库 / 好友组队 / 异世界专精) -->
-      <section class="panel stash-panel">
+      <section v-if="!props.gearOnly" class="panel stash-panel">
         <template v-if="rightTab === 'stash'">
           <div class="panel-header">
             <h2>特勤格子仓库 ({{ store.stashCols }}×{{ store.stashRows }})</h2>
@@ -1305,6 +1361,101 @@ onUnmounted(() => {
   pointer-events: auto;
   background: rgba(7, 10, 15, 0.86);
   backdrop-filter: blur(5px);
+}
+.hideout-shell.is-gear-only {
+  background: linear-gradient(
+    90deg,
+    rgba(7, 10, 15, 0.72) 0%,
+    rgba(7, 10, 15, 0.24) 326px,
+    rgba(7, 10, 15, 0.02) 100%
+  );
+  backdrop-filter: none;
+  padding: 10px;
+}
+.hideout-shell.is-gear-only .topbar,
+.hideout-shell.is-gear-only .hideout-two-col,
+.hideout-shell.is-gear-only .mia-banner {
+  position: relative;
+  z-index: 72;
+  width: min(304px, calc(100vw - 20px));
+  margin-left: 0;
+  margin-right: auto;
+}
+.hideout-shell.is-gear-only .topbar {
+  background: rgba(11, 14, 19, 0.94);
+  border: 1px solid rgba(175, 192, 212, 0.22);
+  border-bottom: 1px solid rgba(255, 122, 0, 0.45);
+  padding: 6px 10px;
+}
+.hideout-shell.is-gear-only .hideout-two-col {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.hideout-shell.is-gear-only .brand h1 {
+  font-size: 13px;
+}
+.hideout-shell.is-gear-only .currency-box {
+  display: none;
+}
+.hideout-shell.is-gear-only .operator-panel {
+  padding: 8px 9px;
+  gap: 7px;
+  max-height: calc(100vh - 68px);
+  overflow-y: auto;
+}
+.hideout-shell.is-gear-only .stage-body {
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
+  gap: 5px;
+}
+.hideout-shell.is-gear-only .pd-slot {
+  padding: 4px;
+  min-height: 62px;
+}
+.hideout-shell.is-gear-only .paper-doll {
+  transform: scale(0.86);
+  transform-origin: center center;
+}
+.hideout-shell.is-gear-only .carry-split {
+  gap: 6px;
+}
+.hideout-shell.is-gear-only .bag-section {
+  padding: 5px;
+}
+.ground-drop-zone {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  border: 2px dashed rgba(255, 149, 41, 0.42);
+  background: rgba(7, 10, 15, 0.14);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-left: 160px;
+  padding-bottom: 36px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.ground-drop-zone.is-hover {
+  border-color: #ff9529;
+  background: rgba(255, 122, 0, 0.14);
+}
+.ground-drop-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  background: rgba(11, 14, 19, 0.92);
+  border: 1px solid #ff9529;
+  color: #ffd49e;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+.ground-drop-hint .drop-icon {
+  color: #ff9529;
+}
+.hideout-two-col.is-single-col {
+  grid-template-columns: minmax(0, 1fr);
 }
 .topbar {
   display: flex;
@@ -1620,7 +1771,7 @@ onUnmounted(() => {
   justify-content: center;
   flex-shrink: 0;
 }
-.slot-img { width: 24px; height: 24px; }
+.slot-img { width: 24px; height: 24px; pointer-events: none; -webkit-user-drag: none; user-select: none; }
 .slot-empty { font-size: 9px; color: #5c6674; }
 .slot-info { flex: 1; min-width: 0; }
 .slot-title { font-size: 9px; color: #7e8a98; text-align: left; }
@@ -1705,7 +1856,7 @@ onUnmounted(() => {
 .grid-item.rarity-epic { border-color: #b469ffcc; background: rgba(34, 22, 46, 0.94); }
 .grid-item.rarity-legendary { border-color: #f3c64fdd; background: rgba(46, 36, 16, 0.94); }
 .grid-item.rarity-mythic { border-color: #ff4d4fee; background: rgba(52, 18, 22, 0.94); }
-.g-icon { max-width: 86%; max-height: 78%; object-fit: contain; pointer-events: none; }
+.g-icon { max-width: 86%; max-height: 78%; object-fit: contain; pointer-events: none; -webkit-user-drag: none; user-select: none; }
 .img-rot { transform: rotate(90deg); }
 .g-cat { font-size: 10px; font-weight: 700; color: #aeb8c4; }
 .g-label { position: absolute; left: 3px; top: 2px; font-size: 9px; color: #c8d2de; text-shadow: 0 1px 2px #000; pointer-events: none; }

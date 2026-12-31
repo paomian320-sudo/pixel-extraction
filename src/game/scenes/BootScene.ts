@@ -8,15 +8,6 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.spritesheet('operator_base_sheet', '/assets/sprites/operator_base_sheet.png', {
-      frameWidth: 96,
-      frameHeight: 96,
-    });
-    this.load.spritesheet('operator_genzi_sheet', '/assets/sprites/operator_genzi_sheet.png', {
-      frameWidth: 96,
-      frameHeight: 96,
-    });
-    this.load.image('operator_genzi_avatar', '/assets/sprites/operator_genzi_avatar.png');
     // LimeZu 官方 32x64 四方向角色精灵表（24列x3行 = 768x192）
     this.load.spritesheet('limezu_scout_1', '/assets/characters/limezu/limezu_scout_1_sheet.png', { frameWidth: 32, frameHeight: 64 });
     this.load.spritesheet('limezu_soldier_1', '/assets/characters/limezu/custom_soldier_01.png', { frameWidth: 32, frameHeight: 64 });

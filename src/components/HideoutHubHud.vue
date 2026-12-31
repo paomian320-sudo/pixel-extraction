@@ -40,6 +40,7 @@ const hideoutOwner = computed(() => {
 
 type StationModalId =
   | null
+  | 'gear'
   | 'stash'
   | 'safebox'
   | 'deploy'
@@ -281,10 +282,10 @@ function handleKeyDown(e: KeyboardEvent): void {
   }
   if (e.key === 'Tab') {
     e.preventDefault();
-    if (activeModal.value === 'stash') {
+    if (activeModal.value === 'gear' || activeModal.value === 'stash') {
       closeAllModals();
     } else if (!activeModal.value && !escMenuOpen.value) {
-      openStation('stash');
+      openStation('gear');
     }
   }
 }
@@ -388,7 +389,7 @@ onUnmounted(() => {
 <template>
   <div class="hub-hud">
     <!-- 极简左上状态胶囊 -->
-    <div class="hub-top-left">
+    <div v-if="activeModal !== 'gear'" class="hub-top-left">
       <div class="hub-pill">
         <span v-if="hideoutOwner">{{ hideoutOwner }}的安全屋</span>
         <span class="agent-name">{{ operatorName }}</span>
@@ -412,13 +413,13 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 极简右上入口：仅仓库快捷键 + ESC 菜单 -->
+    <!-- 极简右上入口：个人装备快捷键 + ESC 菜单 -->
     <div class="hub-top-right">
       <button type="button" class="hub-btn" @click="eventBus.emit('touch:action', { type: 'holster' })">
         [X] 拔/收枪
       </button>
-      <button type="button" class="hub-btn" @click="activeModal === 'stash' ? closeAllModals() : openStation('stash')">
-        [TAB] 仓库
+      <button type="button" class="hub-btn" @click="activeModal === 'gear' || activeModal === 'stash' ? closeAllModals() : openStation('gear')">
+        [TAB] 装备
       </button>
       <button type="button" class="hub-btn esc-btn" @click="toggleEscMenu">
         [ESC] 菜单
@@ -426,9 +427,9 @@ onUnmounted(() => {
     </div>
 
     <!-- 底部交互提示（仅靠近安全屋设施时显示） -->
-    <div v-if="prompt && !activeModal && !escMenuOpen" class="hub-prompt-wrap">
+    <div v-if="prompt && !prompt.stationId.startsWith('pickup_') && !activeModal && !escMenuOpen" class="hub-prompt-wrap">
       <button type="button" class="hub-prompt" @click="openStation(prompt.stationId)">
-        <span class="key-badge">{{ prompt.stationId.startsWith('pickup_') ? 'F' : 'E' }}</span>
+        <span class="key-badge">E</span>
         <span>{{ prompt.label }}</span>
       </button>
     </div>
@@ -576,8 +577,9 @@ onUnmounted(() => {
     <!-- 各交互设施弹窗（按 E 触发，独立 pointer-events: auto 层防止穿透到底层 canvas） -->
     <div v-if="activeModal" class="hub-modals">
       <HideoutScreen
-        v-if="activeModal === 'stash'"
+        v-if="activeModal === 'stash' || activeModal === 'gear'"
         modal-mode
+        :gear-only="activeModal === 'gear'"
         @close-modal="closeAllModals"
         @back-title="closeAllModals(); emit('back-title')"
         @open-editor="closeAllModals(); emit('open-editor')"

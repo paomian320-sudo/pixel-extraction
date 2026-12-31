@@ -2,6 +2,29 @@ import Phaser from 'phaser';
 import { getItemDef } from '@/data/items';
 import type { EquipmentLoadout } from '@/data/types';
 
+/** 按武器贴图类型返回握把锚点（让旋转与手掌精确对齐扳机/握把，而非画布正中心） */
+export function getWeaponGripOrigin(textureKey: string): { x: number; y: number } {
+  if (
+    textureKey === 'weapon_pistol' ||
+    textureKey === 'weapon_glock' ||
+    textureKey === 'weapon_deagle' ||
+    textureKey === 'weapon_revolver'
+  ) {
+    return { x: 0.30, y: 0.62 };
+  }
+  if (
+    textureKey === 'weapon_rhino' ||
+    textureKey === 'weapon_smg' ||
+    textureKey === 'weapon_vector'
+  ) {
+    return { x: 0.34, y: 0.54 };
+  }
+  if (textureKey === 'weapon_knife') {
+    return { x: 0.34, y: 0.52 };
+  }
+  return { x: 0.32, y: 0.56 };
+}
+
 export class CharacterRig extends Phaser.GameObjects.Container {
   private shadow: Phaser.GameObjects.Ellipse;
   private backpackSprite: Phaser.GameObjects.Image;
@@ -17,7 +40,7 @@ export class CharacterRig extends Phaser.GameObjects.Container {
   private facingLeft = false;
   private recoilOffset = 0;
   private slashOffset = 0;
-  private baseSheetKey = 'operator_base_sheet';
+  private baseSheetKey = 'limezu_scout_1';
   private walkAnimKey = 'operator_walk';
   private isLimezu = false;
   private lastDir: 'right' | 'up' | 'left' | 'down' = 'down';
@@ -28,15 +51,15 @@ export class CharacterRig extends Phaser.GameObjects.Container {
     x: number,
     y: number,
     loadout: EquipmentLoadout,
-    baseSheetKey = 'operator_base_sheet',
-    walkAnimKey = 'operator_walk'
+    baseSheetKey = 'limezu_scout_1',
+    walkAnimKey = 'limezu_scout_1_walk_down'
   ) {
     super(scene, x, y);
-    this.baseSheetKey = scene.textures.exists(baseSheetKey) ? baseSheetKey : 'operator_base_sheet';
+    this.baseSheetKey = scene.textures.exists(baseSheetKey) ? baseSheetKey : 'limezu_scout_1';
     this.walkAnimKey = walkAnimKey;
     this.isLimezu = this.baseSheetKey.startsWith('limezu_');
 
-    this.shadow = scene.add.ellipse(0, this.isLimezu ? 4 : 38, this.isLimezu ? 28 : 42, this.isLimezu ? 10 : 14, 0x000000, 0.35);
+    this.shadow = scene.add.ellipse(0, this.isLimezu ? 12 : 38, this.isLimezu ? 28 : 42, this.isLimezu ? 10 : 14, 0x000000, 0.35);
     this.backpackSprite = scene.add.image(-14, 4, 'gear_bag_tactical').setVisible(false);
     this.baseSprite = scene.add.sprite(0, this.isLimezu ? 6 : 0, this.baseSheetKey, this.isLimezu ? 3 : 0);
     if (this.isLimezu) {
@@ -112,18 +135,7 @@ export class CharacterRig extends Phaser.GameObjects.Container {
       }
       return;
     }
-    if (!scene.anims.exists('operator_walk')) {
-      scene.anims.create({
-        key: 'operator_walk',
-        frames: scene.anims.generateFrameNumbers('operator_base_sheet', {
-          frames: [1, 2, 3, 2],
-        }),
-        frameRate: 7,
-        repeat: -1,
-      });
-    }
     if (
-      this.baseSheetKey !== 'operator_base_sheet' &&
       scene.textures.exists(this.baseSheetKey) &&
       !scene.anims.exists(this.walkAnimKey)
     ) {
@@ -249,16 +261,17 @@ export class CharacterRig extends Phaser.GameObjects.Container {
       this.recoilOffset = Phaser.Math.Linear(this.recoilOffset, 0, 0.28);
       this.slashOffset = Phaser.Math.Linear(this.slashOffset, 0, 0.24);
       const isKnifeNow = this.weaponSprite.texture.key === 'weapon_knife';
-      const sideX = this.facingLeft ? -11 : 11;
-      const reach = (isKnifeNow ? 4 : Math.max(4, this.weaponHandReach - 2)) + this.slashOffset - this.recoilOffset;
-      // 匕首/武器锚定在腰际手腕高度，不再横挡脸部
+      const grip = getWeaponGripOrigin(this.weaponSprite.texture.key);
+      const sideX = this.facingLeft ? -10 : 10;
+      const reach = (isKnifeNow ? 3 : Math.max(2, this.weaponHandReach - 5)) + this.slashOffset - this.recoilOffset;
+      // 握把锚定在 LimeZu 真实腰际手部高度，按握把点旋转并对 flipY 做对称补偿
       const wx = sideX + ax * reach;
-      const wy = (isKnifeNow ? -6 : -8) + ay * (isKnifeNow ? reach * 0.45 : reach);
+      const wy = -6 + ay * (isKnifeNow ? reach * 0.45 : reach * 0.7);
 
+      this.weaponSprite.setOrigin(grip.x, this.facingLeft ? 1 - grip.y : grip.y);
       this.weaponSprite.setPosition(wx, wy);
       this.weaponSprite.setFlipY(this.facingLeft);
       if (isKnifeNow) {
-        // 待机时斜向收在身侧，挥砍瞬间往前突刺划弧
         const idleTilt = this.facingLeft ? Math.PI - 0.55 : 0.55;
         const rot = this.slashOffset > 0.8 ? aimAngleRad + (this.facingLeft ? -0.35 : 0.35) : idleTilt;
         this.weaponSprite.setRotation(rot);

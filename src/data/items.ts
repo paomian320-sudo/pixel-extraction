@@ -1531,3 +1531,91 @@ export function getItemDef(defId: string): ItemDefinition {
   }
   return def;
 }
+
+const DYNAMIC_PROPS_STORAGE_KEY = 'infinite_dungeon_dynamic_props_v1';
+
+/** 根据物件 PNG 路径生成跨地图唯一且稳定的 defId（不再使用会跨图冲突的 gid） */
+export function makeStablePropDefId(iconUrl: string): string {
+  const file = iconUrl.replace(/\\/g, '/').split('/').pop() ?? iconUrl;
+  const stem = file
+    .replace(/\.png$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return `prop_${stem || 'item'}`;
+}
+
+function hydrateDynamicPropsFromStorage(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const raw = window.localStorage.getItem(DYNAMIC_PROPS_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as Record<string, ItemDefinition>;
+    if (!saved || typeof saved !== 'object') return;
+    for (const [id, def] of Object.entries(saved)) {
+      if (id.startsWith('prop_') && def?.icon && !ITEM_CATALOG[id]) {
+        ITEM_CATALOG[id] = def;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function persistDynamicProp(def: ItemDefinition): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const raw = window.localStorage.getItem(DYNAMIC_PROPS_STORAGE_KEY);
+    const saved = (raw ? JSON.parse(raw) : {}) as Record<string, ItemDefinition>;
+    saved[def.id] = def;
+    window.localStorage.setItem(DYNAMIC_PROPS_STORAGE_KEY, JSON.stringify(saved));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+hydrateDynamicPropsFromStorage();
+
+/** 根据地图里的真实物件动态注册一个 1×1 可拾取物品定义（复用物件自身 PNG 作为背包图标并持久化） */
+export function ensureDynamicPropItemDef(input: {
+  defId: string;
+  name: string;
+  icon: string;
+  width: number;
+  height: number;
+  baseValue?: number;
+  rarity?: ItemRarity;
+}): ItemDefinition {
+  const existing = ITEM_CATALOG[input.defId];
+  const description = `直接从场景中搬走的「${input.name}」，占格 1×1，可带回安全屋摆放或出售。`;
+  if (existing) {
+    if (existing.icon === input.icon && existing.name !== input.name) {
+      existing.name = input.name;
+      existing.shortName = input.name.slice(0, 6);
+      existing.description = description;
+      persistDynamicProp(existing);
+    }
+    return existing;
+  }
+  const area = Math.max(1, input.width * input.height);
+  const autoPrice =
+    input.baseValue ??
+    (area <= 1024 ? 45 : area <= 2048 ? 95 : area <= 4096 ? 140 : 200);
+  const def: ItemDefinition = {
+    id: input.defId,
+    name: input.name,
+    shortName: input.name.slice(0, 6),
+    category: 'valuable',
+    rarity: input.rarity ?? (autoPrice >= 150 ? 'rare' : autoPrice >= 90 ? 'uncommon' : 'common'),
+    gridW: 1,
+    gridH: 1,
+    weightKg: Number(Math.max(0.2, Math.min(4.5, area / 1800)).toFixed(1)),
+    baseValue: autoPrice,
+    maxStack: 1,
+    icon: input.icon,
+    description,
+  };
+  ITEM_CATALOG[input.defId] = def;
+  persistDynamicProp(def);
+  return def;
+}

@@ -1,3 +1,4 @@
+import { ITEM_CATALOG, ensureDynamicPropItemDef, makeStablePropDefId } from '@/data/items';
 import type { MapDocument, PlacedCollider, PlacedContainer, PlacedExtract, PlacedSpawn } from '@/data/mapCatalog';
 
 const FLIP_H = 0x80000000;
@@ -440,22 +441,103 @@ export function getTiledObjectImageFilename(loaded: LoadedTiledMap, rawGid: numb
   return parts[parts.length - 1] || null;
 }
 
-/** 根据 Tiled 物件的图块文件名自动匹配 ITEM_CATALOG 中已加入的收藏品（支持 lootable=false 排除） */
-export function matchCollectibleDefByTile<T extends { id: string; category: string; icon?: string }>(
-  loaded: LoadedTiledMap,
-  obj: TiledYSortObject,
-  catalog: Record<string, T>
-): T | null {
-  const lootProp = obj.raw.properties?.find((p) => p.name.toLowerCase() === 'lootable');
-  if (lootProp?.value === false) return null;
-  const file = getTiledObjectImageFilename(loaded, obj.gid);
-  if (!file) return null;
-  for (const def of Object.values(catalog)) {
-    if (def.category !== 'valuable' || !def.icon) continue;
-    const iconParts = def.icon.replace(/\\/g, '/').split('/');
-    if (iconParts[iconParts.length - 1] === file) return def;
+/** 获取某个 Tiled 图块对象的完整可访问图片 URL（供动态物件直拾与背包图标复用） */
+export function getTiledObjectImageUrl(loaded: LoadedTiledMap, rawGid: number): string | null {
+  const gid = rawGid & GID_MASK;
+  if (gid <= 0) return null;
+  const ts = findTileset(loaded.raw.tilesets, gid);
+  if (!ts) return null;
+  const localId = gid - ts.firstgid;
+  const tileDef = ts.tiles?.find((t) => t.id === localId);
+  const src = tileDef?.image;
+  if (!src) return null;
+  const norm = src.replace(/\\/g, '/');
+  if (norm.startsWith('/') || norm.startsWith('http://') || norm.startsWith('https://')) {
+    return norm;
   }
-  return null;
+  const mapDir = loaded.url.replace(/\/[^/]*$/, '');
+  const segs = `${mapDir}/${norm}`.split('/');
+  const out: string[] = [];
+  for (const s of segs) {
+    if (!s || s === '.') continue;
+    if (s === '..') out.pop();
+    else out.push(s);
+  }
+  return `/${out.join('/')}`;
+}
+
+const NON_PICKUP_LAYER_RE = /树林|植被|围网|围墙|结构|顶盖|roof|fence|wall|collision|collider|solid/i;
+const NON_PICKUP_FILE_RE =
+  /fence|wall|roof|tree|bush|grass|road|asphalt|awning|lamp|street_?light|pole|car\b|truck|van\b|bus\b|tank|tent|barbed|wire|sandbag|sand_?bag|wood_?plank|deck|stair|shelf|locker|table|desk|counter|console|radio|showcase|display|safe|campfire|target|dummy|trash_?pile|cardboard_?trash|scrap_?metal|danger_?sign|junk|broken_?ladder|debris|rubble/i;
+
+/** 判断场景里的独立物件是否可作为「1×1 场景家具/道具」直接按 F 搬进背包 */
+export function isPickupableWorldProp(loaded: LoadedTiledMap, obj: TiledYSortObject): boolean {
+  if (obj.isRoof) return false;
+  const lootProp = obj.raw.properties?.find((p) => p.name.toLowerCase() === 'lootable');
+  if (lootProp?.value === true) return true;
+  if (lootProp?.value === false) return false;
+  if (NON_PICKUP_LAYER_RE.test(obj.layerName)) return false;
+  if (obj.width > 64 || obj.height > 96) return false;
+  const file = getTiledObjectImageFilename(loaded, obj.gid);
+  if (!file) return false;
+  if (NON_PICKUP_FILE_RE.test(file)) return false;
+  return true;
+}
+
+// 保留素材包前缀，以免不同套装里同名的道具被合并。
+function variantKey(filename: string): string {
+  return filename.toLowerCase().replace(/(?:_\d+|_(?:front|back|left|right))?\.png$/, '');
+}
+
+const collectibleIcons = new Map<string, (typeof ITEM_CATALOG)[string]>();
+const collectibleVariants = new Map<string, (typeof ITEM_CATALOG)[string] | null>();
+for (const def of Object.values(ITEM_CATALOG)) {
+  if (def.category !== 'valuable' || !def.icon || def.id.startsWith('prop_')) continue;
+  const filename = def.icon.split('/').pop()!.toLowerCase();
+  collectibleIcons.set(filename, def);
+  const key = variantKey(filename);
+  // 多种收藏品共用词干时只接受精确匹配。
+  collectibleVariants.set(key, collectibleVariants.has(key) ? null : def);
+}
+
+const propNames: Record<string, string> = {
+  cut_wood_bench: '原木长凳', cut_wood: '木柴',
+  tool_box: '工具箱', traffic_sign: '交通标志', traffic_light: '交通灯', led_light: '指示灯',
+  pier_props: '码头杂物', control_buttons: '控制按钮', pine_cone: '松果',
+  life_buoy: '救生圈', bird_house: '鸟屋', fishing_rod: '钓竿', med_kit: '急救箱',
+  starfish: '海星', shell: '贝壳', mushrooms: '蘑菇', flowers: '花卉', sprout: '幼苗',
+  manhole: '井盖', grate: '格栅', shrub: '灌木', bush: '灌木', rock: '石块',
+  trashbin: '垃圾桶', dumpster: '垃圾箱', trash: '废弃杂物', brick: '砖块',
+  mattress: '床垫', bench: '长椅', chair: '椅子', tire: '轮胎', barrel: '桶',
+  backpack: '背包', bottle: '瓶子', bucket: '水桶', lantern: '提灯', cone: '路锥',
+  pot: '盆', vase: '花瓶', crate: '板条箱', box: '箱子', sign: '标牌',
+};
+
+function propDisplayName(obj: TiledYSortObject, filename: string): string {
+  const custom = obj.raw.properties?.find(p => p.name.toLowerCase() === 'itemname')?.value;
+  for (const name of [custom, obj.name]) {
+    if (typeof name === 'string' && /[\u3400-\u9fff]/.test(name)) return name.trim();
+  }
+  const stem = '_' + filename.toLowerCase().split('32x32_').pop()!.replace(/\.png$/, '') + '_';
+  for (const [token, label] of Object.entries(propNames)) {
+    if (stem.includes('_' + token + '_')) return label;
+  }
+  return '场景物件';
+}
+
+/** 安全屋和战局共用收藏品身份、中文名称与拾取排除规则。 */
+export function resolveTiledPickup(loaded: LoadedTiledMap, obj: TiledYSortObject, _fallbackId?: string) {
+  if (obj.raw.properties?.some(p => p.name.toLowerCase() === 'lootable' && p.value === false)) return null;
+  const file = getTiledObjectImageFilename(loaded, obj.gid)?.toLowerCase();
+  if (!file) return null;
+  const collectible = collectibleIcons.get(file) ?? collectibleVariants.get(variantKey(file));
+  if (collectible) return collectible;
+  if (!isPickupableWorldProp(loaded, obj)) return null;
+  const icon = getTiledObjectImageUrl(loaded, obj.gid);
+  if (!icon) return null;
+  return ensureDynamicPropItemDef({
+    defId: makeStablePropDefId(icon), icon, name: propDisplayName(obj, file), width: obj.width, height: obj.height,
+  });
 }
 
 /** 将单个 Tiled 图块对象渲染到独立的紧致 Canvas 上（用于 Y 排序和独立半透明） */

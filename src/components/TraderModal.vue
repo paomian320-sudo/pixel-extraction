@@ -47,15 +47,20 @@ const CALIBER_LABEL: Record<AmmoCaliber, string> = {
 };
 
 const SHOP_ORDER = [
-  // Weapons (10)
-  'weapon_slingshot',
+  // Weapons (15)
   'weapon_pistol',
+  'weapon_glock',
+  'weapon_revolver',
+  'weapon_deagle',
   'weapon_smg',
   'weapon_rhino',
+  'weapon_vector',
   'weapon_rifle',
   'weapon_m4a1',
   'weapon_rpk',
   'weapon_shotgun',
+  'weapon_spas12',
+  'weapon_m79',
   'weapon_dmr',
   'weapon_sniper',
   // Helmets Lv.1 - Lv.6

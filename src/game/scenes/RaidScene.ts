@@ -6,8 +6,8 @@ import {
   drawTiledMapToCanvas,
   extractTiledPortals,
   extractTiledYSortObjects,
+  resolveTiledPickup,
   loadTiledMap,
-  matchCollectibleDefByTile,
   renderTiledObjectToCanvas,
   STANDALONE_TILED_MAPS,
   type TiledPortalRect,
@@ -601,6 +601,7 @@ export class RaidScene extends Phaser.Scene {
   private navGrid!: NavGrid;
   private headAmmoText!: Phaser.GameObjects.Text;
   private headReloadRing!: Phaser.GameObjects.Graphics;
+  private headVitalsGfx!: Phaser.GameObjects.Graphics;
   private aimRangeGfx: Phaser.GameObjects.Graphics | null = null;
   private playerShadow: Phaser.GameObjects.Ellipse | null = null;
   private lastHeadAmmoStr = '';
@@ -831,7 +832,8 @@ export class RaidScene extends Phaser.Scene {
     const applyResponsiveZoom = () => {
       const compact = this.scale.height < 540 || this.scale.width < 920;
       this.baseCameraZoom = compact ? 1 : 2;
-      this.cameras.main.setZoom(this.weaponHolstered ? this.baseCameraZoom * 0.88 : this.baseCameraZoom);
+      this.cameras.main.setZoom(this.weaponHolstered ? this.baseCameraZoom : this.baseCameraZoom * 0.88);
+      this.syncTodOverlaySize();
     };
     applyResponsiveZoom();
     this.scale.on('resize', applyResponsiveZoom);
@@ -884,6 +886,7 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private createHeadAmmoWidgets(): void {
+    this.headVitalsGfx = this.add.graphics().setDepth(9349);
     this.headReloadRing = this.add.graphics().setDepth(9350);
     this.headAmmoText = this.add
       .text(this.playerSpawn.x, this.playerSpawn.y - 58, '', {
@@ -931,11 +934,37 @@ export class RaidScene extends Phaser.Scene {
       this.weatherController?.cycleWeather(true);
     });
 
+    // 按 F 直接拾取空手状态下靠近的场景物件（不替换成物资袋）
+    this.input.keyboard?.on('keydown-F', () => {
+      if (this.raidEnded || this.isPausedByUi) return;
+      this.tryPickupWorldProp();
+    });
+
     this.scale.on('resize', () => {
       if (!this.raidEnded && this.scene?.isActive()) {
         this.applyTimeOfDay(this.timeOfDay, false);
       }
     });
+  }
+
+  private syncTodOverlaySize(): void {
+    const vw = Math.max(1, this.scale.width);
+    const vh = Math.max(1, this.scale.height);
+    const zoom = this.cameras.main.zoom || 1;
+    const dw = vw / zoom + 16;
+    const dh = vh / zoom + 16;
+    const cx = vw / 2;
+    const cy = vh / 2;
+    if (this.todTintRect) {
+      this.todTintRect.setPosition(cx, cy).setSize(dw, dh);
+      this.todTintRect.setDisplaySize(dw, dh);
+    }
+    if (this.todGlowImg) {
+      this.todGlowImg.setPosition(cx, cy).setDisplaySize(dw, dh);
+    }
+    if (this.todOverlayImg) {
+      this.todOverlayImg.setPosition(cx, cy).setDisplaySize(dw, dh);
+    }
   }
 
   private applyTimeOfDay(id: TimeOfDayId, showToast: boolean): void {
@@ -1055,6 +1084,154 @@ export class RaidScene extends Phaser.Scene {
     baseAlpha: number;
     isRoof: boolean;
   }[] = [];
+
+  private worldPropPickups: {
+    id: string;
+    defId: string;
+    name: string;
+    x: number;
+    y: number;
+    sprite: Phaser.GameObjects.Image;
+    outline?: Phaser.GameObjects.Image;
+    collected: boolean;
+  }[] = [];
+  private activeWorldPropId = '';
+  private worldPropBadge?: Phaser.GameObjects.Text;
+
+  private createWhiteOutlineCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+    const w = src.width;
+    const h = src.height;
+    const out = document.createElement('canvas');
+    out.width = w + 2;
+    out.height = h + 2;
+    const octx = out.getContext('2d');
+    const sctx = src.getContext('2d');
+    if (!octx || !sctx) return out;
+    const srcData = sctx.getImageData(0, 0, w, h).data;
+    const dstImg = octx.createImageData(w + 2, h + 2);
+    const d = dstImg.data;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (srcData[(y * w + x) * 4 + 3] > 20) continue;
+        const hasNeighbor =
+          (x > 0 && srcData[(y * w + x - 1) * 4 + 3] > 20) ||
+          (x + 1 < w && srcData[(y * w + x + 1) * 4 + 3] > 20) ||
+          (y > 0 && srcData[((y - 1) * w + x) * 4 + 3] > 20) ||
+          (y + 1 < h && srcData[((y + 1) * w + x) * 4 + 3] > 20);
+        if (hasNeighbor) {
+          const i = ((y + 1) * (w + 2) + (x + 1)) * 4;
+          d[i] = 255;
+          d[i + 1] = 255;
+          d[i + 2] = 255;
+          d[i + 3] = 255;
+        }
+      }
+    }
+    octx.putImageData(dstImg, 0, 0);
+    return out;
+  }
+
+  private updateWorldPropPickups(): void {
+    if (!this.playerRig || this.worldPropPickups.length === 0) {
+      this.activeWorldPropId = '';
+      this.worldPropBadge?.setVisible(false);
+      return;
+    }
+    let best: (typeof this.worldPropPickups)[number] | null = null;
+    if (this.weaponHolstered && !this.isPausedByUi) {
+      let bestDist = 56;
+      for (const p of this.worldPropPickups) {
+        if (p.collected) continue;
+        const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, p.x, p.y - 8);
+        if (d < bestDist) {
+          bestDist = d;
+          best = p;
+        }
+      }
+    }
+    this.activeWorldPropId = best ? best.id : '';
+    for (const p of this.worldPropPickups) {
+      const show = Boolean(best && p.id === best.id && !p.collected);
+      p.outline?.setVisible(show);
+    }
+    if (best) {
+      if (!this.worldPropBadge) {
+        this.worldPropBadge = this.add
+          .text(0, 0, '[F]', {
+            fontFamily: 'monospace',
+            fontSize: '10px',
+            fontStyle: 'bold',
+            color: '#0f172a',
+            backgroundColor: '#f8fafc',
+            padding: { x: 3, y: 1 },
+          })
+          .setOrigin(0.5, 1)
+          .setDepth(this.physics.world.bounds.height + 900);
+      }
+      const top = best.sprite.getTopCenter();
+      this.worldPropBadge
+        .setText(best.name)
+        .setPosition(Math.round(top.x), Math.round(top.y - 4))
+        .setVisible(true);
+    } else {
+      this.worldPropBadge?.setVisible(false);
+    }
+  }
+
+  private tryPickupWorldProp(): void {
+    if (!this.weaponHolstered || !this.activeWorldPropId) return;
+    const p = this.worldPropPickups.find((x) => x.id === this.activeWorldPropId && !x.collected);
+    if (!p) return;
+    const store = useGameStore();
+    const dest = store.collectToPocketOrStash(p.defId, 1);
+    if (dest === 'full') {
+      soundEngine.playHit?.(false);
+      this.showRaidPropToast('随身口袋、背包和安全箱都满了');
+      return;
+    }
+    p.collected = true;
+    p.outline?.setVisible(false);
+    p.outline?.destroy();
+    p.outline = undefined;
+    this.worldPropBadge?.setVisible(false);
+    this.tiledOccluders = this.tiledOccluders.filter((o) => o.image !== p.sprite);
+    soundEngine.playHit?.(true);
+    this.tweens.add({
+      targets: p.sprite,
+      y: p.y - 24,
+      scaleX: p.sprite.scaleX * 0.45,
+      scaleY: p.sprite.scaleY * 0.45,
+      alpha: 0,
+      duration: 220,
+      ease: 'Quad.Out',
+      onComplete: () => p.sprite.destroy(),
+    });
+    const destLabel = dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : '安全箱';
+    this.showRaidPropToast(`已拾取 ${p.name} → ${destLabel}`);
+  }
+
+  private showRaidPropToast(text: string): void {
+    const t = this.add
+      .text(this.scale.width / 2, 74, text, {
+        fontFamily: 'sans-serif',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#fef3c7',
+        backgroundColor: '#0f172ae6',
+        padding: { x: 10, y: 5 },
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(9999);
+    this.tweens.add({
+      targets: t,
+      y: 62,
+      alpha: 0,
+      delay: 1100,
+      duration: 380,
+      onComplete: () => t.destroy(),
+    });
+  }
 
   private updateTiledOccluders(delta: number): void {
     if (this.tiledOccluders.length === 0 || !this.playerRig) {
@@ -1189,6 +1366,10 @@ export class RaidScene extends Phaser.Scene {
 
   private loadCustomMap(doc: MapDocument): void {
     this.tiledOccluders = [];
+    this.worldPropPickups = [];
+    this.activeWorldPropId = '';
+    this.worldPropBadge?.destroy();
+    this.worldPropBadge = undefined;
     this.activePortals = [];
     this.portalTransitioning = false;
     this.portalCooldownUntil = this.time.now + 700;
@@ -1283,35 +1464,19 @@ export class RaidScene extends Phaser.Scene {
           // 做法 A：非前景对象层中的每个图块对象独立生成 Y 排序 Sprite + 靠近自动半透明
           const ySortObjs = extractTiledYSortObjects(loaded);
           ySortObjs.forEach((obj, idx) => {
-            // 若该物件已加入「收藏品管理」且未设置 lootable=false，自动生成可拾取的地面收藏品
-            const colDef = matchCollectibleDefByTile(loaded, obj, ITEM_CATALOG);
-            if (colDef) {
-              const boxId = `drop_tiled_${obj.id}_${idx}`;
-              const cx = Math.round(obj.x + obj.width / 2);
-              const cy = Math.round(obj.bottomY - obj.height * 0.25);
-              this.spawnGroundItemSprite(boxId, cx, cy, colDef.name, {
-                uid: `tiled_${obj.id}_${Date.now().toString(36)}`,
-                defId: colDef.id,
-                quantity: 1,
-                gridX: 0,
-                gridY: 0,
-                rotated: false,
-                revealed: true,
-              });
-              return;
-            }
             const objCanvas = renderTiledObjectToCanvas(loaded, obj);
             if (!objCanvas) return;
             const texKey = `__tiled_obj_${obj.id}_${idx}`;
             if (this.textures.exists(texKey)) this.textures.remove(texKey);
             const tex = this.textures.addCanvas(texKey, objCanvas);
             if (!tex) return;
+            const depth = obj.isRoof ? loaded.heightPx + 100 + obj.bottomY * 0.01 : obj.bottomY;
             const img = this.add
               .image(obj.x + obj.width / 2, obj.bottomY, texKey)
               .setOrigin(0.5, 1)
               .setDisplaySize(obj.width, obj.height)
               .setAlpha(obj.opacity)
-              .setDepth(obj.isRoof ? loaded.heightPx + 100 + obj.bottomY * 0.01 : obj.bottomY);
+              .setDepth(depth);
             this.tiledOccluders.push({
               image: img,
               left: obj.x,
@@ -1321,6 +1486,32 @@ export class RaidScene extends Phaser.Scene {
               baseAlpha: obj.opacity,
               isRoof: Boolean(obj.isRoof),
             });
+
+            // 保留原图贴图，不再替换成 loot_bag 物资袋；空手靠近显示白框按 F 直拾
+            const pickupDef = resolveTiledPickup(loaded, obj, `prop_tiled_${obj.gid}`);
+            if (pickupDef) {
+              const oKey = `__outline_tiled_prop_${obj.id}_${idx}`;
+              if (this.textures.exists(oKey)) this.textures.remove(oKey);
+              let outline: Phaser.GameObjects.Image | undefined;
+              if (this.textures.addCanvas(oKey, this.createWhiteOutlineCanvas(objCanvas))) {
+                outline = this.add
+                  .image(obj.x + obj.width / 2, obj.bottomY + 1, oKey)
+                  .setOrigin(0.5, 1)
+                  .setDisplaySize(obj.width + 2, obj.height + 2)
+                  .setDepth(depth + 0.05)
+                  .setVisible(false);
+              }
+              this.worldPropPickups.push({
+                id: `tiled_prop_${obj.id}_${idx}`,
+                defId: pickupDef.id,
+                name: pickupDef.name,
+                x: obj.x + obj.width / 2,
+                y: obj.bottomY,
+                sprite: img,
+                outline,
+                collected: false,
+              });
+            }
           });
 
           const fgTex = this.textures.createCanvas(fgKey, loaded.widthPx, loaded.heightPx);
@@ -1755,7 +1946,49 @@ export class RaidScene extends Phaser.Scene {
     g.fillCircle(ex, ey, 2.5);
   }
 
+  private updateHeadVitalsBar(): void {
+    if (!this.headVitalsGfx || !this.playerRig) return;
+    this.headVitalsGfx.clear();
+
+    const w = 34;
+    const left = Math.round(this.playerRig.x - w / 2);
+    const armY = Math.round(this.playerRig.y - 60);
+    const hpY = armY + 4;
+
+    const maxArm = this.getPlayerArmorMax();
+    const curArm = this.getPlayerArmorCurrent();
+    const armRatio = maxArm > 0 ? Phaser.Math.Clamp(curArm / maxArm, 0, 1) : 0;
+    const hpRatio = this.maxHp > 0 ? Phaser.Math.Clamp(this.hp / this.maxHp, 0, 1) : 0;
+
+    // 外框底（护甲 3px + 间距 1px + 血量 4px）
+    this.headVitalsGfx.fillStyle(0x090d11, 0.88);
+    this.headVitalsGfx.fillRect(left - 1, armY - 1, w + 2, 10);
+
+    // 护甲细条
+    if (maxArm > 0) {
+      this.headVitalsGfx.fillStyle(curArm <= 0 ? 0x450a0a : 0x162230, 0.95);
+      this.headVitalsGfx.fillRect(left, armY, w, 3);
+      if (armRatio > 0) {
+        this.headVitalsGfx.fillStyle(0x38bdf8, 1);
+        this.headVitalsGfx.fillRect(left, armY, Math.max(1, Math.round(w * armRatio)), 3);
+      }
+    } else {
+      this.headVitalsGfx.fillStyle(0x1b2330, 0.65);
+      this.headVitalsGfx.fillRect(left, armY, w, 3);
+    }
+
+    // 血量细条
+    this.headVitalsGfx.fillStyle(0x161b22, 0.95);
+    this.headVitalsGfx.fillRect(left, hpY, w, 4);
+    if (hpRatio > 0) {
+      const hpCol = hpRatio <= 0.33 ? 0xef4444 : hpRatio <= 0.6 ? 0xf59e0b : 0x22c55e;
+      this.headVitalsGfx.fillStyle(hpCol, 1);
+      this.headVitalsGfx.fillRect(left, hpY, Math.max(1, Math.round(w * hpRatio)), 4);
+    }
+  }
+
   private updateHeadAmmoUi(): void {
+    this.updateHeadVitalsBar();
     if (!this.headAmmoText || !this.headReloadRing || !this.playerRig) return;
 
     // 紧贴角色脚下（世界坐标跟随角色，避免地图边缘/镜头偏移时错位到屏幕中央）
@@ -1801,8 +2034,8 @@ export class RaidScene extends Phaser.Scene {
       }
 
       const rx = hx;
-      const ry = this.playerRig.y - 52;
-      const radius = 10;
+      const ry = this.playerRig.y - 76;
+      const radius = 9;
       this.headReloadRing.clear();
       this.headReloadRing.lineStyle(3, 0x101418, 0.92);
       this.headReloadRing.strokeCircle(rx, ry, radius);
@@ -4254,6 +4487,7 @@ export class RaidScene extends Phaser.Scene {
     }
     this.catastrophe?.update(delta);
     this.updateTiledOccluders(delta);
+    this.updateWorldPropPickups();
     this.weatherController?.update(delta, this.playerIndoors);
     this.updatePortals(time);
     if (this.raidEnded) return;
@@ -4406,13 +4640,15 @@ export class RaidScene extends Phaser.Scene {
         tone: reason === 'auto' ? 'warn' : 'info',
       });
     }
-    const targetZoom = holstered ? this.baseCameraZoom * 0.88 : this.baseCameraZoom;
+    const targetZoom = holstered ? this.baseCameraZoom : this.baseCameraZoom * 0.88;
     this.tweens.killTweensOf(this.cameras.main);
     this.tweens.add({
       targets: this.cameras.main,
       zoom: targetZoom,
       duration: 200,
       ease: 'Sine.Out',
+      onUpdate: () => this.syncTodOverlaySize(),
+      onComplete: () => this.syncTodOverlaySize(),
     });
     this.syncHud();
   }
@@ -6566,38 +6802,46 @@ export class RaidScene extends Phaser.Scene {
     dropped: InventoryItem
   ): void {
     const def = getItemDef(dropped.defId);
-    const texKey =
-      def.icon && this.textures.exists(`item_icon:${def.icon}`)
-        ? `item_icon:${def.icon}`
-        : 'loot_bag';
+    const iconKey = def.icon ? `item_icon:${def.icon}` : '';
+    const hasIcon = Boolean(iconKey && this.textures.exists(iconKey));
+    const texKey = hasIcon ? iconKey : 'loot_bag';
     const maxCells = Math.max(def.gridW, def.gridH);
     const targetSize = maxCells >= 3 ? 40 : maxCells === 2 ? 32 : 24;
 
     const itemSprite = this.physics.add.staticImage(dropX, dropY, texKey).setDepth(dropY);
-    const scale = Math.min(
-      targetSize / Math.max(1, itemSprite.width),
-      targetSize / Math.max(1, itemSprite.height)
-    );
-    itemSprite.setScale(scale);
+    const applyScale = () => {
+      const scale = Math.min(
+        targetSize / Math.max(1, itemSprite.width),
+        targetSize / Math.max(1, itemSprite.height)
+      );
+      itemSprite.setScale(scale);
+    };
+    applyScale();
 
+    // 紧贴地面与阴影（去掉半空漂浮起始与弹跳）
     const shadow = this.add
       .ellipse(
         dropX,
-        dropY + Math.max(6, itemSprite.displayHeight * 0.34),
+        dropY + Math.max(4, itemSprite.displayHeight * 0.28),
         Math.max(16, itemSprite.displayWidth * 0.8),
-        8,
+        7,
         0x000000,
-        0.42
+        0.38
       )
       .setDepth(dropY - 1);
 
-    itemSprite.y = dropY - 14;
-    this.tweens.add({
-      targets: itemSprite,
-      y: dropY,
-      duration: 180,
-      ease: 'Bounce.Out',
-    });
+    // 若该物品（如动态场景物件）的 PNG 还没缓存，立即按原图懒加载并替换，避免变成物资袋
+    if (!hasIcon && iconKey && def.icon) {
+      this.load.image(iconKey, def.icon);
+      this.load.once(`filecomplete-image-${iconKey}`, () => {
+        if (!itemSprite.active || !this.textures.exists(iconKey)) return;
+        itemSprite.setTexture(iconKey);
+        applyScale();
+        shadow.setPosition(dropX, dropY + Math.max(4, itemSprite.displayHeight * 0.28));
+        shadow.setDisplaySize(Math.max(16, itemSprite.displayWidth * 0.8), 7);
+      });
+      this.load.start();
+    }
 
     this.containers.push({
       sprite: itemSprite,
@@ -9801,7 +10045,12 @@ export class RaidScene extends Phaser.Scene {
         if (nearDoor) {
           return `[E] ${nearDoor.isOpen ? '关闭' : '打开'}${nearDoor.kind === 'iron' ? '铁门' : '木门'}`;
         }
-        return crateLabel ? `[E] 搜刮 ${crateLabel}` : null;
+        if (crateLabel) return `[E] 搜刮 ${crateLabel}`;
+        if (this.activeWorldPropId) {
+          const wp = this.worldPropPickups.find((p) => p.id === this.activeWorldPropId && !p.collected);
+          if (wp) return `[F] 拾取 ${wp.name}`;
+        }
+        return null;
       })(),
       extractProgress: Math.min(1, this.extractTimerMs / EXTRACT_DURATION_MS),
       isExtracting: inZone,

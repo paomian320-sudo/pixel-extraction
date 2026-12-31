@@ -1312,8 +1312,8 @@ function addItemToGrid(
     return true;
   }
 
-  function dropEquippedSlot(slot: EquipSlot): boolean {
-    if (!inRaid.value) return false;
+  function dropEquippedSlot(slot: EquipSlot, allowOutsideRaid = false): boolean {
+    if (!inRaid.value && !allowOutsideRaid) return false;
     const prevId = loadout.value[slot];
     if (!prevId) return false;
 
@@ -2099,13 +2099,13 @@ function addItemToGrid(
     }
   }
 
-  function dropCarriedItem(uid: string): void {
+  function dropCarriedItem(uid: string, allowOutsideRaid = false): void {
     for (const list of [pockets.value, raidBackpack.value, safeBox.value]) {
       const idx = list.findIndex((i) => i.uid === uid);
       if (idx !== -1) {
         const [removed] = list.splice(idx, 1);
-        if (list === safeBox.value) saveProfile();
-        if (inRaid.value && removed) {
+        if (list === safeBox.value || allowOutsideRaid) saveProfile();
+        if ((inRaid.value || allowOutsideRaid) && removed) {
           eventBus.emit('player:drop-item', { item: { ...removed, revealed: true } });
         }
         return;

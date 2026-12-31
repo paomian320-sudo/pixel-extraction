@@ -88,12 +88,9 @@ class SoundEngine {
     } else if (weaponId === 'weapon_ar' || weaponId === 'weapon_rifle' || weaponId === 'weapon_m4a1') {
       this.playNoise(0.11, 2400, 0.22);
       this.playTone(220, 65, 0.08, 'square', 0.12);
-    } else if (weaponId === 'weapon_smg' || weaponId === 'weapon_rhino') {
+    } else if (weaponId === 'weapon_smg' || weaponId === 'weapon_rhino' || weaponId === 'weapon_vector') {
       this.playNoise(0.08, 3000, 0.18);
       this.playTone(280, 90, 0.06, 'triangle', 0.1);
-    } else if (weaponId === 'weapon_slingshot') {
-      this.playNoise(0.05, 1400, 0.1);
-      this.playTone(320, 140, 0.07, 'sine', 0.09);
     } else {
       this.playNoise(0.09, 2200, 0.18);
       this.playTone(240, 75, 0.07, 'triangle', 0.12);

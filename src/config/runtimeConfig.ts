@@ -208,6 +208,7 @@ export function applyRuntimeConfigBundle(bundle: Partial<RuntimeConfigBundle>): 
       if (
         ITEM_CATALOG[id].category === 'valuable' &&
         !id.startsWith('collectible_') &&
+        !id.startsWith('prop_') &&
         !(id in bundle.collectibles)
       ) {
         delete ITEM_CATALOG[id];

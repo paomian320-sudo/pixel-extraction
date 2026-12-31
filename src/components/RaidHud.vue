@@ -249,8 +249,20 @@ const hpRatio = computed(() =>
   store.hud.maxHp > 0 ? Math.max(0, Math.min(1, store.hud.hp / store.hud.maxHp)) : 0
 );
 const isLowHp = computed(() => hpRatio.value <= 0.33);
+const hpStateClass = computed(() => {
+  if (hpRatio.value <= 0.33) return 'critical';
+  if (hpRatio.value <= 0.6) return 'warn';
+  return 'healthy';
+});
 const armorRatio = computed(() =>
   store.hud.maxArmor > 0 ? Math.max(0, Math.min(1, store.hud.armor / store.hud.maxArmor)) : 0
+);
+const isArmorBroken = computed(() => store.hud.maxArmor > 0 && store.hud.armor <= 0);
+const armorTierColor = computed(() =>
+  store.hud.armorLevel > 0 ? getBulletTierHex(store.hud.armorLevel) : '#64748b'
+);
+const staminaRatio = computed(() =>
+  store.hud.maxStamina > 0 ? Math.max(0, Math.min(1, store.hud.stamina / store.hud.maxStamina)) : 0
 );
 
 /** 生成 3 段式生命条每段填充百分比（0~100） */
@@ -260,18 +272,6 @@ function segmentFill(ratio: number, segIndex: number, totalSegs: number): number
   if (ratio <= start) return 0;
   if (ratio >= start + segSpan) return 100;
   return Math.round(((ratio - start) / segSpan) * 100);
-}
-
-/** 计算全境封锁威胁雷达的红色扇形路径 */
-function threatWedgePath(cx: number, cy: number, angleRad: number, radius = 30): string {
-  const halfSpread = 0.36; // ~41° 扇形警告区
-  const a1 = angleRad - halfSpread;
-  const a2 = angleRad + halfSpread;
-  const x1 = cx + Math.cos(a1) * radius;
-  const y1 = cy + Math.sin(a1) * radius;
-  const x2 = cx + Math.cos(a2) * radius;
-  const y2 = cy + Math.sin(a2) * radius;
-  return `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${radius} ${radius} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
 }
 
 function drawCrosshairFrame(): void {
@@ -412,81 +412,6 @@ async function onToggleFullscreen(): Promise<void> {
     <div v-if="isLowHp" class="low-hp-vignette"></div>
     <canvas ref="crosshairCanvas" class="crosshair-canvas"></canvas>
 
-    <!-- 左上：全境封锁风 ISAC 威胁雷达 -->
-    <div class="radar-panel">
-      <div class="radar-head">
-        <span class="isac-dot"></span>
-        <span>ISAC 威胁雷达</span>
-        <span v-if="(store.hud.alertEnemyCount ?? 0) > 0" class="threat-count">
-          敌情 {{ store.hud.alertEnemyCount }}
-        </span>
-      </div>
-      <div class="radar-wrap">
-        <svg class="mm-svg" viewBox="0 0 240 160">
-          <rect x="0" y="0" width="240" height="160" fill="#090d11" />
-          <!-- 雷达网格 -->
-          <line x1="120" y1="0" x2="120" y2="160" stroke="#16202a" stroke-width="1" />
-          <line x1="0" y1="80" x2="240" y2="80" stroke="#16202a" stroke-width="1" />
-          <!-- 建筑物 -->
-          <rect
-            v-for="(b, idx) in store.hud.buildings || []"
-            :key="`b_${idx}`"
-            :x="(b.x / store.hud.worldW) * 240"
-            :y="(b.y / store.hud.worldH) * 160"
-            :width="Math.max(4, (b.w / store.hud.worldW) * 240)"
-            :height="Math.max(4, (b.h / store.hud.worldH) * 160)"
-            fill="#1e2730"
-            stroke="#33414f"
-          />
-          <!-- 红色威胁扇区（全境封锁经典 Threat Wedge） -->
-          <path
-            v-for="(ang, idx) in store.hud.threatAngles || []"
-            :key="`tw_${idx}`"
-            :d="
-              threatWedgePath(
-                (store.hud.playerX / store.hud.worldW) * 240,
-                (store.hud.playerY / store.hud.worldH) * 160,
-                ang,
-                28
-              )
-            "
-            fill="rgba(255, 59, 48, 0.34)"
-            stroke="rgba(255, 82, 72, 0.7)"
-            stroke-width="1"
-          />
-          <!-- 撤离信标 -->
-          <circle
-            v-for="(ez, idx) in store.hud.extractZones"
-            :key="idx"
-            :cx="(ez.x / store.hud.worldW) * 240"
-            :cy="(ez.y / store.hud.worldH) * 160"
-            r="7"
-            fill="rgba(46, 204, 113, 0.3)"
-            stroke="#2ecc71"
-            stroke-width="1.5"
-          />
-          <!-- 枪声红点 -->
-          <circle
-            v-for="(p, idx) in store.hud.shotPings"
-            :key="`p_${idx}`"
-            :cx="(p.x / store.hud.worldW) * 240"
-            :cy="(p.y / store.hud.worldH) * 160"
-            r="3.2"
-            fill="#ff595e"
-          />
-          <!-- 玩家全境橙坐标点 -->
-          <circle
-            :cx="(store.hud.playerX / store.hud.worldW) * 240"
-            :cy="(store.hud.playerY / store.hud.worldH) * 160"
-            r="4.2"
-            fill="#ff8c1a"
-            stroke="#fff"
-            stroke-width="1.2"
-          />
-        </svg>
-      </div>
-    </div>
-
     <!-- 中上：撤离连接进度（已移除 ISAC 提醒播报条） -->
     <div v-if="store.hud.isExtracting" class="top-center-stack">
       <div class="extract-banner">
@@ -517,55 +442,71 @@ async function onToggleFullscreen(): Promise<void> {
       </div>
     </div>
 
-    <!-- 交互提示：全境橙斜角框 -->
-    <div v-if="store.hud.interactPrompt && !store.inventoryOpen" class="interact-prompt">
-      {{ store.hud.interactPrompt }}
-    </div>
+    <!-- 左上：像素风干员血甲状态卡 -->
+    <div class="player-status-card" :class="{ critical: isLowHp }">
+      <div
+        class="psc-badge"
+        :class="{ broken: isArmorBroken, unarmored: store.hud.armorLevel <= 0 }"
+        :style="{ borderColor: armorTierColor }"
+        :title="store.hud.armorLevel > 0 ? `Lv${store.hud.armorLevel} 护甲` : '未装备护甲'"
+      >
+        <svg class="psc-shield" viewBox="0 0 12 12" shape-rendering="crispEdges">
+          <path
+            d="M2 1h8v4h-1v2h-1v2h-1v1h-2v-1h-1v-2h-1v-2h-1z"
+            :fill="isArmorBroken ? '#7f1d1d' : armorTierColor"
+          />
+          <path d="M3 2h2v3h-1v-2h-1z" fill="rgba(255,255,255,0.35)" />
+        </svg>
+        <span class="psc-lv" :style="{ color: armorTierColor }">
+          {{ store.hud.armorLevel > 0 ? `LV${store.hud.armorLevel}` : '--' }}
+        </span>
+      </div>
 
-    <!-- 中下：全境封锁1经典 分段护甲 + 三段生命条 + 耐力 + 斜角快捷栏 -->
-    <div class="bottom-center-hud">
-      <div class="div-vitals">
-        <!-- 5段冰蓝护甲条 -->
-        <div class="vital-line">
-          <span class="v-tag arm">{{ store.hud.armorLevel > 0 ? `LV${store.hud.armorLevel}` : 'ARM' }}</span>
-          <div class="seg-row">
-            <div v-for="idx in 5" :key="`a_${idx}`" class="seg-cell">
+      <div class="psc-bars">
+        <!-- 护甲分段条 -->
+        <div class="psc-row">
+          <div class="psc-arm-track" :class="{ broken: isArmorBroken }">
+            <div v-for="idx in 5" :key="`a_${idx}`" class="psc-arm-cell">
               <div
-                class="seg-fill arm"
+                class="psc-arm-fill"
                 :style="{ width: `${segmentFill(armorRatio, idx - 1, 5)}%` }"
               ></div>
             </div>
           </div>
-          <span class="v-num">{{ store.hud.armor }}</span>
+          <span class="psc-num arm" :class="{ broken: isArmorBroken }">
+            {{ store.hud.maxArmor > 0 ? `${store.hud.armor}/${store.hud.maxArmor}` : '0/0' }}
+          </span>
         </div>
 
-        <!-- 3段生命条（全境封锁标志性3格） -->
-        <div class="vital-line">
-          <span class="v-tag hp" :class="{ critical: isLowHp }">HP</span>
-          <div class="seg-row">
-            <div v-for="idx in 3" :key="`h_${idx}`" class="seg-cell hp-cell">
-              <div
-                class="seg-fill hp"
-                :class="{ critical: isLowHp }"
-                :style="{ width: `${segmentFill(hpRatio, idx - 1, 3)}%` }"
-              ></div>
-            </div>
-          </div>
-          <span class="v-num" :class="{ critical: isLowHp }">{{ store.hud.hp }}</span>
-        </div>
-
-        <!-- 耐力细条 -->
-        <div class="vital-line stm-line">
-          <span class="v-tag stm">STM</span>
-          <div class="stm-track">
+        <!-- 生命条（含白色延迟扣血残影） -->
+        <div class="psc-row">
+          <div class="psc-hp-track">
+            <div class="psc-hp-trail" :style="{ width: `${hpRatio * 100}%` }"></div>
             <div
-              class="stm-fill"
-              :style="{ width: `${(store.hud.stamina / store.hud.maxStamina) * 100}%` }"
+              class="psc-hp-fill"
+              :class="hpStateClass"
+              :style="{ width: `${hpRatio * 100}%` }"
             ></div>
           </div>
-          <span class="v-num">{{ store.hud.stamina }}</span>
+          <span class="psc-num hp" :class="hpStateClass">
+            {{ store.hud.hp }}/{{ store.hud.maxHp }}
+          </span>
+        </div>
+
+        <!-- 耐力极细条 -->
+        <div class="psc-stm-track">
+          <div class="psc-stm-fill" :style="{ width: `${staminaRatio * 100}%` }"></div>
         </div>
       </div>
+    </div>
+
+    <!-- 交互提示：像素硬描边框 -->
+    <div v-if="store.hud.interactPrompt && !store.hud.interactPrompt.startsWith('[F] 拾取 ') && !store.inventoryOpen" class="interact-prompt">
+      {{ store.hud.interactPrompt }}
+    </div>
+
+    <!-- 中下：快捷栏 -->
+    <div class="bottom-center-hud">
 
       <div class="quickbar">
         <button
@@ -962,51 +903,6 @@ async function onToggleFullscreen(): Promise<void> {
   z-index: 25;
 }
 
-/* 左上：ISAC 威胁雷达 */
-.radar-panel {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  background: rgba(10, 14, 18, 0.84);
-  border: 1px solid rgba(255, 140, 26, 0.45);
-  border-left: 3px solid #ff8c1a;
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-  padding: 6px 8px 8px;
-}
-.radar-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #ff9f40;
-  margin-bottom: 5px;
-}
-.isac-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ff8c1a;
-  box-shadow: 0 0 8px #ff8c1a;
-}
-.threat-count {
-  margin-left: auto;
-  padding: 1px 5px;
-  background: rgba(255, 59, 48, 0.25);
-  border: 1px solid rgba(255, 59, 48, 0.65);
-  color: #ff6b6b;
-  border-radius: 2px;
-}
-.radar-wrap {
-  border: 1px solid #24303c;
-}
-.mm-svg {
-  width: 192px;
-  height: 128px;
-  display: block;
-}
-
 /* 中上：ISAC 播报条 */
 .top-center-stack {
   position: absolute;
@@ -1135,20 +1031,164 @@ async function onToggleFullscreen(): Promise<void> {
 
 .interact-prompt {
   position: absolute;
-  bottom: 148px;
+  bottom: 72px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(12, 16, 20, 0.92);
-  border: 1px solid #ff8c1a;
-  border-left: 3px solid #ff8c1a;
-  color: #ff9f40;
-  padding: 6px 16px;
-  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  background: #141921;
+  border: 2px solid #f59e0b;
+  box-shadow: 3px 3px 0 #07090d;
+  color: #fde68a;
+  padding: 5px 14px;
   font-size: 13px;
   font-weight: 800;
 }
 
-/* 中下：分段血甲条 + 快捷栏 */
+/* 左上：像素风干员血甲状态卡 */
+.player-status-card {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 268px;
+  padding: 7px 9px;
+  background: rgba(16, 20, 27, 0.92);
+  border: 2px solid #394657;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 3px 3px 0 #07090d;
+  z-index: 36;
+}
+.player-status-card.critical {
+  border-color: #dc2626;
+}
+.psc-badge {
+  width: 36px;
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: #0d1117;
+  border: 2px solid #475569;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.psc-badge.broken {
+  background: rgba(127, 29, 29, 0.35);
+}
+.psc-badge.unarmored {
+  opacity: 0.72;
+}
+.psc-shield {
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+.psc-lv {
+  font-family: monospace;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+}
+.psc-bars {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.psc-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.psc-arm-track {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+  height: 7px;
+  padding: 1px;
+  background: #0b0e14;
+  border: 1px solid #2b3646;
+}
+.psc-arm-track.broken {
+  border-color: #991b1b;
+  background: rgba(127, 29, 29, 0.25);
+}
+.psc-arm-cell {
+  flex: 1;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.psc-arm-fill {
+  height: 100%;
+  background: #38bdf8;
+  transition: width 0.12s linear;
+}
+.psc-hp-track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  background: #0b0e14;
+  border: 1px solid #2b3646;
+  overflow: hidden;
+}
+.psc-hp-trail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: #f8fafc;
+  transition: width 0.45s ease-out;
+}
+.psc-hp-fill {
+  position: relative;
+  height: 100%;
+  transition: width 0.1s linear, background-color 0.2s;
+}
+.psc-hp-fill.healthy {
+  background: #22c55e;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+.psc-hp-fill.warn {
+  background: #f59e0b;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22);
+}
+.psc-hp-fill.critical {
+  background: #ef4444;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.2);
+}
+.psc-num {
+  width: 52px;
+  flex-shrink: 0;
+  text-align: right;
+  font-family: monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #e2e8f0;
+  line-height: 1;
+}
+.psc-num.arm { color: #7dd3fc; }
+.psc-num.arm.broken { color: #f87171; }
+.psc-num.hp.healthy { color: #bbf7d0; }
+.psc-num.hp.warn { color: #fde68a; }
+.psc-num.hp.critical { color: #fca5a5; }
+.psc-stm-track {
+  height: 3px;
+  margin-right: 58px;
+  background: #0b0e14;
+  border: 1px solid #242e3b;
+  overflow: hidden;
+}
+.psc-stm-fill {
+  height: 100%;
+  background: #eab308;
+  transition: width 0.08s linear;
+}
+
+/* 中下：快捷栏 */
 .bottom-center-hud {
   position: absolute;
   bottom: 14px;
@@ -1157,84 +1197,8 @@ async function onToggleFullscreen(): Promise<void> {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   z-index: 36;
-}
-.div-vitals {
-  width: 310px;
-  background: rgba(10, 14, 18, 0.84);
-  border: 1px solid rgba(255, 140, 26, 0.38);
-  border-left: 3px solid #ff8c1a;
-  padding: 7px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-}
-.vital-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.v-tag {
-  width: 28px;
-  font-family: monospace;
-  font-size: 10px;
-  font-weight: 800;
-  color: #9bb0c4;
-}
-.v-tag.arm { color: #38bdf8; }
-.v-tag.hp { color: #ff9f40; }
-.v-tag.hp.critical,
-.v-num.critical {
-  color: #ff4d4f;
-}
-.seg-row {
-  flex: 1;
-  display: flex;
-  gap: 3px;
-}
-.seg-cell {
-  flex: 1;
-  height: 7px;
-  background: rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-}
-.seg-cell.hp-cell {
-  height: 10px;
-}
-.seg-fill {
-  height: 100%;
-  transition: width 0.1s linear;
-}
-.seg-fill.arm {
-  background: #38bdf8;
-  box-shadow: 0 0 6px rgba(56, 189, 248, 0.5);
-}
-.seg-fill.hp {
-  background: linear-gradient(90deg, #f3f6fa, #ff9f40);
-}
-.seg-fill.hp.critical {
-  background: #ff3b30;
-  box-shadow: 0 0 8px rgba(255, 59, 48, 0.75);
-}
-.stm-track {
-  flex: 1;
-  height: 4px;
-  background: rgba(255, 255, 255, 0.08);
-}
-.stm-fill {
-  height: 100%;
-  background: #5ef29d;
-  transition: width 0.1s linear;
-}
-.v-num {
-  width: 30px;
-  text-align: right;
-  font-family: monospace;
-  font-size: 11px;
-  font-weight: 800;
-  color: #e4ebf2;
 }
 
 .quickbar {
@@ -1745,31 +1709,6 @@ async function onToggleFullscreen(): Promise<void> {
     padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
-  /* 左上：ISAC 威胁雷达（手机端再缩一档） */
-  .radar-panel {
-    top: max(6px, env(safe-area-inset-top));
-    left: max(8px, env(safe-area-inset-left));
-    padding: 2px 4px 3px;
-    border-left-width: 2px;
-  }
-  .radar-head {
-    gap: 4px;
-    font-size: 8px;
-    letter-spacing: 0.04em;
-    margin-bottom: 2px;
-  }
-  .isac-dot {
-    width: 4px;
-    height: 4px;
-  }
-  .threat-count {
-    padding: 0 3px;
-    font-size: 8px;
-  }
-  .mm-svg {
-    width: 90px;
-    height: 60px;
-  }
   /* 右上：全屏 / 音效 / 随身物资 */
   .top-right {
     top: max(6px, env(safe-area-inset-top));
@@ -1787,39 +1726,46 @@ async function onToggleFullscreen(): Promise<void> {
   .bag-key {
     display: none;
   }
-  /* 中下：血甲耐力 + 武器/技能快捷栏 */
+  /* 左上：像素血甲卡（手机端紧凑适配） */
+  .player-status-card {
+    top: max(6px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    width: 186px;
+    gap: 6px;
+    padding: 4px 6px;
+  }
+  .psc-badge {
+    width: 26px;
+    height: 28px;
+  }
+  .psc-shield {
+    width: 12px;
+    height: 12px;
+  }
+  .psc-lv {
+    font-size: 7px;
+  }
+  .psc-bars {
+    gap: 2px;
+  }
+  .psc-arm-track {
+    height: 5px;
+  }
+  .psc-hp-track {
+    height: 8px;
+  }
+  .psc-num {
+    width: 38px;
+    font-size: 8px;
+  }
+  .psc-stm-track {
+    height: 2px;
+    margin-right: 44px;
+  }
+  /* 中下：快捷栏 */
   .bottom-center-hud {
     bottom: max(4px, env(safe-area-inset-bottom));
     gap: 2px;
-  }
-  .div-vitals {
-    width: 158px;
-    padding: 3px 5px;
-    gap: 2px;
-    border-left-width: 2px;
-  }
-  .vital-line {
-    gap: 4px;
-  }
-  .v-tag {
-    width: 22px;
-    font-size: 8px;
-  }
-  .v-num {
-    width: 24px;
-    font-size: 8px;
-  }
-  .seg-row {
-    gap: 2px;
-  }
-  .seg-cell {
-    height: 5px;
-  }
-  .seg-cell.hp-cell {
-    height: 7px;
-  }
-  .stm-track {
-    height: 3px;
   }
   .quickbar {
     gap: 4px;
@@ -1874,11 +1820,11 @@ async function onToggleFullscreen(): Promise<void> {
     padding: 6px 9px;
     font-size: 10px;
   }
-  /* 左侧：战斗日志（紧贴缩小后的雷达下方） */
+  /* 左侧：战斗日志（紧贴缩小后的血甲状态卡下方） */
   .combat-log-panel {
     left: max(8px, env(safe-area-inset-left));
     bottom: auto;
-    top: max(96px, calc(env(safe-area-inset-top) + 90px));
+    top: max(56px, calc(env(safe-area-inset-top) + 50px));
     width: 126px;
     gap: 2px;
     padding: 3px 5px;
@@ -1936,17 +1882,10 @@ async function onToggleFullscreen(): Promise<void> {
   .quickbar .med-slot {
     display: none;
   }
-  /* 主武器（上）/ 近战（下）竖排在状态框右侧 */
+  /* 武器与收枪按钮保留在底部一行 */
   .weapon-slot {
-    position: absolute;
-    left: calc(100% + 5px);
+    position: static;
     white-space: nowrap;
-  }
-  .weapon-main {
-    top: 0;
-  }
-  .weapon-knife {
-    top: 24px;
   }
   /* 移动端隐藏屏幕中央固定的重复弹药文字，统一使用跟随角色脚下的世界坐标弹药数 */
   .ammo-box {
