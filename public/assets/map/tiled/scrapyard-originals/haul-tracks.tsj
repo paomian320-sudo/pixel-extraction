@@ -1,0 +1,13 @@
+{
+ "type": "tileset",
+ "name": "装卸车道胎印",
+ "tilewidth": 32,
+ "tileheight": 32,
+ "tilecount": 144,
+ "columns": 12,
+ "image": "haul-tracks.png",
+ "imagewidth": 384,
+ "imageheight": 384,
+ "margin": 0,
+ "spacing": 0
+}

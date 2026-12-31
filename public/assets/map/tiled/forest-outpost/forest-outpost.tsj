@@ -5,7 +5,7 @@
  "objectalignment": "bottomleft",
  "tilewidth": 384,
  "tileheight": 416,
- "tilecount": 78,
+ "tilecount": 79,
  "columns": 0,
  "tiles": [
   {
@@ -475,6 +475,12 @@
    "image": "art/ME_Singles_Camping_32x32_Pier_Crates_2.png",
    "imagewidth": 32,
    "imageheight": 32
+  },
+  {
+   "id": 78,
+   "image": "../../modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Sandbag_Vertical_Single.png",
+   "imagewidth": 32,
+   "imageheight": 64
   }
  ]
 }

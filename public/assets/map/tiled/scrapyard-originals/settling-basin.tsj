@@ -1,0 +1,13 @@
+{
+ "type": "tileset",
+ "name": "沉淀池",
+ "tilewidth": 32,
+ "tileheight": 32,
+ "tilecount": 280,
+ "columns": 20,
+ "image": "settling-basin.png",
+ "imagewidth": 640,
+ "imageheight": 448,
+ "margin": 0,
+ "spacing": 0
+}

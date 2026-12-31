@@ -1,0 +1,257 @@
+{
+ "type": "tileset",
+ "name": "拆解厂设施",
+ "columns": 0,
+ "tilecount": 41,
+ "tilewidth": 768,
+ "tileheight": 480,
+ "tiles": [
+  {
+   "id": 0,
+   "image": "factory-roof.png",
+   "imagewidth": 768,
+   "imageheight": 480
+  },
+  {
+   "id": 1,
+   "image": "../../modern_exteriors/6_Garage_Sales_Singles_32x32/ME_Singles_Garage_Sales_32x32_Table_1.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 2,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Tool_Box_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 3,
+   "image": "../../modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_Shelf_Empty_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 4,
+   "image": "../../modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_Chair_1.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 5,
+   "image": "dispatch-desk.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 6,
+   "image": "档案柜.png",
+   "imagewidth": 46,
+   "imageheight": 68
+  },
+  {
+   "id": 7,
+   "image": "办公室打印机.png",
+   "imagewidth": 52,
+   "imageheight": 26
+  },
+  {
+   "id": 8,
+   "image": "排班白板.png",
+   "imagewidth": 60,
+   "imageheight": 46
+  },
+  {
+   "id": 9,
+   "image": "墙面公告.png",
+   "imagewidth": 48,
+   "imageheight": 40
+  },
+  {
+   "id": 10,
+   "image": "备件分类柜.png",
+   "imagewidth": 60,
+   "imageheight": 60
+  },
+  {
+   "id": 11,
+   "image": "收音终端.png",
+   "imagewidth": 50,
+   "imageheight": 40
+  },
+  {
+   "id": 12,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Bucket_2.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 13,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Tool_Box_2.png",
+   "imagewidth": 64,
+   "imageheight": 96
+  },
+  {
+   "id": 14,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Helmet_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 15,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Tool_Box_3.png",
+   "imagewidth": 64,
+   "imageheight": 96
+  },
+  {
+   "id": 16,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Cone_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 17,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Cone_2.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 18,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Lantern_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 19,
+   "image": "../../modern_exteriors/8_Worksite_Singles_32x32/ME_Singles_Worksite_32x32_Bucket_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 20,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Rock_2.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 21,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Cut_Wood_1.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 22,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_1.png",
+   "imagewidth": 128,
+   "imageheight": 128
+  },
+  {
+   "id": 23,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_2.png",
+   "imagewidth": 128,
+   "imageheight": 128
+  },
+  {
+   "id": 24,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tree_25.png",
+   "imagewidth": 128,
+   "imageheight": 128
+  },
+  {
+   "id": 25,
+   "image": "../../modern_exteriors/10_Vehicles_Singles_32x32/ME_Singles_Vehicles_32x32_Camper_Right_1.png",
+   "imagewidth": 192,
+   "imageheight": 128
+  },
+  {
+   "id": 26,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Tiny_Table_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 27,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Chair_1.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 28,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Chair_3.png",
+   "imagewidth": 32,
+   "imageheight": 64
+  },
+  {
+   "id": 29,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Fishing_Spot_1.png",
+   "imagewidth": 64,
+   "imageheight": 128
+  },
+  {
+   "id": 30,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Backpack_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 31,
+   "image": "camper-awning.png",
+   "imagewidth": 116,
+   "imageheight": 53
+  },
+  {
+   "id": 32,
+   "image": "watchman-roof.png",
+   "imagewidth": 384,
+   "imageheight": 288
+  },
+  {
+   "id": 33,
+   "image": "../../modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Bed_1_Side.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 34,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Bucket_1.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 35,
+   "image": "watchman-sink.png",
+   "imagewidth": 32,
+   "imageheight": 32
+  },
+  {
+   "id": 36,
+   "image": "watchman-stove.png",
+   "imagewidth": 47,
+   "imageheight": 38
+  },
+  {
+   "id": 37,
+   "image": "../../modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Military_Tent_Locker_1.png",
+   "imagewidth": 64,
+   "imageheight": 64
+  },
+  {
+   "id": 38,
+   "image": "watchman-laundry.png",
+   "imagewidth": 91,
+   "imageheight": 48
+  },
+  {
+   "id": 39,
+   "image": "../../modern_exteriors/10_Vehicles_Singles_32x32/ME_Singles_Vehicles_32x32_Car_Right_7.png",
+   "imagewidth": 160,
+   "imageheight": 96
+  },
+  {
+   "id": 40,
+   "image": "../../modern_exteriors/23_MIlitary_Base_Singles_32x32/23_MIlitary_Base_32x32_Sandbag_Horizontal_Single.png",
+   "imagewidth": 64,
+   "imageheight": 32
+  }
+ ],
+ "objectalignment": "bottomleft"
+}

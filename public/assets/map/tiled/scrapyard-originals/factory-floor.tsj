@@ -1,0 +1,13 @@
+{
+ "type": "tileset",
+ "name": "拆解厂室内",
+ "tilewidth": 32,
+ "tileheight": 32,
+ "tilecount": 360,
+ "columns": 24,
+ "image": "factory-floor.png",
+ "imagewidth": 768,
+ "imageheight": 480,
+ "margin": 0,
+ "spacing": 0
+}

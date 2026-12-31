@@ -1,0 +1,13 @@
+{
+ "type": "tileset",
+ "name": "守夜人棚屋",
+ "tilewidth": 32,
+ "tileheight": 32,
+ "tilecount": 108,
+ "columns": 12,
+ "image": "watchman-floor.png",
+ "imagewidth": 384,
+ "imageheight": 288,
+ "margin": 0,
+ "spacing": 0
+}
