@@ -7,6 +7,7 @@ import { TIME_OF_DAY_ORDER, TIME_OF_DAY_PRESETS, type TimeOfDayId } from '@/game
 const props = defineProps<{
   open: boolean;
   inSquad?: boolean;
+  isHost?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -20,7 +21,8 @@ const tiledLoading = ref(false);
 const tiledError = ref('');
 
 async function selectStandaloneTiled(): Promise<void> {
-  if (props.inSquad || tiledLoading.value) return;
+  if (tiledLoading.value) return;
+  if (props.inSquad && props.isHost === false) return;
   const def = STANDALONE_TILED_MAPS.find((m) => m.id === selectedTiledId.value);
   if (!def) return;
   tiledLoading.value = true;
@@ -48,15 +50,16 @@ async function selectStandaloneTiled(): Promise<void> {
         <button class="close-btn" @click="emit('close')">✕</button>
       </div>
 
-      <section class="mode-card tiled-card" :class="{ 'squad-disabled': inSquad }">
+      <section class="mode-card tiled-card" :class="{ 'squad-disabled': inSquad && isHost === false }">
         <div class="mode-badge tiled-badge">DIMENSION RIFT // 搜打撤副本</div>
         <p class="mode-desc">
-          选择要穿越的目标世界与时段光影。搜刮物资并活着抵达撤离点即可带回安全屋（战局内按 <kbd>F8</kbd> 可随时切换时段）。
+          <template v-if="selectedTiledId === 'tideway'">单人练习或双人对决。每 12 秒两岸各出三只怪物，护送己方兵线攻破敌方水晶。联机中击败对手也可获胜。</template>
+          <template v-else>选择要穿越的目标世界与时段光影。搜刮物资并活着抵达撤离点即可带回安全屋（战局内按 <kbd>F8</kbd> 可随时切换时段）。</template>
         </p>
 
         <label class="map-picker">
           <span>目标位面</span>
-          <select v-model="selectedTiledId" :disabled="inSquad || tiledLoading">
+          <select v-model="selectedTiledId" :disabled="(inSquad && isHost === false) || tiledLoading">
             <option v-for="m in STANDALONE_TILED_MAPS" :key="m.id" :value="m.id">
               {{ m.label }}（{{ m.cols }}×{{ m.rows }}）— {{ m.desc }}
             </option>
@@ -72,7 +75,7 @@ async function selectStandaloneTiled(): Promise<void> {
               type="button"
               class="tod-btn"
               :class="{ active: selectedTimeOfDay === tid }"
-              :disabled="inSquad || tiledLoading"
+              :disabled="(inSquad && isHost === false) || tiledLoading"
               @click="selectedTimeOfDay = tid"
             >
               {{ TIME_OF_DAY_PRESETS[tid].label.split(' · ')[0] }}
@@ -81,8 +84,16 @@ async function selectStandaloneTiled(): Promise<void> {
         </div>
 
         <p v-if="tiledError" class="map-error" role="alert">{{ tiledError }}</p>
-        <button class="tiled-deploy" :disabled="inSquad || tiledLoading" @click="selectStandaloneTiled">
-          {{ inSquad ? '请先退出小队房间后进入位面副本' : tiledLoading ? '正在开启裂隙...' : '穿越进入 →' }}
+        <button class="tiled-deploy" :disabled="(inSquad && isHost === false) || tiledLoading" @click="selectStandaloneTiled">
+          {{
+            inSquad && isHost === false
+              ? '等待队长开启位面副本...'
+              : tiledLoading
+                ? '正在开启裂隙...'
+                : inSquad
+                  ? '小队穿越进入 →'
+                  : '穿越进入 →'
+          }}
         </button>
       </section>
     </div>

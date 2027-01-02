@@ -82,14 +82,21 @@ export interface StandaloneTiledMapDef {
   rows: number;
 }
 
-/** 所有可直接选关进局的独立 Tiled 小图（位于 public/assets/map/tiled/） */
+/** 当前开放可直接选关进局的独立 Tiled 地图（位于 public/assets/map/tiled/） */
 export const STANDALONE_TILED_MAPS: StandaloneTiledMapDef[] = [
   { id: 'scrapyard', label: '废车拆解场', desc: '从西南林道进入中央废车场，穿过后方厂房抵达货运撤离院', url: '/assets/map/tiled/scrapyard-originals/scrapyard.tmj', cols: 80, rows: 52 },
+  { id: 'tideway', label: '双晶潮桥', desc: '单路对决，护送己方怪物击破对岸水晶', url: '/assets/map/tiled/tideway/tideway.tmj', cols: 56, rows: 24 },
+  { id: 'wave-test-arena', label: '波次测试场（无尽刷怪 · 大图）', desc: '测试专用（80×52，约11倍规模）：含废车场掩体与空气墙，从低级怪缓慢递增至精英与 BOSS，击杀必掉子弹和给养', url: '/assets/map/tiled/scrapyard-originals/scrapyard.tmj', cols: 80, rows: 52 },
+];
+
+/** 暂时隐藏的独立 Tiled 地图（保留配置，随时可移回上方列表重新开放） */
+export const HIDDEN_TILED_MAPS: StandaloneTiledMapDef[] = [
   { id: 'urban-worksite', label: '城市工地', desc: '施工路障与工地掩体区', url: '/assets/map/tiled/urban-worksite/urban-worksite.tmj', cols: 25, rows: 19 },
   { id: 'graffiti-metro', label: '涂鸦地铁站', desc: '大型废弃列车与站台掩体', url: '/assets/map/tiled/graffiti-metro/graffiti-metro.tmj', cols: 37, rows: 26 },
   { id: 'canal-hardware-district', label: '运河五金街区', desc: '大型多建筑街道与河道商业区', url: '/assets/map/tiled/canal-hardware-district/canal-hardware-district.tmj', cols: 47, rows: 42 },
   { id: 'shopping-center', label: '购物中心', desc: '停车场与大型商业建筑立面', url: '/assets/map/tiled/shopping-center/shopping-center.tmj', cols: 34, rows: 18 },
   { id: 'woodland-camp', label: '林地营地', desc: '野外营地与林间小径', url: '/assets/map/tiled/woodland-camp/woodland-camp.tmj', cols: 16, rows: 19 },
+  { id: 'forest-clearing', label: '林间空地', desc: '穿过四面环林的开阔草甸，从东北林缘撤离。岩石和树桩提供零星掩护', url: '/assets/map/tiled/forest-clearing/forest-clearing.tmj', cols: 48, rows: 30 },
   { id: 'fishing-pier', label: '钓鱼码头', desc: '水岸栈桥与码头物资点', url: '/assets/map/tiled/fishing-pier/fishing-pier.tmj', cols: 14, rows: 14 },
   { id: 'autumn-football', label: '秋日足球场', desc: '开阔草皮球场与秋林', url: '/assets/map/tiled/autumn-football/autumn-football.tmj', cols: 19, rows: 20 },
   { id: 'school-play-yard', label: '学校操场', desc: '校园运动场地与器材区', url: '/assets/map/tiled/school-play-yard/school-play-yard.tmj', cols: 15, rows: 17 },
@@ -166,6 +173,16 @@ export function buildMapDocumentFromTiled(def: StandaloneTiledMapDef, loaded: Lo
     return { id: `tmj_cnt_${idx}`, kind: c.kind, name: c.name, x: p.x, y: p.y };
   });
 
+  const markerPoint = (name: string) => {
+    const point = markers?.find(obj => obj.name === name);
+    if (!point) throw new Error(`水晶战场缺少点位 ${name}`);
+    return { x: point.x, y: point.y };
+  };
+  const crystalLane = def.id === 'tideway' ? {
+    west: { player: playerPos, wave: markerPoint('westWave'), core: markerPoint('westCore') },
+    east: { player: markerPoint('rival'), wave: markerPoint('eastWave'), core: markerPoint('eastCore') },
+  } : undefined;
+
   const freight = markers?.find((marker) => marker.name === 'freight_cache');
   if (freight) {
     const p = findWalkablePoint(freight.x, freight.y, mapW, mapH, colliders);
@@ -191,9 +208,10 @@ export function buildMapDocumentFromTiled(def: StandaloneTiledMapDef, loaded: Lo
     doors: [],
     props: [],
     colliders,
-    containers,
+    crystalLane,
+    containers: crystalLane ? [] : containers,
     spawns,
-    extracts,
+    extracts: crystalLane ? [] : extracts,
   };
 }
 
@@ -247,7 +265,7 @@ async function resolveExternalTilesets(raw: RawTiledMap, baseUrl: string): Promi
       }
       const tsUrl = resolveRelativeUrl(baseUrl, ts.source);
       try {
-        const res = await fetch(tsUrl);
+        const res = await fetch(tsUrl, { cache: 'no-cache' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const ext = (await res.json()) as Partial<RawTiledTileset>;
         return {
@@ -277,7 +295,7 @@ export async function loadTiledMap(url: string): Promise<LoadedTiledMap> {
   if (pending) return pending;
 
   const task = (async () => {
-    const res = await fetch(url);
+    const res = await fetch(url, { cache: 'no-cache' });
     if (!res.ok) throw new Error(`加载 Tiled 地图失败 (${res.status}): ${url}`);
     const raw = (await res.json()) as RawTiledMap;
     const loaded = await hydrateTiledMap(raw, url);
@@ -426,6 +444,7 @@ export interface TiledYSortObject {
 }
 
 const SKIP_OBJECT_LAYERS = new Set(['collision', 'colliders', 'solid', 'spawns', 'extracts', 'containers']);
+const GROUND_OBJECT_LAYERS = new Set(['场地与铺板']);
 
 /** 获取某个 Tiled 图块对象引用的图片文件名（用于自动匹配收藏品图标） */
 export function getTiledObjectImageFilename(loaded: LoadedTiledMap, rawGid: number): string | null {
@@ -468,7 +487,7 @@ export function getTiledObjectImageUrl(loaded: LoadedTiledMap, rawGid: number): 
 
 const NON_PICKUP_LAYER_RE = /树林|植被|围网|围墙|结构|顶盖|roof|fence|wall|collision|collider|solid/i;
 const NON_PICKUP_FILE_RE =
-  /fence|wall|roof|tree|bush|grass|road|asphalt|awning|lamp|street_?light|pole|car\b|truck|van\b|bus\b|tank|tent|barbed|wire|sandbag|sand_?bag|wood_?plank|deck|stair|shelf|locker|table|desk|counter|console|radio|showcase|display|safe|campfire|target|dummy|trash_?pile|cardboard_?trash|scrap_?metal|danger_?sign|junk|broken_?ladder|debris|rubble/i;
+  /fence|wall|roof|tree|bush|grass|road|asphalt|awning|lamp|street_?light|pole|car\b|truck|van\b|bus\b|tank|tent|barbed|wire|sandbag|sand_?bag|wood_?plank|deck|stair|escalator|shelf|locker|table|desk|counter|console|radio|showcase|display|safe|campfire|target|dummy|trash_?pile|cardboard_?trash|scrap_?metal|danger_?sign|junk|broken_?ladder|debris|rubble|modular|rail|edge_?middle|platform|track|pillar|column|window|door|gate|curb|sidewalk|beam|girder|pier_\d+/i;
 
 /** 判断场景里的独立物件是否可作为「1×1 场景家具/道具」直接按 F 搬进背包 */
 export function isPickupableWorldProp(loaded: LoadedTiledMap, obj: TiledYSortObject): boolean {
@@ -525,14 +544,16 @@ function propDisplayName(obj: TiledYSortObject, filename: string): string {
   return '场景物件';
 }
 
-/** 安全屋和战局共用收藏品身份、中文名称与拾取排除规则。 */
+/** 安全屋和战局共用收藏品身份、中文名称与拾取规则（严格白名单：仅正式收藏品/物品表，或 Tiled 显式标记 lootable=true）。 */
 export function resolveTiledPickup(loaded: LoadedTiledMap, obj: TiledYSortObject, _fallbackId?: string) {
-  if (obj.raw.properties?.some(p => p.name.toLowerCase() === 'lootable' && p.value === false)) return null;
+  const lootProp = obj.raw.properties?.find(p => p.name.toLowerCase() === 'lootable');
+  if (lootProp?.value === false) return null;
   const file = getTiledObjectImageFilename(loaded, obj.gid)?.toLowerCase();
   if (!file) return null;
   const collectible = collectibleIcons.get(file) ?? collectibleVariants.get(variantKey(file));
   if (collectible) return collectible;
-  if (!isPickupableWorldProp(loaded, obj)) return null;
+  // 非收藏品配置表内的图块默认不可拾取，除非在 Tiled 对象上显式勾选 lootable=true
+  if (lootProp?.value !== true) return null;
   const icon = getTiledObjectImageUrl(loaded, obj.gid);
   if (!icon) return null;
   return ensureDynamicPropItemDef({
@@ -563,7 +584,7 @@ export function extractTiledYSortObjects(loaded: LoadedTiledMap): TiledYSortObje
   for (const layer of raw.layers ?? []) {
     if (layer.visible === false || layer.type !== 'objectgroup' || !Array.isArray(layer.objects)) continue;
     const ln = layer.name.toLowerCase();
-    if (FOREGROUND_LAYER_NAMES.has(ln) || SKIP_OBJECT_LAYERS.has(ln)) continue;
+    if (FOREGROUND_LAYER_NAMES.has(ln) || SKIP_OBJECT_LAYERS.has(ln) || GROUND_OBJECT_LAYERS.has(layer.name)) continue;
 
     for (const o of layer.objects) {
       if (o.visible === false || typeof o.gid !== 'number' || o.gid <= 0) continue;
@@ -622,7 +643,7 @@ export function drawTiledMapToCanvas(
           if (gid > 0) drawGid(ctx, loaded, gid, c * tw, r * th);
         }
       }
-    } else if (!opts?.skipTileObjects && layer.type === 'objectgroup' && Array.isArray(layer.objects)) {
+    } else if ((!opts?.skipTileObjects || GROUND_OBJECT_LAYERS.has(layer.name)) && layer.type === 'objectgroup' && Array.isArray(layer.objects)) {
       // Draw tile objects (objects with gid, bottom-left origin in Tiled!)
       const tileObjs = layer.objects.filter((o) => o.visible !== false && typeof o.gid === 'number' && o.gid > 0);
       tileObjs.sort((a, b) => a.y - b.y);

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>无限地牢 // 办公室打印机与台灯编辑器</title>
+  <style>
+    :root {
+      --bg: #0c1118;
+      --panel: #131b26;
+      --panel2: #182230;
+      --border: #253347;
+      --text: #e6eef8;
+      --muted: #8ea1b8;
+      --accent: #f5b942;
+      --accent-soft: rgba(245, 185, 66, 0.14);
+      --green: #3ddc97;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px 24px 64px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(12, 17, 24, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 0 12px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title h1 { margin: 0; font-size: 18px; color: var(--accent); letter-spacing: 0.4px; }
+    .title p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #14181f;
+      font-weight: 700;
+    }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .section-title {
+      margin: 22px 0 10px;
+      padding: 6px 10px;
+      border-left: 3px solid var(--accent);
+      background: var(--accent-soft);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .section-title span.sub { font-weight: 400; font-size: 12px; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s, opacity 0.15s;
+    }
+    .card.enabled { border-color: rgba(245, 185, 66, 0.55); }
+    .card.disabled { opacity: 0.56; }
+    .card-top { display: flex; gap: 12px; align-items: center; }
+    .preview {
+      width: 76px;
+      height: 76px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      background: repeating-conic-gradient(#1b2533 0% 25%, #141c27 0% 50%) 50% / 12px 12px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .preview img {
+      max-width: 66px;
+      max-height: 66px;
+      image-rendering: pixelated;
+      object-fit: contain;
+    }
+    .meta { min-width: 0; flex: 1; }
+    .meta .id { font-family: ui-monospace, monospace; font-size: 11px; color: #7cc4fa; word-break: break-all; }
+    .meta .tag { display: inline-block; margin-top: 4px; font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    label.field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+    input[type="text"], input[type="number"], select, textarea {
+      background: #0d141d;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 36px; }
+    .card-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+    .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; color: var(--text); }
+    .check input { accent-color: var(--accent); width: 15px; height: 15px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1a2838;
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <h1>办公室打印机与台灯编辑器（Modern_Office）</h1>
+      <p id="status">已从 Modern_Office_32x32.png 紧致裁剪 14 张独立 PNG</p>
+    </div>
+    <div class="toolbar">
+      <button class="btn" id="btnAll">全选（14张）</button>
+      <button class="btn" id="btnPrinters">仅打印机（8张）</button>
+      <button class="btn" id="btnLamps">仅台灯（6张）</button>
+      <button class="btn" id="btnReset">恢复默认</button>
+      <button class="btn btn-primary" id="btnExport">导出 JSON 并复制</button>
+    </div>
+  </header>
+
+  <main id="root"></main>
+  <div class="toast" id="toast">已复制 JSON 到剪贴板</div>
+
+  <script>
+    const BASE = '/assets/items/office_tech/';
+    const DEFAULTS = [
+      // === 打印机（8款） ===
+      { group: 'printer', id: 'office_printer_dark_stack',     tag: '深灰 · 带侧边纸堆', name: '深灰打印机（带纸堆）', shortName: '深灰打(纸)', rarity: 'rare',     baseValue: 780, weightKg: 4.5, description: '带有备用打印纸堆的深灰色激光打印机，成色良好。', icon: BASE + 'office_printer_dark_stack.png', enabled: true },
+      { group: 'printer', id: 'office_printer_white_stack',    tag: '白色 · 带侧边纸堆', name: '白色打印机（带纸堆）', shortName: '白打(纸)',   rarity: 'rare',     baseValue: 820, weightKg: 4.5, description: '带有备用打印纸堆的白色激光打印机，办公必备。', icon: BASE + 'office_printer_white_stack.png', enabled: true },
+      { group: 'printer', id: 'office_printer_dark_paper',     tag: '深灰 · 待机装纸',   name: '深灰打印机（装纸）',   shortName: '深灰打(待)', rarity: 'uncommon', baseValue: 560, weightKg: 4.0, description: '已装入空白 A4 纸的深灰打印机，随时可用。', icon: BASE + 'office_printer_dark_paper.png', enabled: true },
+      { group: 'printer', id: 'office_printer_dark_closed',    tag: '深灰 · 闭合待机',   name: '深灰打印机（闭合）',   shortName: '深灰打(闭)', rarity: 'uncommon', baseValue: 520, weightKg: 3.8, description: '外壳闭合的深灰办公打印机，指示灯正常。', icon: BASE + 'office_printer_dark_closed.png', enabled: true },
+      { group: 'printer', id: 'office_printer_dark_printing',  tag: '深灰 · 出纸打印中', name: '深灰打印机（打印中）', shortName: '深灰打(印)', rarity: 'rare',     baseValue: 680, weightKg: 4.0, description: '出纸口夹着彩色图表的深灰打印机，似乎刚打印完机密文件。', icon: BASE + 'office_printer_dark_printing.png', enabled: true },
+      { group: 'printer', id: 'office_printer_white_paper',    tag: '白色 · 待机装纸',   name: '白色打印机（装纸）',   shortName: '白打(待)',   rarity: 'uncommon', baseValue: 600, weightKg: 4.0, description: '已装入空白 A4 纸的白色打印机，维护得很干净。', icon: BASE + 'office_printer_white_paper.png', enabled: true },
+      { group: 'printer', id: 'office_printer_white_closed',   tag: '白色 · 闭合待机',   name: '白色打印机（闭合）',   shortName: '白打(闭)',   rarity: 'uncommon', baseValue: 560, weightKg: 3.8, description: '外观整洁的白色办公打印机，轻便实用。', icon: BASE + 'office_printer_white_closed.png', enabled: true },
+      { group: 'printer', id: 'office_printer_white_printing', tag: '白色 · 出纸打印中', name: '白色打印机（打印中）', shortName: '白打(印)',   rarity: 'rare',     baseValue: 720, weightKg: 4.0, description: '出纸口带着彩色文档的白色打印机，硒鼓还有不少余量。', icon: BASE + 'office_printer_white_printing.png', enabled: true },
+
+      // === 台灯（6款） ===
+      { group: 'lamp', id: 'office_lamp_right_1', tag: '朝右 · 亮光款', name: '办公折叠台灯（右·亮）', shortName: '台灯(右)', rarity: 'uncommon', baseValue: 180, weightKg: 0.9, description: '经典金属悬臂折叠台灯（朝右），灯光偏冷白。', icon: BASE + 'office_lamp_right_1.png', enabled: true },
+      { group: 'lamp', id: 'office_lamp_left_1',  tag: '朝左 · 亮光款', name: '办公折叠台灯（左·亮）', shortName: '台灯(左)', rarity: 'uncommon', baseValue: 180, weightKg: 0.9, description: '经典金属悬臂折叠台灯（朝左），灯光偏冷白。', icon: BASE + 'office_lamp_left_1.png', enabled: true },
+      { group: 'lamp', id: 'office_lamp_right_2', tag: '朝右 · 标准款', name: '办公折叠台灯（右·标准）', shortName: '台灯(右2)', rarity: 'common', baseValue: 140, weightKg: 0.9, description: '灰色金属灯罩台灯（朝右），关节灵活。', icon: BASE + 'office_lamp_right_2.png', enabled: true },
+      { group: 'lamp', id: 'office_lamp_right_3', tag: '朝右 · 深灰款', name: '办公折叠台灯（右·深灰）', shortName: '台灯(右3)', rarity: 'common', baseValue: 120, weightKg: 0.9, description: '深灰色旧款折叠台灯（朝右），开关清脆。', icon: BASE + 'office_lamp_right_3.png', enabled: true },
+      { group: 'lamp', id: 'office_lamp_left_2',  tag: '朝左 · 标准款', name: '办公折叠台灯（左·标准）', shortName: '台灯(左2)', rarity: 'common', baseValue: 140, weightKg: 0.9, description: '灰色金属灯罩台灯（朝左），适合摆在书桌左侧。', icon: BASE + 'office_lamp_left_2.png', enabled: true },
+      { group: 'lamp', id: 'office_lamp_left_3',  tag: '朝左 · 深灰款', name: '办公折叠台灯（左·深灰）', shortName: '台灯(左3)', rarity: 'common', baseValue: 120, weightKg: 0.9, description: '深灰色旧款折叠台灯（朝左），底座稳重。', icon: BASE + 'office_lamp_left_3.png', enabled: true },
+    ];
+
+    const GROUPS = [
+      { key: 'printer', title: '一、办公打印机（深灰 / 白色 · 8 款）', sub: '默认全部勾选，可按需取消' },
+      { key: 'lamp',    title: '二、办公折叠台灯（朝左 / 朝右 · 6 款）', sub: '默认全部勾选，可按需取消' },
+    ];
+
+    const STORAGE_KEY = 'office_printers_lamps_editor_v1';
+    let items = loadItems();
+
+    function loadItems() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length === DEFAULTS.length) return parsed;
+        }
+      } catch {}
+      return JSON.parse(JSON.stringify(DEFAULTS));
+    }
+    function saveItems() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch {}
+      updateCount();
+    }
+    function updateCount() {
+      const cnt = items.filter(i => i.enabled).length;
+      document.getElementById('status').textContent =
+        `已从 Modern_Office_32x32.png 紧致裁剪 14 张独立 PNG · 当前选中加入白名单：${cnt} / ${items.length}`;
+    }
+
+    function render() {
+      const root = document.getElementById('root');
+      root.innerHTML = '';
+      for (const g of GROUPS) {
+        const groupItems = items.filter(i => i.group === g.key);
+        const h = document.createElement('div');
+        h.className = 'section-title';
+        h.innerHTML = `<span>${g.title}</span><span class="sub">${g.sub}</span>`;
+        root.appendChild(h);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid';
+        for (const item of groupItems) {
+          const card = document.createElement('div');
+          card.className = 'card ' + (item.enabled ? 'enabled' : 'disabled');
+          card.innerHTML = `
+            <div class="card-top">
+              <div class="preview"><img src="${item.icon}" alt="${item.name}" /></div>
+              <div class="meta">
+                <div class="id">${item.id}</div>
+                <span class="tag">${item.tag}</span>
+              </div>
+            </div>
+            <div class="row">
+              <label class="field">中文名称<input type="text" data-k="name" value="${item.name.replace(/"/g, '&quot;')}" /></label>
+              <label class="field">简称（格子内）<input type="text" data-k="shortName" value="${item.shortName.replace(/"/g, '&quot;')}" /></label>
+            </div>
+            <div class="row">
+              <label class="field">稀有度
+                <select data-k="rarity">
+                  <option value="common" ${item.rarity==='common'?'selected':''}>common（白）</option>
+                  <option value="uncommon" ${item.rarity==='uncommon'?'selected':''}>uncommon（绿）</option>
+                  <option value="rare" ${item.rarity==='rare'?'selected':''}>rare（蓝）</option>
+                  <option value="epic" ${item.rarity==='epic'?'selected':''}>epic（紫）</option>
+                  <option value="legendary" ${item.rarity==='legendary'?'selected':''}>legendary（金）</option>
+                </select>
+              </label>
+              <div class="row">
+                <label class="field">估值 (G)<input type="number" data-k="baseValue" value="${item.baseValue}" min="0" step="10" /></label>
+                <label class="field">重量 (kg)<input type="number" data-k="weightKg" value="${item.weightKg}" min="0" step="0.1" /></label>
+              </div>
+            </div>
+            <label class="field">描述<textarea data-k="description">${item.description}</textarea></label>
+            <div class="card-foot">
+              <label class="check"><input type="checkbox" data-k="enabled" ${item.enabled?'checked':''} />加入正式白名单</label>
+              <span style="color:var(--muted);font-size:11px;">1×1 格</span>
+            </div>
+          `;
+          card.querySelectorAll('input,select,textarea').forEach(el => {
+            el.addEventListener('input', () => {
+              const k = el.dataset.k;
+              if (k === 'enabled') {
+                item.enabled = el.checked;
+                card.className = 'card ' + (item.enabled ? 'enabled' : 'disabled');
+              } else if (k === 'baseValue' || k === 'weightKg') {
+                item[k] = Number(el.value) || 0;
+              } else {
+                item[k] = el.value;
+              }
+              saveItems();
+            });
+          });
+          grid.appendChild(card);
+        }
+        root.appendChild(grid);
+      }
+      updateCount();
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => (t.style.display = 'none'), 2200);
+    }
+
+    document.getElementById('btnAll').onclick = () => { items.forEach(i => (i.enabled = true)); saveItems(); render(); };
+    document.getElementById('btnPrinters').onclick = () => { items.forEach(i => (i.enabled = i.group === 'printer')); saveItems(); render(); };
+    document.getElementById('btnLamps').onclick = () => { items.forEach(i => (i.enabled = i.group === 'lamp')); saveItems(); render(); };
+    document.getElementById('btnReset').onclick = () => { items = JSON.parse(JSON.stringify(DEFAULTS)); saveItems(); render(); };
+    document.getElementById('btnExport').onclick = async () => {
+      const exported = items
+        .filter(i => i.enabled)
+        .map(({ id, name, shortName, rarity, baseValue, weightKg, icon, description }) => ({
+          id, name, shortName, rarity, baseValue, weightKg, gridW: 1, gridH: 1, icon, description,
+        }));
+      const json = JSON.stringify(exported, null, 2);
+      try {
+        await navigator.clipboard.writeText(json);
+        showToast(`已复制 ${exported.length} 项 JSON 到剪贴板`);
+      } catch {
+        prompt('复制以下 JSON：', json);
+      }
+    };
+
+    render();
+  </script>
+</body>
+</html>

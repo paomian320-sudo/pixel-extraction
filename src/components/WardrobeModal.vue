@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { eventBus } from '@/core/eventBus';
 import { useGameStore } from '@/core/gameStore';
 import {
   compositeWardrobeToCanvas,
   DEFAULT_WARDROBE,
   loadSavedWardrobe,
-  saveWardrobe,
   WARDROBE_ACCESSORIES,
   WARDROBE_BODIES,
   WARDROBE_EYES,
@@ -108,8 +106,7 @@ function resetToDefault(): void {
   };
   isUsingCustom.value = true;
   draft.value = reset;
-  saveWardrobe(reset);
-  eventBus.emit('hideout:wardrobe-updated', { ...reset, accessories: [...reset.accessories] });
+  store.setWardrobe(reset);
   scrollToSelected();
 }
 
@@ -119,8 +116,7 @@ function applyAndClose(): void {
     enabled: true,
     accessories: [...draft.value.accessories],
   };
-  saveWardrobe(next);
-  eventBus.emit('hideout:wardrobe-updated', next);
+  store.setWardrobe(next);
   emit('close');
 }
 

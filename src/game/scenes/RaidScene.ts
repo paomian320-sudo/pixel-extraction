@@ -73,7 +73,7 @@ import {
 } from '@/config/operatorConfig';
 import { getOperatorDef } from '@/data/operators';
 import { useAuthStore } from '@/core/authStore';
-import { eventBus } from '@/core/eventBus';
+import { eventBus, type GameEvents } from '@/core/eventBus';
 import { useGameStore } from '@/core/gameStore';
 import { useMultiplayerStore } from '@/core/multiplayerStore';
 import { getRandomPoolPrefabs } from '@/data/prefabDatabase';
@@ -91,6 +91,16 @@ import type {
 import { rollWeaponAffixes } from '@/data/weaponAffixes';
 import { rollArmorAffixes } from '@/data/armorAffixes';
 import { CharacterRig } from '@/game/entities/CharacterRig';
+import {
+  drawAxeSpinIndicator,
+  drawKnifeLungeIndicator,
+  getMeleeComboSteps,
+  MELEE_COMBO_RESET_MS,
+  spawnAxeSpinVfx,
+  spawnAxeTelegraph,
+  spawnKnifeLungeVfx,
+  spawnMeleeComboVfx,
+} from '@/game/systems/meleeVfx';
 import { CatastropheWorld, type CatastropheSyncState } from '@/game/systems/CatastropheWorld';
 import {
   applyDamageToArmorState,
@@ -509,6 +519,18 @@ export class RaidScene extends Phaser.Scene {
   private playerBullets!: Phaser.Physics.Arcade.Group;
   private enemyBullets!: Phaser.Physics.Arcade.Group;
   private enemies: EnemyEntity[] = [];
+  private isWaveTestMap = false;
+  private waveNumber = 0;
+  private wavePending = false;
+  private waveNextAt = 0;
+  private waveBannerEl: HTMLDivElement | null = null;
+  private waveBannerTimer: number | null = null;
+  private wavePickups: {
+    sprite: Phaser.GameObjects.Container;
+    kind: 'ammo' | 'heal';
+    value: number;
+    expiresAt: number;
+  }[] = [];
   private containers: WorldContainer[] = [];
   private activeVicinityDrops: { containerId: string; itemUid: string }[] = [];
   private activeVicinityData: LootContainerData | null = null;
@@ -636,6 +658,21 @@ export class RaidScene extends Phaser.Scene {
   private lastCrosshairAiming = false;
   private lastCrosshairVisible = false;
   private crosshairRecoil = 0;
+  private meleeComboIndex = 0;
+  private meleeComboResetAt = 0;
+  private meleeCooldownMs = 260;
+  private meleeLungeUntil = 0;
+  private meleeLungeVx = 0;
+  private meleeLungeVy = 0;
+  private meleeSlowUntil = 0;
+  private axeChargeActive = false;
+  private axeChargeStartAt = 0;
+  private axeChargeGfx: Phaser.GameObjects.Graphics | null = null;
+  private axeChargeWarnAt = 0;
+  private knifeChargeActive = false;
+  private knifeChargeStartAt = 0;
+  private knifeIndicatorGfx: Phaser.GameObjects.Graphics | null = null;
+  private lastWeaponWheelAt = 0;
   private lastFootDustAt = 0;
   private remotePlayers = new Map<
     number,
@@ -659,8 +696,13 @@ export class RaidScene extends Phaser.Scene {
   private mpStateSyncAt = 0;
   private mpEnemySyncAt = 0;
   private nextEnemyNetId = 0;
+  private crystalLane?: MapDocument['crystalLane'];
+  private laneSide: 'west' | 'east' = 'west';
+  private coreHp = { west: 100, east: 100 };
+  private coreBars: Partial<Record<'west' | 'east', Phaser.GameObjects.Rectangle>> = {};
 
   private getMpSpawnPos(spawnIndex: number): { x: number; y: number } {
+    if (this.crystalLane) return this.crystalLane[spawnIndex === 1 ? 'east' : 'west'].player;
     const base = { x: 240, y: Math.round(WORLD_H / 2) };
     const col = spawnIndex % 2;
     const row = Math.floor(spawnIndex / 2);
@@ -747,6 +789,10 @@ export class RaidScene extends Phaser.Scene {
 
     const mp = useMultiplayerStore();
     const isMp = mp.isMultiplayerRaid && Boolean(mp.currentRoom);
+    this.crystalLane = customMap?.crystalLane;
+    this.coreHp = { west: 100, east: 100 };
+    this.coreBars = {};
+    this.laneSide = isMp && mp.selfMember?.spawnIndex === 1 ? 'east' : 'west';
     const origRandom = Math.random;
     if (isMp && mp.currentRoom) {
       let s = mp.currentRoom.seed >>> 0;
@@ -807,14 +853,20 @@ export class RaidScene extends Phaser.Scene {
       this.enemyBullets = this.physics.add.group({ maxSize: 80 });
 
       if (customMap) {
-        for (const g of this.pendingCompoundGuards) {
-          this.spawnEnemy(
-            g.x,
-            g.y,
-            g.rank,
-            g.custom?.affixes && g.custom.affixes.length > 0 ? g.custom.affixes : undefined,
-            g.custom
-          );
+        if (this.crystalLane) {
+          this.initCrystalLane();
+        } else if (customMap.id === 'tiled_wave-test-arena') {
+          this.initWaveTestArena();
+        } else {
+          for (const g of this.pendingCompoundGuards) {
+            this.spawnEnemy(
+              g.x,
+              g.y,
+              g.rank,
+              g.custom?.affixes && g.custom.affixes.length > 0 ? g.custom.affixes : undefined,
+              g.custom
+            );
+          }
         }
       } else {
         this.spawnEnemies();
@@ -865,6 +917,25 @@ export class RaidScene extends Phaser.Scene {
       this.keys = this.input.keyboard.addKeys('W,A,S,D,R,E,TAB,SHIFT,ONE,TWO,FOUR,FIVE,F,G,X') as typeof this.keys;
       this.input.keyboard.addCapture([Phaser.Input.Keyboard.KeyCodes.TAB]);
     }
+    this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _gameObjects: unknown[], _dx: number, dy: number) => {
+      if (this.raidEnded || this.isPausedByUi || Math.abs(dy) < 4) return;
+      const now = this.time.now;
+      if (now - this.lastWeaponWheelAt < 180) return;
+      this.lastWeaponWheelAt = now;
+      const store = useGameStore();
+      if (store.cyclePocketWeapon(dy > 0 ? 1 : -1)) {
+        this.usingKnife = false;
+        this.setWeaponHolstered(false);
+        this.axeChargeActive = false;
+        this.knifeChargeActive = false;
+        this.axeChargeGfx?.clear();
+        this.knifeIndicatorGfx?.clear();
+        const wId = store.loadout.weapon;
+        if (wId) {
+          this.spawnFloatingBanner(this.playerRig.x, this.playerRig.y - 36, `切换：${getItemDef(wId).shortName}`, '#f3c64f');
+        }
+      }
+    });
     this.input.mouse?.disableContextMenu();
 
     this.bindEvents();
@@ -1169,7 +1240,7 @@ export class RaidScene extends Phaser.Scene {
       const show = Boolean(best && p.id === best.id && !p.collected);
       p.outline?.setVisible(show);
     }
-    if (best) {
+    if (best && !this.useTouchAim && !this.sys.game.device.input.touch) {
       if (!this.worldPropBadge) {
         this.worldPropBadge = this.add
           .text(0, 0, '[F]', {
@@ -1303,12 +1374,14 @@ export class RaidScene extends Phaser.Scene {
   }[] = [];
   private portalTransitioning = false;
   private portalCooldownUntil = 0;
+  private portalAction = '';
   private portalPromptText?: Phaser.GameObjects.Text;
 
-  private updatePortals(time: number): void {
+  private updatePortals(time: number, interact = false): boolean {
+    this.portalAction = '';
     if (this.portalTransitioning || this.activePortals.length === 0 || !this.playerRig) {
       if (this.portalPromptText) this.portalPromptText.setVisible(false);
-      return;
+      return false;
     }
     const px = this.playerRig.x;
     const py = this.playerRig.y;
@@ -1321,27 +1394,31 @@ export class RaidScene extends Phaser.Scene {
       if (!inside) continue;
       if (p.trigger === 'touch' && time >= this.portalCooldownUntil) {
         this.triggerPortalTransition(p);
-        return;
+        return true;
       }
       hovered = p;
       break;
     }
 
     if (hovered) {
-      const msg = `[E] 前往 ${hovered.label}`;
+      const label = `[E] 前往 ${hovered.label}`;
+      if (time >= this.portalCooldownUntil) this.portalAction = '前往' + hovered.label;
       if (!this.portalPromptText) {
         this.portalPromptText = this.add
-          .text(0, 0, msg, worldTextStyle('11px', '#e0f2fe', 2.5))
+          .text(0, 0, label, worldTextStyle('11px', '#e0f2fe', 2.5))
           .setOrigin(0.5)
           .setDepth(9980);
       }
-      this.portalPromptText.setText(msg).setPosition(hovered.rect.x + hovered.rect.w / 2, hovered.rect.y - 14).setVisible(true);
-      if (time >= this.portalCooldownUntil && this.keys?.E && Phaser.Input.Keyboard.JustDown(this.keys.E)) {
+      this.portalPromptText.setText(label).setPosition(hovered.rect.x + hovered.rect.w / 2, hovered.rect.y - 14)
+        .setVisible(!this.useTouchAim && !this.sys.game.device.input.touch);
+      if (time >= this.portalCooldownUntil && (interact || (this.keys?.E && Phaser.Input.Keyboard.JustDown(this.keys.E)))) {
         this.triggerPortalTransition(hovered);
+        return true;
       }
     } else if (this.portalPromptText) {
       this.portalPromptText.setVisible(false);
     }
+    return false;
   }
 
   private triggerPortalTransition(p: (typeof this.activePortals)[number]): void {
@@ -1583,6 +1660,7 @@ export class RaidScene extends Phaser.Scene {
     // 2. Player spawn
     const pSp = doc.spawns.find((s) => s.kind === 'player_spawn');
     this.playerSpawn = pSp ? { x: pSp.x, y: pSp.y } : { x: 256, y: Math.round(mapH / 2) };
+    if (this.crystalLane) this.playerSpawn = this.crystalLane[this.laneSide].player;
     const opDef = getOperatorDef(this.selectedOperatorId);
     const useLimezuPlayer = opDef.sheetKey.startsWith('limezu_') || Boolean(doc.tiledBackdrop && this.textures.exists('limezu_scout_1'));
     this.playerRig = new CharacterRig(
@@ -1597,7 +1675,7 @@ export class RaidScene extends Phaser.Scene {
     this.createHeadAmmoWidgets();
 
     // 在 Tiled 小图示范中放置 1 个同风格 LimeZu 丧尸待机预览（不攻击，方便验收画风统一性）
-    if (useLimezuPlayer && this.textures.exists('limezu_zombie_1')) {
+    if (!this.crystalLane && useLimezuPlayer && this.textures.exists('limezu_zombie_1')) {
       if (!this.anims.exists('limezu_zombie_1_idle_down')) {
         this.anims.create({
           key: 'limezu_zombie_1_idle_down',
@@ -1879,12 +1957,14 @@ export class RaidScene extends Phaser.Scene {
     const maxRangePx = Math.max(0, ballistics.maxRangeM * pxPerM);
     if (maxRangePx <= 30) return;
 
-    const ox = this.playerRig.x;
-    const oy = this.playerRig.y;
+    const muzzle = this.playerRig.getMuzzleWorldPosition(aimAngle);
+    const ox = muzzle.x;
+    const oy = muzzle.y;
     const cos = Math.cos(aimAngle);
     const sin = Math.sin(aimAngle);
 
-    const startDist = 26;
+    // 保留 3px 枪口间距，让枪口火焰更清晰突出
+    const startDist = 3;
     const dashLen = 12;
     const gapLen = 9;
     const step = dashLen + gapLen;
@@ -2023,29 +2103,27 @@ export class RaidScene extends Phaser.Scene {
 
     if (this.isReloading && this.reloadTimer) {
       const progress = Phaser.Math.Clamp(this.reloadTimer.getProgress(), 0, 1);
+      this.playerRig.setReloadProgress(progress);
       if (this.lastHeadAmmoColor !== '#ff9f40') {
         this.lastHeadAmmoColor = '#ff9f40';
         this.headAmmoText.setColor('#ff9f40');
       }
 
-      const rx = hx;
-      const ry = this.playerRig.y - 76;
-      const radius = 9;
+      // 脚下紧凑换弹横条（38×5px）
+      const bw = 38;
+      const bh = 5;
+      const left = Math.round(this.playerRig.x - bw / 2);
+      const top = Math.round(this.playerRig.y + 18);
       this.headReloadRing.clear();
-      this.headReloadRing.lineStyle(3, 0x101418, 0.92);
-      this.headReloadRing.strokeCircle(rx, ry, radius);
-      this.headReloadRing.lineStyle(3, 0xff8c1a, 1);
-      this.headReloadRing.beginPath();
-      this.headReloadRing.arc(
-        rx,
-        ry,
-        radius,
-        -Math.PI / 2,
-        -Math.PI / 2 + Math.PI * 2 * progress,
-        false
-      );
-      this.headReloadRing.strokePath();
+      this.headReloadRing.setDepth(9200);
+      this.headReloadRing.fillStyle(0x090d11, 0.85);
+      this.headReloadRing.fillRect(left - 1, top - 1, bw + 2, bh + 2);
+      this.headReloadRing.fillStyle(0x1f2937, 0.9);
+      this.headReloadRing.fillRect(left, top, bw, bh);
+      this.headReloadRing.fillStyle(0xf3c64f, 1);
+      this.headReloadRing.fillRect(left, top, Math.max(2, Math.round(bw * progress)), bh);
     } else {
+      this.playerRig.setReloadProgress(-1);
       this.headReloadRing.clear();
       const col = this.ammoInMag === 0 ? '#ff4d4f' : tierHex;
       if (this.lastHeadAmmoColor !== col) {
@@ -2079,8 +2157,10 @@ export class RaidScene extends Phaser.Scene {
   private getActiveWeaponBallistics(): EffectiveWeaponBallistics | null {
     const weaponId = this.loadout.weapon;
     if (!weaponId) return null;
-    const bKey = getItemDef(weaponId).weaponStats?.ballisticsKey ?? 'pistol';
-    const base = WEAPON_BALLISTICS[bKey] ?? WEAPON_BALLISTICS.pistol;
+    const bKey = getItemDef(weaponId).weaponStats?.ballisticsKey;
+    if (!bKey) return null;
+    const base = WEAPON_BALLISTICS[bKey];
+    if (!base) return null;
     const effective = applyUpgradesToBallistics(
       bKey,
       base,
@@ -3118,8 +3198,12 @@ export class RaidScene extends Phaser.Scene {
       sprite.body?.setSize(38, 26);
       sprite.body?.setOffset(29, 62);
     }
-    this.physics.add.collider(sprite, this.obstacles);
-    this.physics.add.collider(sprite, this.lowObstacles);
+    const solidCollision = this.physics.add.collider(sprite, this.obstacles);
+    const lowCollision = this.physics.add.collider(sprite, this.lowObstacles);
+    sprite.once('destroy', () => {
+      if (solidCollision.world) solidCollision.destroy();
+      if (lowCollision.world) lowCollision.destroy();
+    });
 
     const mCfg = RAID_COMBAT_CONFIG.militia;
     const dzCfg = RAID_COMBAT_CONFIG.dazhuang;
@@ -3723,12 +3807,299 @@ export class RaidScene extends Phaser.Scene {
     return [Phaser.Math.Between(900, WORLD_W - 220), Phaser.Math.Between(240, WORLD_H - 240)];
   }
 
+  private initCrystalLane(): void {
+    const lane = this.crystalLane!;
+    for (const side of ['west', 'east'] as const) {
+      const { x, y } = lane[side].core;
+      this.add.rectangle(x, y - 164, 84, 7, 0x19232c).setDepth(y + 1);
+      this.coreBars[side] = this.add.rectangle(x - 40, y - 164, 80, 3, side === 'west' ? 0x76ede4 : 0xff977d)
+        .setOrigin(0, 0.5).setDepth(y + 2);
+    }
+    const spawnWave = () => {
+      const mp = useMultiplayerStore();
+      if (this.raidEnded || (mp.isMultiplayerRaid && !mp.isHost)) return;
+      for (const side of ['west', 'east'] as const) {
+        const count = this.enemies.filter(e => e.faction === side).length;
+        const { x, y } = lane[side].wave;
+        for (let i = 0; i < Math.min(3, 15 - count); i++) {
+          this.spawnLaneUnit(side, x, y + (i - 1) * 36);
+        }
+      }
+    };
+    spawnWave();
+    this.time.addEvent({ delay: 12000, loop: true, callback: spawnWave });
+  }
+
+  private spawnLaneUnit(side: 'west' | 'east', x: number, y: number): EnemyEntity {
+    const rank = side === 'west' ? 'bestiary_skeleton_warrior' : 'bestiary_goblin_spearman';
+    this.spawnEnemy(x, y, rank, [], { faction: side, hpOverride: 80, damageOverride: 10,
+      armorDurabilityOverride: 0, level: 1, scaleOverride: 1, chaseSpeedOverride: 76 });
+    const enemy = this.enemies[this.enemies.length - 1];
+    enemy.hpBarFill.setFillStyle(side === 'west' ? 0x76ede4 : 0xff977d);
+    return enemy;
+  }
+
+  private updateLaneUnit(enemy: EnemyEntity, time: number): void {
+    if (this.raidEnded) return;
+    const side = enemy.faction === 'west' ? 'east' : 'west';
+    const core = this.crystalLane![side].core;
+    let target: EnemyEntity | undefined;
+    let nearest = 195;
+    for (const other of this.enemies) {
+      if (other.faction !== side || other.hp <= 0) continue;
+      const distance = Phaser.Math.Distance.BetweenPoints(enemy.sprite, other.sprite);
+      if (distance < nearest) {
+        nearest = distance;
+        target = other;
+      }
+    }
+    const destination = target?.sprite ?? core;
+    const distance = Phaser.Math.Distance.BetweenPoints(enemy.sprite, destination);
+    enemy.sprite.setFlipX(destination.x < enemy.sprite.x);
+    if (distance > (target ? 44 : 78)) {
+      this.physics.moveTo(enemy.sprite, destination.x, destination.y, 76);
+      enemy.sprite.play(`${enemy.rank}_move`, true);
+      return;
+    }
+    enemy.sprite.setVelocity(0, 0);
+    if (time - enemy.lastShotAt < 1000) return;
+    enemy.lastShotAt = time;
+    enemy.sprite.play(`${enemy.rank}_attack`, true);
+    if (target) {
+      this.damageEnemyFromFaction(enemy, target, 10, 0);
+    } else {
+      const hp = Math.max(0, this.coreHp[side] - 5);
+      this.spawnDamageNumber(core.x, core.y - 110, 5, false);
+      const mp = useMultiplayerStore();
+      if (hp === 0 && mp.isMultiplayerRaid && mp.isHost) {
+        mp.sendWs('raid:enemies_sync', { enemies: [], cores: { ...this.coreHp, [side]: 0 } });
+      }
+      this.setCoreHp(side, hp);
+    }
+  }
+
+  private setCoreHp(side: 'west' | 'east', hp: number): void {
+    if (!Number.isFinite(hp) || this.raidEnded) return;
+    this.coreHp[side] = Phaser.Math.Clamp(hp, 0, 100);
+    this.coreBars[side]?.setScale(this.coreHp[side] / 100, 1);
+    if (this.coreHp[side] === 0) {
+      eventBus.emit('raid:log', { text: side === this.laneSide ? '己方水晶已破碎' : '敌方水晶已击破', tone: 'info' });
+      this.finishRaid(side === this.laneSide ? 'kia' : 'extracted');
+    }
+  }
+
+  private initWaveTestArena(): void {
+    this.isWaveTestMap = true;
+    this.waveNumber = 0;
+    this.wavePending = true;
+    this.waveNextAt = this.time.now + 1800;
+    this.showWaveBanner('波次测试场已就绪', '从低级怪缓慢递增至精英与 BOSS · 击杀必掉子弹和给养', '#38bdf8', 2200);
+    this.events.once('shutdown', () => this.clearWaveBanner());
+    this.events.once('destroy', () => this.clearWaveBanner());
+  }
+
   private spawnEnemies(): void {
+    const customDoc = this.registry.get('customMapDocument') as MapDocument | null;
+    if (customDoc?.id === 'tiled_wave-test-arena') {
+      this.initWaveTestArena();
+      return;
+    }
     // 仅刷新保留的腐尸行者（旧的 21 种怪物素材与刷怪逻辑已按清单清理）
     const lpcZbRange = LPC_ZOMBIE_CONFIG.spawnCountRange;
     for (let i = 0; i < Phaser.Math.Between(lpcZbRange[0], lpcZbRange[1]); i++) {
       const [lx, ly] = this.findEnemySpawn(680);
       this.spawnEnemy(lx, ly, 'lpc_zombie');
+    }
+  }
+
+  private clearWaveBanner(): void {
+    if (this.waveBannerTimer !== null) {
+      window.clearTimeout(this.waveBannerTimer);
+      this.waveBannerTimer = null;
+    }
+    if (this.waveBannerEl) {
+      this.waveBannerEl.remove();
+      this.waveBannerEl = null;
+    }
+  }
+
+  private showWaveBanner(title: string, subtitle: string, accent = '#f5b942', durationMs = 3200): void {
+    if (typeof document === 'undefined') return;
+    this.clearWaveBanner();
+    const el = document.createElement('div');
+    el.style.cssText = [
+      'position:fixed',
+      'top:68px',
+      'left:50%',
+      'transform:translateX(-50%)',
+      'z-index:1200',
+      'pointer-events:none',
+      'text-align:center',
+      'padding:10px 26px',
+      'border-radius:10px',
+      'background:rgba(12,17,24,0.88)',
+      `border:1.5px solid ${accent}`,
+      'box-shadow:0 8px 28px rgba(0,0,0,0.45)',
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
+      'transition:opacity 0.3s ease',
+    ].join(';');
+    const t = document.createElement('div');
+    t.textContent = title;
+    t.style.cssText = `font-size:20px;font-weight:800;letter-spacing:1px;color:${accent};`;
+    const sub = document.createElement('div');
+    sub.textContent = subtitle;
+    sub.style.cssText = 'font-size:12px;color:#cbd5e1;margin-top:3px;';
+    el.appendChild(t);
+    el.appendChild(sub);
+    document.body.appendChild(el);
+    this.waveBannerEl = el;
+    this.waveBannerTimer = window.setTimeout(() => {
+      if (this.waveBannerEl === el) {
+        el.style.opacity = '0';
+        window.setTimeout(() => {
+          if (this.waveBannerEl === el) {
+            el.remove();
+            this.waveBannerEl = null;
+          }
+        }, 320);
+      }
+    }, durationMs);
+  }
+
+  private getWaveComposition(wave: number): { label: string; isBoss?: boolean; list: EnemyRank[] } {
+    const table: { label: string; isBoss?: boolean; list: EnemyRank[] }[] = [
+      { label: '沼泽史莱姆 ×2 · 巨型森林蛛 ×1', list: ['bestiary_swamp_slime', 'bestiary_swamp_slime', 'bestiary_giant_spider'] },
+      { label: '哥布林矛兵 ×2 · 林地野狼 ×2', list: ['bestiary_goblin_spearman', 'bestiary_goblin_spearman', 'bestiary_forest_wolf', 'bestiary_forest_wolf'] },
+      { label: '骷髅弓箭手 ×2 · 荒野土匪 ×2', list: ['bestiary_skeleton_archer', 'bestiary_skeleton_archer', 'bestiary_bandit', 'bestiary_bandit'] },
+      { label: '骷髅战士 ×2 · 沼泽丧尸 ×2', list: ['bestiary_skeleton_warrior', 'bestiary_skeleton_warrior', 'bestiary_bog_zombie', 'bestiary_bog_zombie'] },
+      { label: '冰霜怨灵 ×2 · 沼泽丧尸 ×2 · 骷髅弓箭手 ×1', list: ['bestiary_ice_wraith', 'bestiary_ice_wraith', 'bestiary_bog_zombie', 'bestiary_bog_zombie', 'bestiary_skeleton_archer'] },
+      { label: '精英登场：腐蚀之鹿 ×1 · 骷髅战士 ×2 · 冰霜怨灵 ×1', list: ['bestiary_corrupted_stag', 'bestiary_skeleton_warrior', 'bestiary_skeleton_warrior', 'bestiary_ice_wraith'] },
+      { label: '腐蚀之鹿 ×1 · 沼泽丧尸 ×2 · 骷髅弓箭手 ×2', list: ['bestiary_corrupted_stag', 'bestiary_bog_zombie', 'bestiary_bog_zombie', 'bestiary_skeleton_archer', 'bestiary_skeleton_archer'] },
+      { label: '⚠️ 小 BOSS：荒冢骑士 ×1 · 哥布林矛兵 ×2', isBoss: true, list: ['bestiary_barrow_knight', 'bestiary_goblin_spearman', 'bestiary_goblin_spearman'] },
+      { label: '⚠️ 荒冢骑士 ×1 · 腐蚀之鹿 ×1 · 骷髅战士 ×2', isBoss: true, list: ['bestiary_barrow_knight', 'bestiary_corrupted_stag', 'bestiary_skeleton_warrior', 'bestiary_skeleton_warrior'] },
+      { label: '🔥 终极 BOSS：腐朽之王 ×1 · 冰霜怨灵 ×2 · 沼泽丧尸 ×2', isBoss: true, list: ['bestiary_rotting_king', 'bestiary_ice_wraith', 'bestiary_ice_wraith', 'bestiary_bog_zombie', 'bestiary_bog_zombie'] },
+    ];
+    if (wave <= table.length) return table[wave - 1];
+    // 第 11 波起无尽循环（缓慢增强）
+    const extraLoop = Math.floor((wave - 1) / 5);
+    const base = table[5 + ((wave - 1) % 5)];
+    const list: EnemyRank[] = [...base.list];
+    for (let i = 0; i < Math.min(3, extraLoop); i++) {
+      list.push(i % 2 === 0 ? 'bestiary_skeleton_warrior' : 'bestiary_bog_zombie');
+    }
+    return {
+      label: `${base.label}（无尽强化 +${extraLoop}）`,
+      isBoss: base.isBoss,
+      list,
+    };
+  }
+
+  private spawnNextWave(): void {
+    this.waveNumber += 1;
+    this.wavePending = false;
+    const comp = this.getWaveComposition(this.waveNumber);
+    const accent = comp.isBoss ? '#ff6b6b' : '#f5b942';
+    const title = comp.isBoss ? `第 ${this.waveNumber} 波 · BOSS 降临！` : `第 ${this.waveNumber} 波敌人来袭！`;
+    this.showWaveBanner(title, comp.label, accent, 3600);
+    soundEngine.playRevealRarity?.(comp.isBoss ? 'mythic' : 'rare');
+
+    const obstacleRects: Phaser.Geom.Rectangle[] = [];
+    for (const o of this.obstacles.getChildren()) {
+      const obj = o as Phaser.GameObjects.GameObject & { getBounds?: () => Phaser.Geom.Rectangle };
+      if (obj.getBounds) obstacleRects.push(obj.getBounds());
+    }
+    const isClearLine = (x1: number, y1: number, x2: number, y2: number): boolean => {
+      const steps = 16;
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const px = x1 + (x2 - x1) * t;
+        const py = y1 + (y2 - y1) * t;
+        for (const b of obstacleRects) {
+          if (px >= b.x - 16 && px <= b.x + b.width + 16 && py >= b.y - 16 && py <= b.y + b.height + 16) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    for (const rank of comp.list) {
+      let tx = this.playerRig.x;
+      let ty = this.playerRig.y;
+      let found = false;
+      const rings: [number, number, number][] = [
+        [190, 340, 36],
+        [120, 210, 24],
+        [75, 130, 16],
+      ];
+      for (const [minD, maxD, tries] of rings) {
+        for (let attempt = 0; attempt < tries; attempt++) {
+          const ang = Math.random() * Math.PI * 2;
+          const dist = Phaser.Math.Between(minD, maxD);
+          const cx = Phaser.Math.Clamp(this.playerRig.x + Math.cos(ang) * dist, 96, WORLD_W - 96);
+          const cy = Phaser.Math.Clamp(this.playerRig.y + Math.sin(ang) * dist, 96, WORLD_H - 96);
+          if (isClearLine(this.playerRig.x, this.playerRig.y, cx, cy)) {
+            tx = cx;
+            ty = cy;
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+      this.spawnEnemy(tx, ty, rank);
+    }
+  }
+
+  private spawnWaveDrop(x: number, y: number, kind: 'ammo' | 'heal', value: number): void {
+    const color = kind === 'ammo' ? 0xfbbf24 : 0x34d399;
+    const halo = this.add.circle(0, 0, 11, color, 0.25).setBlendMode(Phaser.BlendModes.ADD);
+    const core = this.add.circle(0, 0, 6, color, 0.95).setStrokeStyle(1.5, 0xffffff, 0.9);
+    const icon = this.add.text(0, 0, kind === 'ammo' ? '弹' : '+', {
+      fontSize: kind === 'ammo' ? '9px' : '12px',
+      color: '#0c1118',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
+    const ct = this.add.container(x, y, [halo, core, icon]).setDepth(680);
+    this.tweens.add({ targets: ct, y: y - 5, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+    this.wavePickups.push({ sprite: ct, kind, value, expiresAt: this.time.now + 35000 });
+  }
+
+  private updateWaveTest(time: number, delta: number): void {
+    if (!this.isWaveTestMap || this.raidEnded) return;
+    if (this.wavePending && time >= this.waveNextAt) {
+      this.spawnNextWave();
+    }
+    const dt = delta / 1000;
+    for (let i = this.wavePickups.length - 1; i >= 0; i--) {
+      const p = this.wavePickups[i];
+      if (time >= p.expiresAt) {
+        p.sprite.destroy();
+        this.wavePickups.splice(i, 1);
+        continue;
+      }
+      const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, p.sprite.x, p.sprite.y);
+      if (d <= 110) {
+        const pull = (1 - d / 110) * 260 + 90;
+        const ang = Phaser.Math.Angle.Between(p.sprite.x, p.sprite.y, this.playerRig.x, this.playerRig.y);
+        p.sprite.x += Math.cos(ang) * pull * dt;
+        p.sprite.y += Math.sin(ang) * pull * dt;
+      }
+      if (d <= 22) {
+        if (p.kind === 'ammo') {
+          this.reserveAmmo += p.value;
+          this.spawnDamageNumber(this.playerRig.x, this.playerRig.y - 24, p.value, true);
+          eventBus.emit('raid:log', { text: `拾取补给弹药 +${p.value} 发`, tone: 'loot' });
+        } else {
+          const healed = Math.min(this.maxHp - this.hp, p.value);
+          this.hp = Math.min(this.maxHp, this.hp + p.value);
+          soundEngine.playHeal();
+          eventBus.emit('raid:log', { text: `拾取医疗给养 +${healed || p.value} HP`, tone: 'loot' });
+        }
+        this.syncHud();
+        p.sprite.destroy();
+        this.wavePickups.splice(i, 1);
+      }
     }
   }
 
@@ -3865,7 +4236,9 @@ export class RaidScene extends Phaser.Scene {
         if (type === 'reload') {
           this.startReload();
         } else if (type === 'interact') {
-          this.performInteract();
+          if (!this.updatePortals(this.time.now, true)) this.performInteract();
+        } else if (type === 'pickup') {
+          this.tryPickupWorldProp();
         } else if (type === 'weapon' && this.loadout.weapon) {
           this.usingKnife = false;
           this.setWeaponHolstered(false);
@@ -4093,6 +4466,10 @@ export class RaidScene extends Phaser.Scene {
         const victimId = Number(msg.victimId);
         const killerId = Number(msg.killerId);
         if (killerId === selfId) this.kills++;
+        if (this.crystalLane && victimId !== selfId) {
+          this.finishRaid('extracted');
+          return;
+        }
         const rp = this.remotePlayers.get(victimId);
         if (rp) {
           rp.alive = false;
@@ -4175,6 +4552,22 @@ export class RaidScene extends Phaser.Scene {
       if (t === 'raid:enemies_state') {
         if (mp.isHost) return;
         const list = Array.isArray(msg.enemies) ? (msg.enemies as Array<Record<string, unknown>>) : [];
+        if (this.crystalLane) {
+          const cores = msg.cores as Record<string, number> | undefined;
+          if (cores) {
+            this.setCoreHp('west', cores.west);
+            this.setCoreHp('east', cores.east);
+            if (this.raidEnded) return;
+          }
+          for (const item of list) {
+            const side = item.side;
+            if ((side !== 'west' && side !== 'east') || !Number.isInteger(item.id)) continue;
+            if (this.enemies.some(e => e.netId === item.id)) continue;
+            const unit = this.spawnLaneUnit(side, Number(item.x), Number(item.y));
+            unit.netId = Number(item.id);
+            this.nextEnemyNetId = Math.max(this.nextEnemyNetId, unit.netId + 1);
+          }
+        }
         const snapshot = new Map<number, Record<string, unknown>>();
         for (const item of list) {
           const id = Number(item.id);
@@ -4187,6 +4580,9 @@ export class RaidScene extends Phaser.Scene {
           if (!st || Number(st.hp) <= 0) {
             this.killEnemy(i);
             continue;
+          }
+          if (this.crystalLane && typeof st.anim === 'string' && st.anim.startsWith(enemy.rank) && this.anims.exists(st.anim)) {
+            enemy.sprite.play(st.anim, true);
           }
           enemy.mpTargetX = Number(st.x);
           enemy.mpTargetY = Number(st.y);
@@ -4212,6 +4608,7 @@ export class RaidScene extends Phaser.Scene {
         const idx = this.enemies.findIndex((e) => e.netId === netId && e.sprite?.active && e.hp > 0);
         if (idx === -1) return;
         const enemy = this.enemies[idx];
+        if (this.crystalLane && enemy.faction !== this.laneSide) return;
         const hit = applyDamageToArmorState(enemy.armorState, dmg, 1, 'playerToEnemy');
         enemy.hp -= hit.healthDamage;
         enemy.alertUntil = this.time.now + 5000;
@@ -4256,6 +4653,10 @@ export class RaidScene extends Phaser.Scene {
 
       if (t === 'raid:player_left' || t === 'raid:player_extracted') {
         const uid = Number(msg.userId);
+        if (this.crystalLane && uid !== selfId && t === 'raid:player_left') {
+          this.finishRaid('extracted');
+          return;
+        }
         const rp = this.remotePlayers.get(uid);
         if (rp) {
           rp.alive = false;
@@ -4328,6 +4729,7 @@ export class RaidScene extends Phaser.Scene {
         if (!e || !e.sprite?.active || e.hp <= 0 || e.netId === undefined) continue;
         enemiesPayload.push({
           id: e.netId,
+          ...(this.crystalLane && { side: e.faction, anim: e.sprite.anims.currentAnim?.key }),
           x: Math.round(e.sprite.x),
           y: Math.round(e.sprite.y),
           hp: Math.round(e.hp),
@@ -4337,7 +4739,7 @@ export class RaidScene extends Phaser.Scene {
           flipX: e.sprite.flipX ? 1 : 0,
         });
       }
-      mp.sendWs('raid:enemies_sync', { enemies: enemiesPayload });
+      mp.sendWs('raid:enemies_sync', { enemies: enemiesPayload, ...(this.crystalLane && { cores: this.coreHp }) });
     }
 
     // 房主每 150ms 同步一次大灾变阶段/目标/倒计时/闸门/商店状态
@@ -4381,6 +4783,7 @@ export class RaidScene extends Phaser.Scene {
     }
 
     this.updateMultiplayer(time);
+    this.updateWaveTest(time, delta);
 
     if (this.isPausedByUi || this.catastrophe?.shopOpen) {
       if (this.catastrophe?.shopOpen) this.time.paused = true;
@@ -4694,6 +5097,12 @@ export class RaidScene extends Phaser.Scene {
       this.isReloading && this.armorAffixAgg.reloadMovePenalty > 0
         ? Math.max(0.3, 1 - this.armorAffixAgg.reloadMovePenalty)
         : 1;
+    const meleeSlowMult =
+      this.time.now < this.meleeSlowUntil || this.axeChargeActive
+        ? 0.5
+        : this.knifeChargeActive
+          ? 0.7
+          : 1;
     const speed =
       baseSpeed *
       aimMult *
@@ -4704,8 +5113,11 @@ export class RaidScene extends Phaser.Scene {
       coatSpeedMult *
       frenzySpeedMult *
       reloadPenMult *
+      meleeSlowMult *
       (1 - penalty);
-    if (moving) {
+    if (this.time.now < this.meleeLungeUntil) {
+      body.setVelocity(this.meleeLungeVx, this.meleeLungeVy);
+    } else if (moving) {
       const len = Math.hypot(vx, vy);
       body.setVelocity((vx / len) * speed, (vy / len) * speed);
       if (sprinting && this.time.now - this.lastFootDustAt > 140) {
@@ -4752,7 +5164,7 @@ export class RaidScene extends Phaser.Scene {
       const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
       angle = Phaser.Math.Angle.Between(
         this.playerRig.x,
-        this.playerRig.y,
+        this.playerRig.y - 6,
         worldPoint.x,
         worldPoint.y
       );
@@ -4774,10 +5186,71 @@ export class RaidScene extends Phaser.Scene {
     const weaponId = this.loadout.weapon;
     const rawBallistics = !this.usingKnife ? this.getActiveWeaponBallistics() : null;
     if (!weaponId || this.usingKnife || !rawBallistics) {
-      if (time - this.lastShotAt < RAID_COMBAT_CONFIG.knifeMelee.cooldownMs) return angle;
+      // 消防斧专属：按住右键蓄力，松开释放 360° 旋风重击（消耗体力，无额外冷却）
+      if (weaponId === 'weapon_fire_axe' && !this.usingKnife && !this.useTouchAim) {
+        const rightDown = pointer.rightButtonDown();
+        if (rightDown && !this.axeChargeActive) {
+          if (this.stamina >= 25) {
+            this.axeChargeActive = true;
+            this.axeChargeStartAt = time;
+          } else if (time - this.axeChargeWarnAt > 800) {
+            this.axeChargeWarnAt = time;
+            this.spawnFloatingBanner(this.playerRig.x, this.playerRig.y - 36, '体力不足', '#fca5a5');
+          }
+        } else if (this.axeChargeActive && rightDown) {
+          this.updateAxeChargeRing(time);
+        } else if (this.axeChargeActive && !rightDown) {
+          const heldMs = time - this.axeChargeStartAt;
+          this.axeChargeActive = false;
+          this.axeChargeGfx?.clear();
+          // 必须蓄满（>= 800ms）才能释放重击
+          if (heldMs >= 800 && this.stamina >= 25) {
+            this.performAxeSpin(heldMs);
+            return angle;
+          }
+        }
+      } else if (this.axeChargeActive) {
+        this.axeChargeActive = false;
+        this.axeChargeGfx?.clear();
+      }
+      // 战术匕首专属：按住右键 480ms 满蓄，松开释放滑步突进穿刺（消耗 18 体力）
+      if (weaponId === 'weapon_knife' && !this.useTouchAim) {
+        const rightDown = pointer.rightButtonDown();
+        if (rightDown && !this.knifeChargeActive) {
+          if (this.stamina >= 18) {
+            this.knifeChargeActive = true;
+            this.knifeChargeStartAt = time;
+          } else if (time - this.axeChargeWarnAt > 800) {
+            this.axeChargeWarnAt = time;
+            this.spawnFloatingBanner(this.playerRig.x, this.playerRig.y - 36, '体力不足', '#fca5a5');
+          }
+        } else if (this.knifeChargeActive && rightDown) {
+          this.updateKnifeChargeBar(time, angle);
+        } else if (this.knifeChargeActive && !rightDown) {
+          const heldMs = time - this.knifeChargeStartAt;
+          this.knifeChargeActive = false;
+          this.axeChargeGfx?.clear();
+          this.knifeIndicatorGfx?.clear();
+          if (heldMs >= 480 && this.stamina >= 18) {
+            this.performKnifeLunge(angle);
+            return angle;
+          }
+        }
+      } else if (this.knifeChargeActive) {
+        this.knifeChargeActive = false;
+        this.axeChargeGfx?.clear();
+        this.knifeIndicatorGfx?.clear();
+      }
+      if (this.axeChargeActive || this.knifeChargeActive) return angle;
+      if (time - this.lastShotAt < this.meleeCooldownMs) return angle;
       this.lastShotAt = time;
       this.performKnifeSlash(angle);
       return angle;
+    }
+    if (this.axeChargeActive || this.knifeChargeActive) {
+      this.axeChargeActive = false;
+      this.knifeChargeActive = false;
+      this.axeChargeGfx?.clear();
     }
 
     const ballistics: EffectiveWeaponBallistics = rawBallistics;
@@ -4844,31 +5317,29 @@ export class RaidScene extends Phaser.Scene {
     soundEngine.playShot(weaponId);
     this.shotPings.push({ x: this.playerRig.x, y: this.playerRig.y, expiresAt: time + 2200 });
 
-    if (weaponId !== 'weapon_slingshot') {
-      const mx = this.playerRig.x + Math.cos(angle) * 20;
-      const my = this.playerRig.y + 1 + Math.sin(angle) * 20;
-      this.spawnMuzzleFlash(mx, my, angle, weaponId);
-      this.spawnShellCasing(this.playerRig.x, this.playerRig.y + 2, angle, weaponId);
-      this.crosshairRecoil = Math.min(
-        22,
-        this.crosshairRecoil +
-          (weaponId === 'weapon_shotgun'
-            ? 14
-            : weaponId === 'weapon_sniper' || weaponId === 'weapon_dmr'
-              ? 12
-              : weaponId === 'weapon_rpk' || weaponId === 'weapon_rifle' || weaponId === 'weapon_m4a1'
-                ? 7
-                : 5)
-      );
-      const baseShake =
-        weaponId === 'weapon_shotgun' || weaponId === 'weapon_m24'
-          ? 0.0045
-          : weaponId === 'weapon_rpk' || weaponId === 'weapon_ak74' || weaponId === 'weapon_ar'
-            ? 0.0022
-            : 0.0014;
-      const shakeIntensity = baseShake * (agg?.shakeMult ?? 1);
-      this.cameras.main.shake(55, shakeIntensity);
-    }
+    const muzzle = this.playerRig.getMuzzleWorldPosition(angle);
+    const grip = this.playerRig.getWeaponGripWorldPosition();
+    this.spawnMuzzleFlash(muzzle.x, muzzle.y, angle, weaponId);
+    this.spawnShellCasing(grip.x, grip.y, angle, weaponId);
+    this.crosshairRecoil = Math.min(
+      22,
+      this.crosshairRecoil +
+        (weaponId === 'weapon_shotgun'
+          ? 14
+          : weaponId === 'weapon_sniper' || weaponId === 'weapon_dmr'
+            ? 12
+            : weaponId === 'weapon_rpk' || weaponId === 'weapon_rifle' || weaponId === 'weapon_m4a1'
+              ? 7
+              : 5)
+    );
+    const baseShake =
+      weaponId === 'weapon_shotgun' || weaponId === 'weapon_m24'
+        ? 0.0045
+        : weaponId === 'weapon_rpk' || weaponId === 'weapon_ak74' || weaponId === 'weapon_ar'
+          ? 0.0022
+          : 0.0014;
+    const shakeIntensity = baseShake * (agg?.shakeMult ?? 1);
+    this.cameras.main.shake(55, shakeIntensity);
 
     const pxPerM = RAID_COMBAT_CONFIG.pxPerMeter;
     const speedPx = ballistics.bulletSpeedMps * RAID_COMBAT_CONFIG.bulletSpeedScale;
@@ -4908,8 +5379,8 @@ export class RaidScene extends Phaser.Scene {
         pellets > 1 ? spreadRad * Phaser.Math.FloatBetween(0.6, 1.4) : spreadRad;
       const spread = Phaser.Math.FloatBetween(-pelletSpread, pelletSpread);
       const shotAngle = angle + spread;
-      const sx = this.playerRig.x + Math.cos(shotAngle) * 16;
-      const sy = this.playerRig.y + 1 + Math.sin(shotAngle) * 16;
+      const sx = muzzle.x;
+      const sy = muzzle.y;
 
       if (isHitscan) {
         this.fireHitscanRay(
@@ -5042,6 +5513,21 @@ export class RaidScene extends Phaser.Scene {
       }
     }
 
+    if (this.crystalLane) {
+      for (const rp of this.remotePlayers.values()) {
+        if (!rp.alive) continue;
+        const vx = rp.rig.x - sx;
+        const vy = rp.rig.y - 18 - sy;
+        const proj = vx * dx + vy * dy;
+        if (proj < 0 || proj > hitDist || Math.abs(vx * dy - vy * dx) > 18) continue;
+        hitDist = proj;
+        hitObstacle = null;
+        useMultiplayerStore().sendWs('raid:hit_player', {
+          targetUserId: rp.userId, damage, ammoLevel: penLevel,
+          weaponName: this.loadout.weapon ? getItemDef(this.loadout.weapon).name : '武器',
+        });
+      }
+    }
     const ex = sx + dx * hitDist;
     const ey = sy + dy * hitDist;
     if (hitObstacle) {
@@ -5615,20 +6101,7 @@ export class RaidScene extends Phaser.Scene {
     angle: number,
     weaponId = 'weapon_rifle'
   ): void {
-    // Slingshot fires silently with just a subtle dust puff (no gunpowder flame)
-    if (weaponId === 'weapon_slingshot') {
-      const puff = this.add.circle(x, y, 4, 0xc9b99b, 0.35).setDepth(9380);
-      this.tweens.add({
-        targets: puff,
-        scale: 1.8,
-        alpha: 0,
-        duration: 180,
-        onComplete: () => puff.destroy(),
-      });
-      return;
-    }
-
-    const isShotgun = weaponId === 'weapon_shotgun';
+    const isShotgun = weaponId === 'weapon_shotgun' || weaponId === 'weapon_spas12';
     const isSniper = weaponId === 'weapon_sniper' || weaponId === 'weapon_dmr';
     const isRifle =
       weaponId === 'weapon_rifle' ||
@@ -5636,37 +6109,54 @@ export class RaidScene extends Phaser.Scene {
       weaponId === 'weapon_rpk' ||
       weaponId === 'weapon_ak74';
 
-    const flashScale = isShotgun ? 2.1 : isSniper ? 1.9 : isRifle ? 1.55 : 1.15;
-    const sparkCount = isShotgun ? 8 : isSniper ? 6 : isRifle ? 5 : 3;
-    const glowRadius = isShotgun ? 44 : isSniper ? 40 : isRifle ? 30 : 22;
+    const flashScale = isShotgun ? 2.65 : isSniper ? 2.4 : isRifle ? 2.05 : 1.55;
+    const sparkCount = isShotgun ? 9 : isSniper ? 7 : isRifle ? 6 : 4;
+    const glowJitter = Phaser.Math.FloatBetween(0.65, 1.08);
+    const glowRadius = (isShotgun ? 34 : isSniper ? 30 : isRifle ? 24 : 18) * glowJitter;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
 
-    // 1. Additive warm muzzle glow illuminating character & surroundings
+    // 1. Additive warm muzzle glow illuminating character & surroundings (subtle randomized size)
     const glow = this.add
-      .circle(x, y, glowRadius, isShotgun ? 0xff8c24 : isSniper ? 0xfff3b0 : 0xffbe3b, 0.34)
+      .circle(x + cosA * 4, y + sinA * 4, glowRadius, isShotgun ? 0xff8c24 : isSniper ? 0xfff3b0 : 0xffc83b, Phaser.Math.FloatBetween(0.42, 0.56))
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(9378);
     this.tweens.add({
       targets: glow,
       alpha: 0,
-      scale: 1.35,
-      duration: isShotgun || isSniper ? 75 : 55,
+      scale: 1.45,
+      duration: isShotgun || isSniper ? 115 : 88,
       onComplete: () => glow.destroy(),
     });
 
     // 2. Primary directional muzzle flame
     const flash = this.add
-      .image(x, y, 'muzzle_flash')
+      .image(x + cosA * 3, y + sinA * 3, 'muzzle_flash')
       .setRotation(angle)
-      .setScale(flashScale, isShotgun ? flashScale * 1.15 : flashScale * 0.9)
+      .setScale(flashScale, isShotgun ? flashScale * 1.2 : flashScale * 0.96)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(9380);
     this.tweens.add({
       targets: flash,
       alpha: 0,
-      scaleX: flashScale * 1.35,
-      scaleY: flashScale * 0.65,
-      duration: isShotgun || isSniper ? 70 : 50,
+      scaleX: flashScale * 1.4,
+      scaleY: flashScale * 0.68,
+      duration: isShotgun || isSniper ? 110 : 84,
       onComplete: () => flash.destroy(),
+    });
+
+    // 3. White-hot crisp inner muzzle core (pops even on bright daylight ground)
+    const core = this.add
+      .ellipse(x + cosA * 5, y + sinA * 5, isShotgun ? 18 : isRifle ? 14 : 10, isShotgun ? 9 : isRifle ? 6.5 : 5, 0xfffbeb, 0.96)
+      .setRotation(angle)
+      .setDepth(9382);
+    this.tweens.add({
+      targets: core,
+      alpha: 0,
+      scaleX: 1.5,
+      scaleY: 0.4,
+      duration: 65,
+      onComplete: () => core.destroy(),
     });
 
     // Side muzzle-brake flame jets on sniper/DMR rifles
@@ -5907,99 +6397,355 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private performKnifeSlash(angle: number): void {
-    this.playerRig.triggerMeleeSlash();
+    const now = this.time.now;
+    const weaponId = this.loadout.weapon;
+    const steps = getMeleeComboSteps(weaponId);
+    if (now > this.meleeComboResetAt) {
+      this.meleeComboIndex = 0;
+    }
+    const step = steps[this.meleeComboIndex % steps.length];
+    const lightStaminaCost = weaponId === 'weapon_fire_axe' ? 16 : weaponId === 'weapon_knife' ? 6 : 5;
+    if (this.stamina < Math.min(4, lightStaminaCost)) {
+      if (now - this.axeChargeWarnAt > 800) {
+        this.axeChargeWarnAt = now;
+        this.spawnFloatingBanner(this.playerRig.x, this.playerRig.y - 36, '体力不足', '#fca5a5');
+      }
+      return;
+    }
+    this.stamina = Math.max(0, this.stamina - lightStaminaCost);
+    this.meleeComboIndex = (this.meleeComboIndex + 1) % steps.length;
+    this.meleeComboResetAt = now + MELEE_COMBO_RESET_MS;
+    this.meleeCooldownMs = step.cooldownMs;
+
+    const meleeLabel = weaponId === 'weapon_knife' ? `战术匕首·${step.label}` : weaponId ? `${getItemDef(weaponId).shortName}·${step.label}` : `空手·${step.label}`;
+    const baseMeleeDmg = (weaponId ? getItemDef(weaponId).weaponStats?.damage : undefined) || MELEE_DAMAGE;
+    const stepDamage = Math.max(1, Math.round(baseMeleeDmg * step.damageMult));
+    const stepRange =
+      step.kind === 'axe_slam'
+        ? 78
+        : Math.max(46, RAID_COMBAT_CONFIG.knifeMelee.rangePx + step.rangeBonus);
+
+    this.playerRig.triggerMeleeSlash(step.kind, angle);
+    if (step.kind === 'axe_slam') {
+      this.meleeSlowUntil = now + 520;
+    }
     soundEngine.playKnifeSlash();
-    const mp = useMultiplayerStore();
-    if (mp.isMultiplayerRaid) {
-      mp.sendWs('raid:shoot', {
-        x: Math.round(this.playerRig.x),
-        y: Math.round(this.playerRig.y),
-        angle: Number(angle.toFixed(2)),
-        isKnife: true,
-      });
-      for (const rp of this.remotePlayers.values()) {
-        if (!rp.alive) continue;
-        const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, rp.rig.x, rp.rig.y);
-        if (d <= RAID_COMBAT_CONFIG.knifeMelee.rangePx) {
-          mp.sendWs('raid:hit_player', {
-            targetUserId: rp.userId,
-            damage: MELEE_DAMAGE,
-            ammoLevel: MELEE_ARMOR_PEN_TIER,
-            weaponName: '空手拳击',
-          });
+
+    // 轻量前冲（由物理速度驱动；重砸在前摇后再前冲）
+    const applyImpact = () => {
+      if (!this.sys?.isActive() || this.raidEnded) return;
+      if (step.lungePx > 0) {
+        const lungeSpeed = step.lungePx / 0.11;
+        this.meleeLungeVx = Math.cos(angle) * lungeSpeed;
+        this.meleeLungeVy = Math.sin(angle) * lungeSpeed;
+        this.meleeLungeUntil = this.time.now + 110;
+      }
+
+      const mp = useMultiplayerStore();
+      if (mp.isMultiplayerRaid) {
+        mp.sendWs('raid:shoot', {
+          x: Math.round(this.playerRig.x),
+          y: Math.round(this.playerRig.y),
+          angle: Number(angle.toFixed(2)),
+          isKnife: true,
+        });
+        for (const rp of this.remotePlayers.values()) {
+          if (!rp.alive) continue;
+          const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, rp.rig.x, rp.rig.y);
+          if (d <= stepRange) {
+            mp.sendWs('raid:hit_player', {
+              targetUserId: rp.userId,
+              damage: stepDamage,
+              ammoLevel: MELEE_ARMOR_PEN_TIER,
+              weaponName: meleeLabel,
+            });
+          }
         }
       }
-    }
-    const slash = this.add.graphics().setDepth(this.playerRig.y + 60);
-    slash.lineStyle(4, 0xdff6ff, 0.9);
-    slash.beginPath();
-    slash.arc(this.playerRig.x, this.playerRig.y + 2, 46, angle - 0.7, angle + 0.7, false);
-    slash.strokePath();
-    this.time.delayedCall(110, () => slash.destroy());
 
-    // Knife can also smash destructible wood doors & wood walls right in front of the player!
-    const probeX = this.playerRig.x + Math.cos(angle) * 44;
-    const probeY = this.playerRig.y + Math.sin(angle) * 44;
-    for (const obs of [...this.obstacles.getChildren()]) {
-      if (!obs.active) continue;
-      if (obs.getData('woodDoorRef') || obs.getData('woodWallHp') !== undefined) {
-        const go = obs as Phaser.GameObjects.Zone;
-        if (Phaser.Math.Distance.Between(probeX, probeY, go.x, go.y) < 52) {
-          this.damageDestructibleObstacle(obs, MELEE_DAMAGE);
-        }
-      }
-    }
-
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const enemy = this.enemies[i];
-      const dist = Phaser.Math.Distance.Between(
+      spawnMeleeComboVfx(
+        this,
         this.playerRig.x,
-        this.playerRig.y,
-        enemy.sprite.x,
-        enemy.sprite.y
+        this.playerRig.y - 4,
+        angle,
+        step,
+        this.playerRig.y + 60,
+        34
       );
-      if (dist <= RAID_COMBAT_CONFIG.knifeMelee.rangePx) {
-        const angleToEnemy = Phaser.Math.Angle.Between(
+      if (step.kind === 'axe_slam') {
+        this.cameras.main.shake(95, 0.0046);
+      }
+
+      // Melee can also smash destructible wood doors & wood walls right in front of the player!
+      const probeX = this.playerRig.x + Math.cos(angle) * Math.min(64, stepRange * 0.72);
+      const probeY = this.playerRig.y + Math.sin(angle) * Math.min(64, stepRange * 0.72);
+      for (const obs of [...this.obstacles.getChildren()]) {
+        if (!obs.active) continue;
+        if (obs.getData('woodDoorRef') || obs.getData('woodWallHp') !== undefined) {
+          const go = obs as Phaser.GameObjects.Zone;
+          if (Phaser.Math.Distance.Between(probeX, probeY, go.x, go.y) < 58) {
+            this.damageDestructibleObstacle(obs, stepDamage);
+          }
+        }
+      }
+
+      let hitAny = false;
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const enemy = this.enemies[i];
+        const dist = Phaser.Math.Distance.Between(
           this.playerRig.x,
           this.playerRig.y,
           enemy.sprite.x,
           enemy.sprite.y
         );
-        const diff = Math.abs(Phaser.Math.Angle.Wrap(angleToEnemy - angle));
-        if (diff <= 1.05) {
-          const hit = applyDamageToArmorState(enemy.armorState, MELEE_DAMAGE, MELEE_ARMOR_PEN_TIER, 'playerToEnemy');
+        if (this.crystalLane && enemy.faction === this.laneSide) continue;
+        if (dist <= stepRange) {
+          const angleToEnemy = Phaser.Math.Angle.Between(
+            this.playerRig.x,
+            this.playerRig.y,
+            enemy.sprite.x,
+            enemy.sprite.y
+          );
+          const diff = Math.abs(Phaser.Math.Angle.Wrap(angleToEnemy - angle));
+          const dot = Math.cos(angleToEnemy) * Math.cos(angle) + Math.sin(angleToEnemy) * Math.sin(angle);
+          // 严格限制在正前方锥形扇面（绝不伤及背后敌人）
+          if (dot > 0.35 && diff <= step.halfArcRad) {
+            hitAny = true;
+            const hit = applyDamageToArmorState(enemy.armorState, stepDamage, MELEE_ARMOR_PEN_TIER, 'playerToEnemy');
+            const dmg = Math.max(1, hit.healthDamage || hit.totalHit);
+            enemy.hp -= hit.healthDamage;
+            enemy.alertUntil = this.time.now + 5000;
+            if (step.knockbackPx > 0) {
+              const eBody = enemy.sprite.body as Phaser.Physics.Arcade.Body | undefined;
+              if (eBody) {
+                enemy.sprite.x += Math.cos(angleToEnemy) * (step.knockbackPx * 0.42);
+                enemy.sprite.y += Math.sin(angleToEnemy) * (step.knockbackPx * 0.42);
+              }
+            }
+            {
+              const mp = useMultiplayerStore();
+              if (mp.isMultiplayerRaid && !mp.isHost && enemy.netId !== undefined) {
+                mp.sendWs('raid:enemy_hit', {
+                  enemyIndex: enemy.netId,
+                  damage: stepDamage,
+                  x: Math.round(enemy.sprite.x),
+                  y: Math.round(enemy.sprite.y),
+                });
+              }
+            }
+            const penetrated = hit.penetrated;
+            const kTags: string[] = [];
+            if (hit.armorBroken) kTags.push('破甲');
+            if (enemy.hp <= 0) kTags.push('击杀');
+            eventBus.emit('combat:log', {
+              side: 'player',
+              actor: '玩家',
+              weapon: meleeLabel,
+              bulletTier: MELEE_ARMOR_PEN_TIER,
+              target: enemy.baseLabel ?? '敌人',
+              penetrated,
+              armorDamage: hit.armorDamage,
+              healthDamage: hit.healthDamage,
+              tags: kTags.length > 0 ? kTags : undefined,
+            });
+            soundEngine.playHit(penetrated);
+            this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y, dmg, penetrated);
+            enemy.sprite.setTint(step.kind === 'chop_down' || step.kind === 'axe_slam' ? 0xfbbf24 : 0xff6b6b);
+            this.time.delayedCall(90, () => {
+              if (enemy.sprite.active) {
+                if (enemy.rank === 'mercenary') enemy.sprite.setTint(0x9bc4ff);
+                else if (enemy.rank === 'boss') enemy.sprite.setTint(0xffb86c);
+                else enemy.sprite.clearTint();
+              }
+            });
+            if (enemy.hp <= 0) {
+              useGameStore().noteMissionGoal('kill', enemy.rank, this.registry.get('customMapDocument')?.id, enemy.sprite.getData('missionSpawn'));
+              this.killEnemy(i);
+            }
+            // E23 荆棘：近战命中反弹 25% 伤害给玩家
+            if (enemy.affixes.includes('E23')) {
+              const reflect = Math.max(1, Math.round(dmg * 0.25));
+              this.hp = Math.max(0, this.hp - reflect);
+              this.playerRig.flashHit();
+              eventBus.emit('combat:log', {
+                side: 'enemy',
+                actor: enemy.baseLabel ?? '敌人',
+                target: '玩家',
+                healthDamage: reflect,
+                tags: ['荆棘反伤'],
+              });
+              if (this.hp <= 0) {
+                this.finishRaid('kia');
+              }
+            }
+          }
+        }
+      }
+
+      if (hitAny && step.hitstopMs > 0) {
+        this.cameras.main.shake(70, 0.0042);
+        if (this.physics.world) {
+          this.physics.world.pause();
+          window.setTimeout(() => {
+            if (this.sys?.isActive() && this.physics?.world) {
+              this.physics.world.resume();
+            }
+          }, step.hitstopMs);
+        }
+      }
+    };
+
+    if (step.impactDelayMs && step.impactDelayMs > 0) {
+      spawnAxeTelegraph(this, this.playerRig.x, this.playerRig.y - 4, angle, 52, 2, step.impactDelayMs);
+      this.time.delayedCall(step.impactDelayMs, applyImpact);
+    } else {
+      applyImpact();
+    }
+  }
+
+  private updateAxeChargeRing(time: number): void {
+    if (!this.axeChargeGfx) {
+      this.axeChargeGfx = this.add.graphics().setDepth(2);
+    }
+    const g = this.axeChargeGfx;
+    g.clear();
+    const p = Phaser.Math.Clamp((time - this.axeChargeStartAt) / 800, 0, 1);
+    drawAxeSpinIndicator(g, this.playerRig.x, this.playerRig.y, p, 72);
+  }
+
+  private performAxeSpin(heldMs: number): void {
+    const charge = Phaser.Math.Clamp(heldMs / 800, 0.35, 1);
+    const full = charge >= 0.94;
+    this.stamina = Math.max(0, this.stamina - (full ? 34 : 28));
+    this.meleeSlowUntil = this.time.now + 320;
+    this.meleeCooldownMs = 0; // 无额外冷却，完全由体力控制
+
+    this.playerRig.triggerMeleeSlash('axe_spin', this.lastAimAngle);
+    soundEngine.playKnifeSlash();
+    spawnAxeSpinVfx(this, this.playerRig.x, this.playerRig.y - 2, full, this.playerRig.y + 55, full ? 72 : 62);
+    this.cameras.main.shake(full ? 120 : 85, full ? 0.0056 : 0.0038);
+
+    const baseDmg = getItemDef('weapon_fire_axe').weaponStats?.damage ?? 58;
+    const spinDmg = Math.round(baseDmg * Phaser.Math.Linear(1.2, 2.0, charge));
+    const spinRadius = full ? 78 : 68;
+
+    // 破坏周围木门/木墙
+    for (const obs of [...this.obstacles.getChildren()]) {
+      if (!obs.active) continue;
+      if (obs.getData('woodDoorRef') || obs.getData('woodWallHp') !== undefined) {
+        const go = obs as Phaser.GameObjects.Zone;
+        if (Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, go.x, go.y) <= spinRadius + 14) {
+          this.damageDestructibleObstacle(obs, spinDmg);
+        }
+      }
+    }
+
+    let hitAny = false;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const enemy = this.enemies[i];
+      const dist = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, enemy.sprite.x, enemy.sprite.y);
+      if (this.crystalLane && enemy.faction === this.laneSide) continue;
+      if (dist <= spinRadius) {
+        hitAny = true;
+        const hit = applyDamageToArmorState(enemy.armorState, spinDmg, MELEE_ARMOR_PEN_TIER, 'playerToEnemy');
+        const dmg = Math.max(1, hit.healthDamage || hit.totalHit);
+        enemy.hp -= hit.healthDamage;
+        enemy.alertUntil = this.time.now + 5000;
+        const outAng = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, enemy.sprite.x, enemy.sprite.y);
+        enemy.sprite.x += Math.cos(outAng) * (full ? 28 : 20);
+        enemy.sprite.y += Math.sin(outAng) * (full ? 28 : 20);
+        soundEngine.playHit(hit.penetrated);
+        this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y, dmg, hit.penetrated);
+        eventBus.emit('combat:log', {
+          side: 'player',
+          actor: '玩家',
+          weapon: full ? '消防斧·满蓄旋风斩' : '消防斧·旋风斩',
+          bulletTier: MELEE_ARMOR_PEN_TIER,
+          target: enemy.baseLabel ?? '敌人',
+          penetrated: hit.penetrated,
+          armorDamage: hit.armorDamage,
+          healthDamage: hit.healthDamage,
+          tags: enemy.hp <= 0 ? ['击杀'] : hit.armorBroken ? ['破甲'] : undefined,
+        });
+        enemy.sprite.setTint(full ? 0xfbbf24 : 0xff6b6b);
+        this.time.delayedCall(100, () => {
+          if (enemy.sprite.active) {
+            if (enemy.rank === 'mercenary') enemy.sprite.setTint(0x9bc4ff);
+            else if (enemy.rank === 'boss') enemy.sprite.setTint(0xffb86c);
+            else enemy.sprite.clearTint();
+          }
+        });
+        if (enemy.hp <= 0) {
+          useGameStore().noteMissionGoal('kill', enemy.rank, this.registry.get('customMapDocument')?.id, enemy.sprite.getData('missionSpawn'));
+          this.killEnemy(i);
+        }
+      }
+    }
+    if (hitAny && this.physics.world) {
+      this.physics.world.pause();
+      window.setTimeout(() => {
+        if (this.sys?.isActive() && this.physics?.world) this.physics.world.resume();
+      }, full ? 55 : 35);
+    }
+  }
+
+  private updateKnifeChargeBar(time: number, angle: number): void {
+    const p = Phaser.Math.Clamp((time - this.knifeChargeStartAt) / 480, 0, 1);
+    if (!this.knifeIndicatorGfx) {
+      this.knifeIndicatorGfx = this.add.graphics().setDepth(2);
+    }
+    this.knifeIndicatorGfx.clear();
+    drawKnifeLungeIndicator(this.knifeIndicatorGfx, this.playerRig.x, this.playerRig.y + 6, angle, p, 102, 12);
+  }
+
+  private performKnifeLunge(angle: number): void {
+    this.stamina = Math.max(0, this.stamina - 18);
+    this.meleeCooldownMs = 180;
+    const lungeSpeed = 68 / 0.14;
+    this.meleeLungeVx = Math.cos(angle) * lungeSpeed;
+    this.meleeLungeVy = Math.sin(angle) * lungeSpeed;
+    this.meleeLungeUntil = this.time.now + 140;
+
+    this.playerRig.triggerMeleeSlash('knife_lunge', angle);
+    soundEngine.playKnifeSlash();
+    spawnKnifeLungeVfx(this, this.playerRig.x, this.playerRig.y - 4, angle, this.playerRig.y + 55, 87);
+
+    const baseDmg = getItemDef('weapon_knife').weaponStats?.damage ?? MELEE_DAMAGE;
+    const lungeDmg = Math.round(baseDmg * 1.8);
+    const lungeRange = 120;
+    let hitAny = false;
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const enemy = this.enemies[i];
+      const dist = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, enemy.sprite.x, enemy.sprite.y);
+      if (this.crystalLane && enemy.faction === this.laneSide) continue;
+      if (dist <= lungeRange) {
+        const angToE = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, enemy.sprite.x, enemy.sprite.y);
+        const diff = Math.abs(Phaser.Math.Angle.Wrap(angToE - angle));
+        const dot = Math.cos(angToE) * Math.cos(angle) + Math.sin(angToE) * Math.sin(angle);
+        if (dot > 0.5 && diff <= 0.36) {
+          hitAny = true;
+          const penTier = Math.min(6, MELEE_ARMOR_PEN_TIER + 1) as GearTier;
+          const hit = applyDamageToArmorState(enemy.armorState, lungeDmg, penTier, 'playerToEnemy');
           const dmg = Math.max(1, hit.healthDamage || hit.totalHit);
           enemy.hp -= hit.healthDamage;
           enemy.alertUntil = this.time.now + 5000;
-          {
-            const mp = useMultiplayerStore();
-            if (mp.isMultiplayerRaid && !mp.isHost && enemy.netId !== undefined) {
-              mp.sendWs('raid:enemy_hit', {
-                enemyIndex: enemy.netId,
-                damage: MELEE_DAMAGE,
-                x: Math.round(enemy.sprite.x),
-                y: Math.round(enemy.sprite.y),
-              });
-            }
-          }
-          const penetrated = hit.penetrated;
-          const kTags: string[] = [];
-          if (hit.armorBroken) kTags.push('破甲');
-          if (enemy.hp <= 0) kTags.push('击杀');
+          enemy.sprite.x += Math.cos(angle) * 14;
+          enemy.sprite.y += Math.sin(angle) * 14;
+          soundEngine.playHit(hit.penetrated);
+          this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y, dmg, hit.penetrated);
           eventBus.emit('combat:log', {
             side: 'player',
             actor: '玩家',
-            weapon: '空手拳击',
-            bulletTier: MELEE_ARMOR_PEN_TIER,
+            weapon: '战术匕首·突进穿刺',
+            bulletTier: penTier,
             target: enemy.baseLabel ?? '敌人',
-            penetrated,
+            penetrated: hit.penetrated,
             armorDamage: hit.armorDamage,
             healthDamage: hit.healthDamage,
-            tags: kTags.length > 0 ? kTags : undefined,
+            tags: enemy.hp <= 0 ? ['击杀'] : hit.armorBroken ? ['破甲'] : undefined,
           });
-          soundEngine.playHit(penetrated);
-          this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y, dmg, penetrated);
-          enemy.sprite.setTint(0xff6b6b);
+          enemy.sprite.setTint(0xe0f2fe);
           this.time.delayedCall(90, () => {
             if (enemy.sprite.active) {
               if (enemy.rank === 'mercenary') enemy.sprite.setTint(0x9bc4ff);
@@ -6011,23 +6757,16 @@ export class RaidScene extends Phaser.Scene {
             useGameStore().noteMissionGoal('kill', enemy.rank, this.registry.get('customMapDocument')?.id, enemy.sprite.getData('missionSpawn'));
             this.killEnemy(i);
           }
-          // E23 荆棘：近战命中反弹 25% 伤害给玩家
-          if (enemy.affixes.includes('E23')) {
-            const reflect = Math.max(1, Math.round(dmg * 0.25));
-            this.hp = Math.max(0, this.hp - reflect);
-            this.playerRig.flashHit();
-            eventBus.emit('combat:log', {
-              side: 'enemy',
-              actor: enemy.baseLabel ?? '敌人',
-              target: '玩家',
-              healthDamage: reflect,
-              tags: ['荆棘反伤'],
-            });
-            if (this.hp <= 0) {
-              this.finishRaid('kia');
-            }
-          }
         }
+      }
+    }
+    if (hitAny) {
+      this.cameras.main.shake(60, 0.0032);
+      if (this.physics.world) {
+        this.physics.world.pause();
+        window.setTimeout(() => {
+          if (this.sys?.isActive() && this.physics?.world) this.physics.world.resume();
+        }, 30);
       }
     }
   }
@@ -6086,24 +6825,88 @@ export class RaidScene extends Phaser.Scene {
     bullet.fromPlayer = fromPlayer;
     this.physics.velocityFromRotation(angle, speed, bullet.body!.velocity);
 
-    // Subtle fading tracer streak for high-velocity / armor-piercing rounds
-    if (penLevel >= 3 || piercing) {
-      const tracerLen = piercing ? 58 : 34;
-      const tracerColor = fromPlayer ? getBulletTierColor(penLevel) : 0xff7b72;
+    // Distinct high-contrast bullet & tracer visuals per weapon caliber / faction
+    const tierColor = fromPlayer ? getBulletTierColor(penLevel) : 0xff5a52;
+    if (!fromPlayer) {
+      // 敌人子弹：亮红圆球（带纯白中心），混战中一眼区分躲避
+      const eGlow = this.add.circle(x, y, 5.2, tierColor, 0.42).setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 9);
+      const eCore = this.add.circle(x, y, 2.2, 0xffffff, 0.95).setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 10);
+      const travel = speed * 0.08;
+      this.tweens.add({
+        targets: [eGlow, eCore],
+        x: x + Math.cos(angle) * travel,
+        y: y + Math.sin(angle) * travel,
+        alpha: 0,
+        duration: 90,
+        onComplete: () => {
+          eGlow.destroy();
+          eCore.destroy();
+        },
+      });
+    } else if (bulletCaliber === 'shotgun') {
+      // 霰弹枪：圆形钢珠/弹丸 + 短促光晕
+      const pGlow = this.add.circle(x, y, 4.8, tierColor, 0.48).setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 9);
+      const pCore = this.add.circle(x, y, 1.9, 0xffffff, 0.96).setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 10);
+      const travel = speed * 0.065;
+      this.tweens.add({
+        targets: [pGlow, pCore],
+        x: x + Math.cos(angle) * travel,
+        y: y + Math.sin(angle) * travel,
+        alpha: 0,
+        duration: 75,
+        onComplete: () => {
+          pGlow.destroy();
+          pCore.destroy();
+        },
+      });
+    } else if (bulletCaliber === 'smg' || bulletCaliber === 'pistol') {
+      // 手枪 / 冲锋枪：紧凑圆润药丸胶囊 + 短尾迹
+      const isSmg = bulletCaliber === 'smg';
+      const len = isSmg ? 10 : 13;
+      const h = isSmg ? 3.4 : 4.0;
+      const tx = x + Math.cos(angle) * (len / 2);
+      const ty = y + Math.sin(angle) * (len / 2);
+      const outer = this.add.ellipse(tx, ty, len, h, tierColor, 0.85).setRotation(angle).setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 9);
+      const core = this.add.ellipse(tx, ty, Math.round(len * 0.55), h * 0.48, 0xffffff, 0.98).setRotation(angle).setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 10);
+      const travel = speed * 0.07 + len / 2;
+      this.tweens.add({
+        targets: [outer, core],
+        x: x + Math.cos(angle) * travel,
+        y: y + Math.sin(angle) * travel,
+        alpha: 0,
+        duration: 80,
+        onComplete: () => {
+          outer.destroy();
+          core.destroy();
+        },
+      });
+    } else {
+      // 步枪 / 机枪 / 狙击 / 穿甲：流线型拉长高亮曳光弹
+      const isSniper = bulletCaliber === 'sniper' || piercing;
+      const tracerLen = isSniper ? 56 : penLevel >= 3 ? 36 : 24;
       const tx = x + Math.cos(angle) * (tracerLen / 2);
       const ty = y + Math.sin(angle) * (tracerLen / 2);
-      const tracer = this.add
-        .rectangle(tx, ty, tracerLen, piercing ? 2.5 : 2, tracerColor, 0.72)
+      const outer = this.add
+        .rectangle(tx, ty, tracerLen, isSniper ? 3.8 : 3.2, tierColor, 0.85)
         .setRotation(angle)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(y + 9);
+      const core = this.add
+        .rectangle(tx, ty, Math.round(tracerLen * 0.72), isSniper ? 1.6 : 1.4, 0xffffff, 0.96)
+        .setRotation(angle)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(y + 10);
+      const travel = speed * 0.09 + tracerLen / 2;
       this.tweens.add({
-        targets: tracer,
-        x: x + Math.cos(angle) * (speed * 0.08 + tracerLen / 2),
-        y: y + Math.sin(angle) * (speed * 0.08 + tracerLen / 2),
+        targets: [outer, core],
+        x: x + Math.cos(angle) * travel,
+        y: y + Math.sin(angle) * travel,
         alpha: 0,
-        duration: 85,
-        onComplete: () => tracer.destroy(),
+        duration: isSniper ? 115 : 92,
+        onComplete: () => {
+          outer.destroy();
+          core.destroy();
+        },
       });
     }
   }
@@ -6149,6 +6952,19 @@ export class RaidScene extends Phaser.Scene {
 
     this.reloadTimer?.remove(false);
     this.isReloading = true;
+    // 卸下空弹匣视觉（掉落在脚下短暂停留后淡出）
+    const magDrop = this.add
+      .rectangle(this.playerRig.x + (Math.cos(this.lastAimAngle) >= 0 ? 6 : -6), this.playerRig.y + 4, 4, 6, 0x2a313a, 0.92)
+      .setDepth(2);
+    this.tweens.add({
+      targets: magDrop,
+      y: this.playerRig.y + 14,
+      angle: 65,
+      alpha: 0,
+      duration: 420,
+      ease: 'Quad.In',
+      onComplete: () => magDrop.destroy(),
+    });
     soundEngine.playReload();
     this.syncHud();
     this.reloadTimer = this.time.delayedCall(reloadMs, () => {
@@ -6346,6 +7162,7 @@ export class RaidScene extends Phaser.Scene {
           }
           for (const enemy of [...this.enemies]) {
             if (!enemy || !enemy.sprite?.active || enemy.hp <= 0) continue;
+            if (this.crystalLane && enemy.faction === this.laneSide) continue;
             if (b.hitIds?.has(enemy)) continue;
             const hb = this.getEnemyHitbox(enemy);
             const pad = 6 * Math.max(1, b.bulletScale ?? 1);
@@ -6622,7 +7439,27 @@ export class RaidScene extends Phaser.Scene {
     enemy.chargeTelegraph?.destroy();
     enemy.aimLine?.destroy();
     this.enemies.splice(index, 1);
+    if (this.crystalLane) return;
     this.kills += 1;
+    if (this.isWaveTestMap) {
+      const isBoss = rank === 'bestiary_barrow_knight' || rank === 'bestiary_rotting_king';
+      const isElite = rank === 'bestiary_corrupted_stag';
+      const ammoAmt = isBoss ? 60 : isElite ? 36 : Phaser.Math.Between(18, 28);
+      this.spawnWaveDrop(ex - 8, ey - 4, 'ammo', ammoAmt);
+      if (isBoss || isElite || Math.random() < 0.45) {
+        this.spawnWaveDrop(ex + 10, ey - 4, 'heal', isBoss ? 55 : isElite ? 35 : 22);
+      }
+      if (this.enemies.length === 0 && !this.wavePending) {
+        this.wavePending = true;
+        this.waveNextAt = this.time.now + 4000;
+        this.showWaveBanner(
+          `第 ${this.waveNumber} 波已清空！`,
+          '趁现在拾取子弹与给养，4 秒后刷新下一波敌人…',
+          '#34d399',
+          3600
+        );
+      }
+    }
     if (this.catastrophe) {
       const points = rank === 'raider_chief' || rank === 'boss' ? 500 : rank === 'dazhuang' || rank === 'heavy_gunner' ? 100 : 30;
       this.catastrophe.enemyRemoved(enemy.catastropheToken, ex, ey, points);
@@ -7847,6 +8684,7 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private isFactionHostileToPlayer(factionId: EnemyFaction): boolean {
+    if (this.crystalLane) return factionId !== this.laneSide;
     return resolveFactionDef(factionId, this.activeFactions).hostileToPlayer;
   }
 
@@ -9163,6 +10001,29 @@ export class RaidScene extends Phaser.Scene {
     if (enemy.sprite.anims.currentAnim?.key !== 'jump_spider_walk') enemy.sprite.play('jump_spider_walk', true);
   }
 
+  private shouldShowEnemyOverhead(enemy: EnemyEntity): boolean {
+    if (!enemy?.sprite?.active || enemy.hp <= 0) return false;
+    const def = getBestiaryEnemyDef(enemy.rank);
+    const isImportant =
+      def?.role === 'elite' ||
+      def?.role === 'boss' ||
+      enemy.rank === 'boss' ||
+      enemy.rank === 'raider_chief' ||
+      enemy.rank === 'heavy_gunner';
+    if (isImportant) return true;
+    // 受伤或锁定时显示
+    if (enemy.hp < enemy.maxHp) return true;
+    if (enemy.armorState.maxDurability > 0 && enemy.armorState.currentDurability < enemy.armorState.maxDurability) return true;
+    if (this.lockedEnemy === enemy) return true;
+    // 鼠标/准星靠近时显示
+    const pointer = this.input?.activePointer;
+    if (pointer) {
+      const dist = Phaser.Math.Distance.Between(pointer.worldX, pointer.worldY, enemy.sprite.x, enemy.sprite.y - 20);
+      if (dist <= 68) return true;
+    }
+    return false;
+  }
+
   private emitRaidWorldLabels(): void {
     if (this.raidEnded || this.isPausedByUi || !this.game?.canvas) {
       eventBus.emit('raid:world-labels', []);
@@ -9174,18 +10035,12 @@ export class RaidScene extends Phaser.Scene {
       x: rect.left + (wx - cam.worldView.x) * cam.zoom,
       y: rect.top + (wy - cam.worldView.y) * cam.zoom,
     });
-    const labels: {
-      id: string;
-      text: string;
-      x: number;
-      y: number;
-      color: string;
-      kind: 'enemy' | 'prompt';
-    }[] = [];
+    const labels: GameEvents['raid:world-labels'] = [];
 
     for (let idx = 0; idx < this.enemies.length; idx++) {
       const enemy = this.enemies[idx];
       if (!enemy.sprite?.active || !enemy.labelText?.active) continue;
+      if (!this.shouldShowEnemyOverhead(enemy)) continue;
       const wx = enemy.labelText.x;
       const wy = enemy.labelText.y;
       if (
@@ -9217,6 +10072,7 @@ export class RaidScene extends Phaser.Scene {
         labels.push({
           id: `p_${prop.id}`,
           text: `[F] ${prop.name}`,
+          pickupName: prop.name,
           x: pt.x,
           y: pt.y,
           color: '#ffffff',
@@ -9503,9 +10359,23 @@ export class RaidScene extends Phaser.Scene {
           this.setDoorOpen(door, true);
         }
       }
+      const bestiaryHeadPx: Record<string, number> = {
+        bestiary_swamp_slime: 14,
+        bestiary_giant_spider: 22,
+        bestiary_forest_wolf: 25,
+        bestiary_goblin_spearman: 31,
+        bestiary_ice_wraith: 33,
+        bestiary_bog_zombie: 34,
+        bestiary_skeleton_warrior: 35,
+        bestiary_skeleton_archer: 35,
+        bestiary_bandit: 36,
+        bestiary_corrupted_stag: 49,
+        bestiary_barrow_knight: 49,
+        bestiary_rotting_king: 49,
+      };
       const baseOffsetY =
         isBestiaryEnemyRank(enemy.rank)
-          ? 56 * enemy.sprite.scaleY
+          ? (bestiaryHeadPx[enemy.rank] ?? 36) * enemy.sprite.scaleY + 8
           : enemy.rank === 'heavy_gunner'
           ? 134 * (enemy.sprite.scaleY / HEAVY_GUNNER_CONFIG.defaultScale)
           : enemy.rank === 'raider_chief'
@@ -9533,8 +10403,9 @@ export class RaidScene extends Phaser.Scene {
       const armorBarY = barBaseY - 6;
       const labelY = barBaseY - 16;
       const bubbleY = barBaseY - 38;
-      enemy.hpBarBg.setPosition(enemy.sprite.x, barBaseY);
-      enemy.hpBarFill.setPosition(enemy.sprite.x - 22, barBaseY);
+      const showOverhead = this.shouldShowEnemyOverhead(enemy);
+      enemy.hpBarBg.setPosition(enemy.sprite.x, barBaseY).setVisible(showOverhead);
+      enemy.hpBarFill.setPosition(enemy.sprite.x - 22, barBaseY).setVisible(showOverhead);
       enemy.hpBarFill.width = Math.max(0, (enemy.hp / enemy.maxHp) * 44);
       enemy.armorBarBg.setPosition(enemy.sprite.x, armorBarY);
       enemy.armorBarFill.setPosition(enemy.sprite.x - 22, armorBarY);
@@ -9543,8 +10414,8 @@ export class RaidScene extends Phaser.Scene {
           ? Math.max(0, enemy.armorState.currentDurability / enemy.armorState.maxDurability)
           : 0;
       enemy.armorBarFill.width = armRatio * 44;
-      enemy.armorBarBg.setVisible(enemy.armorState.maxDurability > 0);
-      enemy.armorBarFill.setVisible(armRatio > 0);
+      enemy.armorBarBg.setVisible(showOverhead && enemy.armorState.maxDurability > 0);
+      enemy.armorBarFill.setVisible(showOverhead && armRatio > 0);
       enemy.labelText.setPosition(enemy.sprite.x, labelY).setVisible(false);
       if (enemy.activeBubble?.active) {
         enemy.activeBubble.setPosition(enemy.sprite.x, bubbleY);
@@ -9568,6 +10439,10 @@ export class RaidScene extends Phaser.Scene {
         enemy.auraCircle.setPosition(enemy.sprite.x, auraY).setDepth(enemy.sprite.y - 5);
       }
 
+      if (this.crystalLane && !isMpFollower) {
+        this.updateLaneUnit(enemy, time);
+        continue;
+      }
       if (isMpFollower) {
         enemy.sprite.setVelocity(0, 0);
         continue;
@@ -10361,7 +11236,7 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private finishRaid(status: 'extracted' | 'kia'): void {
-    if (this.godMode && status === 'kia') {
+    if (this.godMode && status === 'kia' && !this.crystalLane) {
       this.hp = this.maxHp;
       return;
     }
@@ -10458,6 +11333,7 @@ export class RaidScene extends Phaser.Scene {
       magSize: this.getActiveWeaponBallistics()?.magSize ?? 0,
       reserveAmmo: this.reserveAmmo,
       isReloading: this.isReloading,
+      portalAction: this.portalAction,
       interactPrompt: (() => {
         if (this.catastrophe?.prompt) return this.catastrophe.prompt;
         const nearDoor = this.getNearestDoor(92);

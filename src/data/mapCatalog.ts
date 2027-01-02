@@ -274,6 +274,7 @@ export interface MapDocument {
   prefabMeta?: PrefabMeta;
   /** 可选：导出的阵营分组定义快照（运行时优先使用全局阵营） */
   factions?: FactionDef[];
+  crystalLane?: Record<'west' | 'east', { player: { x: number; y: number }; wave: { x: number; y: number }; core: { x: number; y: number } }>;
   /** 可选：关联的 Tiled .tmj 美术底图路径（如 /assets/map/tiled/country_villa_demo.tmj） */
   tiledBackdrop?: string;
   /** 可选：Tiled `portals` 对象层的跨图连线配置（在游戏编辑器中通过下拉框维护，不修改原 .tmj） */

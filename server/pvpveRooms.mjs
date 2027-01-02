@@ -439,6 +439,24 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         return;
       }
 
+      if (msg.type === 'hideout:shoot') {
+        if (room.status !== 'lobby' || msg.code !== room.code || msg.hostId !== room.hostId) return;
+        const member = room.members.get(user.id);
+        if (!member) return;
+        broadcastRoom(room, 'hideout:shoot', {
+          code: room.code,
+          hostId: room.hostId,
+          userId: user.id,
+          x: Number(msg.x) || 0,
+          y: Number(msg.y) || 0,
+          angle: Number(msg.angle) || 0,
+          speed: Math.max(200, Math.min(1800, Number(msg.speed) || 680)),
+          weaponId: msg.weaponId || null,
+          durationMs: Math.max(120, Math.min(1200, Number(msg.durationMs) || 650)),
+        }, user.id);
+        return;
+      }
+
       if (msg.type === 'room:ready') {
         const m = room.members.get(user.id);
         if (!m) return;
@@ -452,6 +470,10 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
       if (msg.type === 'room:start') {
         if (room.hostId !== user.id || room.status !== 'lobby') return;
         const membersArr = Array.from(room.members.values());
+        if (msg.mapId === 'tideway' && membersArr.length !== 2) {
+          send(ws, 'room:error', { error: '双晶潮桥的联机对决需要两名玩家' });
+          return;
+        }
         const unready = membersArr.find((m) => m.userId !== room.hostId && !m.ready);
         if (unready) {
           send(ws, 'room:error', { error: `还有玩家未准备：${unready.username}` });
@@ -459,6 +481,8 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
         }
         room.status = 'playing';
         room.seed = Math.floor(Math.random() * 0x7fffffff);
+        room.mapId = typeof msg.mapId === 'string' ? msg.mapId : null;
+        room.timeOfDay = typeof msg.timeOfDay === 'string' ? msg.timeOfDay : 'evening';
         room.containers.clear();
         room.doors.clear();
         room.deathBoxes.clear();
@@ -469,7 +493,11 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
           m.hp = 100;
           m.maxHp = 100;
         });
-        broadcastRoom(room, 'room:started', { room: serializeRoom(room) });
+        broadcastRoom(room, 'room:started', {
+          room: serializeRoom(room),
+          mapId: room.mapId,
+          timeOfDay: room.timeOfDay,
+        });
         broadcastOnlineList();
         return;
       }
@@ -710,7 +738,7 @@ export function attachPvpveWebSocket(server, { db, verifyToken }) {
 
       if (msg.type === 'raid:enemies_sync') {
         if (room.hostId !== user.id) return;
-        broadcastRoom(room, 'raid:enemies_state', { enemies: msg.enemies || [] }, user.id);
+        broadcastRoom(room, 'raid:enemies_state', { enemies: msg.enemies || [], ...(room.mapId === 'tideway' && { cores: msg.cores }) }, user.id);
         return;
       }
 

@@ -3,14 +3,28 @@ import { worldTextStyle } from '@/game/utils/worldText';
 import { useMultiplayerStore, type HideoutPose } from '@/core/multiplayerStore';
 import { useGameStore } from '@/core/gameStore';
 import { RAID_COMBAT_CONFIG, WEAPON_BALLISTICS } from '@/config/gameConfig';
-import { eventBus } from '@/core/eventBus';
+import { eventBus, type GameEvents } from '@/core/eventBus';
 import { soundEngine } from '@/audio/soundEngine';
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
 import { applyDamageToArmorState } from '@/systems/ArmorCombat';
+import { useAuthStore } from '@/core/authStore';
+import { getMeleeWeaponSpec, MELEE_WEAPON_SPECS, type MeleeWeaponSpec } from '@/data/meleeWeapons';
 import { getItemDef } from '@/data/items';
 import { getOperatorDef } from '@/data/operators';
 import type { EquipmentLoadout, WeaponBallisticsDef } from '@/data/types';
-import { getWeaponGripOrigin } from '@/game/entities/CharacterRig';
+import { getWeaponGripOrigin, getWeaponMuzzleNorm } from '@/game/entities/CharacterRig';
+import {
+  drawAxeSpinIndicator,
+  drawFanChargeIndicator,
+  drawKnifeLungeIndicator,
+  getMeleeComboSteps,
+  MELEE_COMBO_RESET_MS,
+  spawnAxeSpinVfx,
+  spawnAxeTelegraph,
+  spawnKnifeLungeVfx,
+  spawnMeleeComboVfx,
+  type MeleeComboStep,
+} from '@/game/systems/meleeVfx';
 import {
   drawTiledMapToCanvas,
   extractTiledColliders,
@@ -99,6 +113,7 @@ interface HideoutStation {
   accent: number;
   title: Phaser.GameObjects.Text;
   indoors: boolean;
+  targetObject?: number;
   /** 靠近时显示的 1px 白色像素外描边高光 */
   outlineImg?: Phaser.GameObjects.Image;
 }
@@ -119,7 +134,7 @@ interface RangeTarget {
 }
 
 interface RangeBullet {
-  sprite: Phaser.GameObjects.Arc;
+  sprite: Phaser.GameObjects.Container;
   vx: number;
   vy: number;
   damage: number;
@@ -171,6 +186,61 @@ export class HideoutScene extends Phaser.Scene {
   private carriedBall: HideoutPickup | null = null;
   private ballChargeStartAt = 0;
   private ballChargeGfx?: Phaser.GameObjects.Graphics;
+  private cleaverChargeActive = false;
+  private cleaverChargeStartAt = 0;
+  private cleaverChargeGfx?: Phaser.GameObjects.Graphics;
+  private genericHeavyChargeActive = false;
+  private genericHeavyChargeStartAt = 0;
+  private genericHeavyChargeGfx?: Phaser.GameObjects.Graphics;
+  private genericHeavyCooldownUntil = 0;
+  private bottleAimActive = false;
+  private bottleAimGfx?: Phaser.GameObjects.Graphics;
+  private bottleAimTargetX = 0;
+  private bottleAimTargetY = 0;
+  private nailLeapAimActive = false;
+  private nailLeapStartAt = 0;
+  private nailLeapGfx?: Phaser.GameObjects.Graphics;
+  private nailLeapTargetX = 0;
+  private nailLeapTargetY = 0;
+  private nailLeaping = false;
+  private guitarPlaying = false;
+  private guitarNextPulseAt = 0;
+  private guitarNextWearAt = 0;
+  private pipeChargeActive = false;
+  private pipeChargeStartAt = 0;
+  private pipeChargeGfx?: Phaser.GameObjects.Graphics;
+  private bottleZones: Array<{
+    x: number;
+    y: number;
+    radius: number;
+    expiresAt: number;
+    gfx: Phaser.GameObjects.Graphics;
+  }> = [];
+  private bottleTargetNextTick = new Map<string, number>();
+  private thrownGroundDrops: Array<{
+    sprite: Phaser.GameObjects.Image;
+    glint: Phaser.GameObjects.Arc;
+    specId: string;
+    name: string;
+    x: number;
+    y: number;
+  }> = [];
+  private meleeTestMode = false;
+  private meleeTestIndex = 0;
+  private meleeTestSavedWeapon: string | null = null;
+  private readonly meleeTestList: string[] = ['weapon_knife', ...MELEE_WEAPON_SPECS.map((s) => s.id)];
+  private flyingCleaver?: {
+    sprite: Phaser.GameObjects.Image;
+    returning: boolean;
+    vx: number;
+    vy: number;
+    startX: number;
+    startY: number;
+    maxDist: number;
+    damage: number;
+    hitOut: Set<string>;
+    hitBack: Set<string>;
+  };
   private flyingBalls: {
     pickup: HideoutPickup;
     groundX: number;
@@ -207,7 +277,7 @@ export class HideoutScene extends Phaser.Scene {
   }[] = [];
   private isSitting = false;
   private sitExitPos = { x: 0, y: 0 };
-  private seats: { x: number; y: number; facing: 'down' | 'up' | 'left' | 'right'; label: string }[] = [];
+  private seats: { sprite?: Phaser.GameObjects.Image; x: number; y: number; facing: 'down' | 'up' | 'left' | 'right'; label: string }[] = [];
   private pickups: HideoutPickup[] = [];
   private weather?: WeatherController;
   private lighting?: LightingController;
@@ -240,10 +310,30 @@ export class HideoutScene extends Phaser.Scene {
   private ammoInMag = 0;
   private isReloading = false;
   private reloadTimer: Phaser.Time.TimerEvent | null = null;
+  private reloadBarGfx?: Phaser.GameObjects.Graphics;
   private lastFireAt = 0;
   private lastHitText: string | null = null;
   private aimAngle = 0;
   private weaponRecoil = 0;
+  private meleeComboIndex = 0;
+  private meleeComboResetAt = 0;
+  private meleeCooldownMs = 260;
+  private meleeAnimKind: MeleeComboStep['kind'] = 'thrust_high';
+  private meleeAnimStart = -1;
+  private meleeAnimDuration = 0;
+  private meleeAnimSweepHalf = 0.72;
+  private meleeAnimAngle = 0;
+  private meleeSlowUntil = 0;
+  private axeChargeActive = false;
+  private axeChargeStartAt = 0;
+  private axeChargeGfx?: Phaser.GameObjects.Graphics;
+  private knifeChargeActive = false;
+  private knifeChargeStartAt = 0;
+  private knifeIndicatorGfx?: Phaser.GameObjects.Graphics;
+  private lastWeaponWheelAt = 0;
+  private meleeLungeUntil = 0;
+  private meleeLungeVx = 0;
+  private meleeLungeVy = 0;
   private aimRangeGfx?: Phaser.GameObjects.Graphics;
   private isPausedByUi = false;
   private lastPromptKey = '';
@@ -265,6 +355,7 @@ export class HideoutScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.lastPromptKey = '';
     this.physics.world.setBounds(0, 0, WORLD_W, WORLD_H);
     this.cameras.main.setBounds(0, 0, WORLD_W, WORLD_H);
     this.updateCameraZoom();
@@ -449,12 +540,10 @@ export class HideoutScene extends Phaser.Scene {
       const box = this.add.rectangle(rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w, rect.h, 0x000000, 0);
       this.physics.add.existing(box, true);
       this.wallGroup.add(box);
-      this.worldColliders.push({
-        body: box,
-        rect: new Phaser.Geom.Rectangle(rect.x, rect.y, rect.w, rect.h),
-      });
+      const bounds = new Phaser.Geom.Rectangle(rect.x, rect.y, rect.w, rect.h);
+      this.worldColliders.push({ body: box, rect: bounds });
       if (rect.blockBullets) {
-        this.bulletBlockers.push(new Phaser.Geom.Rectangle(rect.x, rect.y, rect.w, rect.h));
+        this.bulletBlockers.push(bounds);
       }
     }
     this.wallGroup.refresh();
@@ -492,6 +581,8 @@ export class HideoutScene extends Phaser.Scene {
         if (!sid) continue;
         const st = this.stations.find((s) => s.id === sid);
         if (st) {
+          const target = obj.properties?.find(p => p.name === 'targetObject' && p.type === 'object');
+          if (typeof target?.value === 'number') st.targetObject = target.value;
           st.x = obj.x;
           st.y = obj.y;
           st.title.setPosition(obj.x, st.id === 'trader' ? obj.y - 76 : obj.y - 22);
@@ -505,6 +596,11 @@ export class HideoutScene extends Phaser.Scene {
       let best: (typeof placedProps)[number] | null = null;
       let bestDist = 110;
       for (const p of placedProps) {
+        if (st.targetObject !== undefined) {
+          if (st.targetObject !== p.obj.id) continue;
+          best = p;
+          break;
+        }
         const cx = p.x + p.width / 2;
         const cy = p.bottomY - p.height * 0.35;
         const d = Math.hypot(cx - st.x, cy - st.y);
@@ -514,6 +610,7 @@ export class HideoutScene extends Phaser.Scene {
         }
       }
       if (!best) continue;
+      if (st.targetObject !== undefined) st.title.setPosition(best.x + best.width / 2, best.bottomY - best.height + 5);
       const oKey = `__outline_prop_${st.id}`;
       if (this.textures.exists(oKey)) this.textures.remove(oKey);
       const outlineCanvas = createWhiteOutlineCanvas(best.canvas);
@@ -524,6 +621,12 @@ export class HideoutScene extends Phaser.Scene {
           .setDepth(best.depth + 0.05)
           .setVisible(false);
       }
+    }
+
+    const hearth = placedProps.find(p => p.obj.name === '中央营火');
+    if (hearth) {
+      this.campfirePos.x = hearth.x + hearth.width / 2;
+      this.campfirePos.y = hearth.bottomY;
     }
 
     this.buildShootingRangeTargets(loaded);
@@ -575,7 +678,7 @@ export class HideoutScene extends Phaser.Scene {
       this.campfireSprite = this.add
         .sprite(this.campfirePos.x, this.campfirePos.y, 'camp_fire', 0)
         .setOrigin(0.5, 1)
-        .setDepth(554)
+        .setDepth(this.campfirePos.y + 1)
         .play('camp_fire_burn');
       const fSrc = this.textures.get('camp_fire').getSourceImage() as HTMLImageElement;
       if (fSrc && fSrc.width >= 32 && fSrc.height >= 64) {
@@ -598,7 +701,7 @@ export class HideoutScene extends Phaser.Scene {
           this.campfireOutline = this.add
             .image(this.campfirePos.x, this.campfirePos.y + 1, this.campfireOutlineKeys[0])
             .setOrigin(0.5, 1)
-            .setDepth(554.05)
+            .setDepth(this.campfirePos.y + 1.05)
             .setVisible(false);
         }
       }
@@ -638,13 +741,14 @@ export class HideoutScene extends Phaser.Scene {
         ? [{ x: dlx, y: dly - 10, color: 0xffda8e, radius: 145, intensity: 0.9, flicker: true, indoor: true }]
         : []),
       // 营地中央真实篝火（带上升橙色火星，可按 E 点燃/熄灭）+ 旁边红提灯
-      { id: 'campfire', x: 447, y: 540, color: 0xff9d4a, radius: 136, intensity: 0.92, flicker: true, ember: true },
+      { id: 'campfire', x: this.campfirePos.x, y: this.campfirePos.y - 13, color: 0xff9d4a, radius: 136, intensity: 0.92, flicker: true, ember: true },
       { x: 467, y: 556, color: 0xffb85c, radius: 74, intensity: 0.72, flicker: true },
     ];
     this.lighting?.setLights(tiledLights.length > 0 ? tiledLights : defaultCampLights);
 
     this.seats = [
-      { x: 403, y: 492, facing: 'down', label: '木头长凳' },
+      ...placedProps.filter(p => p.obj.raw.properties?.some(prop => prop.name === 'seat' && prop.value === true))
+        .map(p => ({ x: p.x + p.width / 2, y: p.bottomY - 15, facing: 'down' as const, label: '木头长凳', sprite: p.image })),
       { x: 597, y: 234, facing: 'down', label: '军用折椅' },
       { x: 340, y: 328, facing: 'up', label: '办公椅' },
     ];
@@ -866,11 +970,11 @@ export class HideoutScene extends Phaser.Scene {
     }[] = [
       { id: 'stash', label: '打开特勤仓库与整备', shortTitle: '特勤仓库', x: 167, y: 347, accent: 0x38bdf8, icon: 'STASH' },
       { id: 'recruit', label: '切换异世界人物专精', shortTitle: '异世界专精', x: 331, y: 355, accent: 0xa78bfa, icon: 'AGENT' },
-      { id: 'wardrobe', label: '打开营地换装柜', shortTitle: '换装柜', x: 387, y: 315, accent: 0x34d399, icon: 'LOOK' },
+      { id: 'wardrobe', label: '打开营地换装柜', shortTitle: '换装柜', x: 387, y: 302, accent: 0x34d399, icon: 'LOOK' },
       { id: 'squad', label: '好友组队联机', shortTitle: '组队电台', x: 547, y: 269, accent: 0x60a5fa, icon: 'SQUAD' },
       { id: 'safebox', label: '安全箱扩容', shortTitle: '安全箱', x: 406, y: 377, accent: 0xf59e0b, icon: 'SAFE' },
       { id: 'trader', label: '黑市商人', shortTitle: '黑市商人', x: 227, y: 660, accent: 0xfacc15, icon: 'SHOP' },
-      { id: 'deploy', label: '选择战区出发', shortTitle: '战区出发', x: 633, y: 712, accent: 0x22c55e, icon: 'DEPLOY' },
+      { id: 'deploy', label: '选择战区出发', shortTitle: '战区出发', x: 755, y: 730, accent: 0x22c55e, icon: 'DEPLOY' },
     ];
 
     this.stations = defs.map((d) => {
@@ -1046,10 +1150,11 @@ export class HideoutScene extends Phaser.Scene {
     }
     const wDef = this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
     if (wDef?.rigVisual) {
-      const isKnife = wDef.id === 'weapon_knife';
+      const isKnifeOnly = wDef.id === 'weapon_knife';
+      const isMelee = isKnifeOnly || (wDef.weaponStats?.magSize === 0 && !wDef.weaponStats?.ballisticsKey);
       this.playerWeaponSprite
         .setTexture(wDef.rigVisual.textureKey)
-        .setScale(isKnife ? 0.34 : (wDef.rigVisual.scale ?? 0.4) * 0.68);
+        .setScale(isKnifeOnly ? 0.44 : isMelee ? (wDef.rigVisual.scale ?? 0.90) * 0.90 : (wDef.rigVisual.scale ?? 0.4) * 0.92);
     } else {
       this.playerWeaponSprite.setVisible(false);
     }
@@ -1097,21 +1202,66 @@ export class HideoutScene extends Phaser.Scene {
     });
     kb.on('keydown-F', () => {
       if (this.isPausedByUi || !this.sys?.isActive()) return;
-      if (this.getNearestStation()?.id === 'trader') {
-        soundEngine.playHit?.(true);
-        eventBus.emit('hideout:open-station', { stationId: 'tradeShop' });
-        return;
-      }
-      this.tryPickupNearest();
+      this.pickupOrTrade();
     });
     kb.on('keydown-L', () => {
       if (this.isPausedByUi || !this.sys?.isActive()) return;
       this.lighting?.toggleFlashlight(true);
     });
+    this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _gameObjects: unknown[], _dx: number, dy: number) => {
+      if (this.isPausedByUi || !this.sys?.isActive() || Math.abs(dy) < 2) return;
+      if (this.meleeTestMode && useAuthStore().isAdmin) {
+        const now = this.time.now;
+        if (now - this.lastWeaponWheelAt < 90) return;
+        this.lastWeaponWheelAt = now;
+        const len = this.meleeTestList.length;
+        this.meleeTestIndex = (this.meleeTestIndex + (dy > 0 ? 1 : -1) + len) % len;
+        this.equipMeleeTestWeapon(this.meleeTestIndex);
+        return;
+      }
+      if (Math.abs(dy) < 4) return;
+      const now = this.time.now;
+      if (now - this.lastWeaponWheelAt < 180) return;
+      this.lastWeaponWheelAt = now;
+      const store = useGameStore();
+      if (store.cyclePocketWeapon(dy > 0 ? 1 : -1)) {
+        this.loadout = { ...store.loadout };
+        this.usingKnife = false;
+        this.setWeaponHolstered(false);
+        this.axeChargeActive = false;
+        this.knifeChargeActive = false;
+        this.axeChargeGfx?.clear();
+        this.knifeIndicatorGfx?.clear();
+        this.refreshLoadoutVisuals();
+        this.syncRangeHud();
+        const wId = store.loadout.weapon;
+        if (wId) {
+          eventBus.emit('hideout:toast', `已切换武器：${getItemDef(wId).shortName}`);
+        }
+      }
+    });
   }
 
   private bindEvents(): void {
     this.unbindFns.push(
+      eventBus.on('hideout:shoot', (shot) => {
+        const mp = useMultiplayerStore();
+        const room = mp.currentRoom;
+        if (!room || room.status !== 'lobby' || shot.code !== room.code || shot.hostId !== room.hostId) return;
+        this.lighting?.triggerMuzzleFlash(shot.x, shot.y, 92);
+        const flash = this.add.circle(shot.x, shot.y, 3.2, 0xfef08a, 0.9).setDepth(710);
+        this.tweens.add({ targets: flash, scale: 1.5, alpha: 0, duration: 55, onComplete: () => flash.destroy() });
+        const bSprite = this.createTracerBullet(shot.x, shot.y, shot.angle, shot.weaponId || 'weapon_pistol', 0x38bdf8);
+        this.bullets.push({
+          sprite: bSprite,
+          vx: Math.cos(shot.angle) * shot.speed,
+          vy: Math.sin(shot.angle) * shot.speed,
+          damage: 0,
+          penetrationLevel: 1,
+          expiresAt: this.time.now + shot.durationMs,
+        });
+        if (shot.weaponId) soundEngine.playShot?.(shot.weaponId);
+      }),
       eventBus.on('hideout:paused', (paused) => {
         if (!this.sys?.isActive()) return;
         this.isPausedByUi = paused;
@@ -1145,6 +1295,31 @@ export class HideoutScene extends Phaser.Scene {
         this.refreshLoadoutVisuals();
         this.syncRangeHud();
       }),
+      eventBus.on('hideout:melee-test', (enabled) => {
+        if (!useAuthStore().isAdmin) return;
+        this.meleeTestMode = enabled;
+        if (enabled) {
+          this.meleeTestSavedWeapon = this.loadout.weapon;
+          const curIdx = this.loadout.weapon ? this.meleeTestList.indexOf(this.loadout.weapon) : -1;
+          this.meleeTestIndex = curIdx >= 0 ? curIdx : 0;
+          this.equipMeleeTestWeapon(this.meleeTestIndex);
+        } else {
+          this.loadout.weapon = this.meleeTestSavedWeapon;
+          this.meleeTestSavedWeapon = null;
+          this.refreshLoadoutVisuals();
+          this.syncRangeHud();
+          eventBus.emit('hideout:toast', '已退出近战测试模式，恢复原装备武器');
+        }
+      }),
+      eventBus.on('hideout:melee-test-step', (step) => {
+        if (!this.meleeTestMode || !useAuthStore().isAdmin || this.isPausedByUi || !this.sys?.isActive()) return;
+        const now = this.time.now;
+        if (now - this.lastWeaponWheelAt < 90) return;
+        this.lastWeaponWheelAt = now;
+        const len = this.meleeTestList.length;
+        this.meleeTestIndex = (this.meleeTestIndex + step + len) % len;
+        this.equipMeleeTestWeapon(this.meleeTestIndex);
+      }),
       eventBus.on('hideout:wardrobe-updated', (sel) => {
         if (!this.sys?.isActive() || !this.playerBody) return;
         if (!sel.enabled) {
@@ -1172,11 +1347,10 @@ export class HideoutScene extends Phaser.Scene {
       eventBus.on('touch:action', ({ type }) => {
         if (this.isPausedByUi || !this.sys?.isActive()) return;
         if (type === 'interact') {
-          if (this.getNearestPickup()) {
-            this.tryPickupNearest();
-          } else {
-            this.tryInteractNearest();
-          }
+          if (this.carriedBall) this.releaseCarriedBall(this.time.now);
+          else this.tryInteractNearest();
+        } else if (type === 'pickup') {
+          this.pickupOrTrade();
         } else if (type === 'reload') {
           this.startReload();
         } else if (type === 'weapon') {
@@ -1270,6 +1444,7 @@ export class HideoutScene extends Phaser.Scene {
     for (const p of placedProps) {
       const cx = p.x + p.width / 2;
       const cy = p.bottomY - p.height * 0.35;
+      if (this.stations.some(st => st.targetObject === p.obj.id)) continue;
       if (reserved.some((pt) => Math.hypot(cx - pt.x, cy - pt.y) < pt.r)) continue;
       const pickup = resolveTiledPickup(loaded, p.obj, `prop_hideout_${p.obj.gid}`);
       if (!pickup) continue;
@@ -1309,6 +1484,8 @@ export class HideoutScene extends Phaser.Scene {
     if (!this.textures.exists(texKey)) return;
     let scale = 0.9;
     let bottomPad = 0;
+    let visW = 20;
+    let visH = 20;
     let outline: Phaser.GameObjects.Image | undefined;
     const srcImg = this.textures.get(texKey).getSourceImage() as HTMLImageElement;
     if (srcImg && srcImg.width > 0 && srcImg.height > 0) {
@@ -1335,16 +1512,23 @@ export class HideoutScene extends Phaser.Scene {
         }
         if (maxY >= minY && maxX >= minX) {
           bottomPad = tmp.height - 1 - maxY;
-          const visMax = Math.max(maxX - minX + 1, maxY - minY + 1);
+          visW = maxX - minX + 1;
+          visH = maxY - minY + 1;
+          const visMax = Math.max(visW, visH);
           const idKey = `${defId} ${texKey}`.toLowerCase();
-          const targetPx = idKey.includes('weapon_')
-            ? 28
-            : idKey.includes('helmet_')
-            ? 18
-            : idKey.includes('armor_') || idKey.includes('bag_')
-            ? 24
-            : 22;
-          scale = Math.min(1, targetPx / Math.max(1, visMax));
+          if (defId.startsWith('prop_')) {
+            // 场景物件保持与拾取前 Tiled 地图原图 1:1 的真实尺寸
+            scale = 1;
+          } else {
+            const targetPx = idKey.includes('weapon_')
+              ? 28
+              : idKey.includes('helmet_')
+              ? 18
+              : idKey.includes('armor_') || idKey.includes('bag_')
+              ? 24
+              : 22;
+            scale = Math.min(1, targetPx / Math.max(1, visMax));
+          }
         }
         const oKey = `__outline_pickup_${id}`;
         if (this.textures.exists(oKey)) this.textures.remove(oKey);
@@ -1358,12 +1542,28 @@ export class HideoutScene extends Phaser.Scene {
         }
       }
     }
-    const shadow = this.add.ellipse(x, y + 1, 18, 6, 0x000000, 0.32).setDepth(y - 1);
+    const isWorldProp = defId.startsWith('prop_');
+    const shadowW = isWorldProp ? Math.max(18, Math.min(48, Math.round(visW * scale * 0.85))) : 18;
+    const shadowH = isWorldProp ? Math.max(6, Math.min(16, Math.round(visH * scale * 0.22))) : 6;
+    const shadow = this.add.ellipse(x, y + 1, shadowW, shadowH, 0x000000, 0.32).setDepth(y - 1);
     const sprite = this.add
       .image(x, y + bottomPad * scale, texKey)
       .setOrigin(0.5, 1)
       .setScale(scale)
       .setDepth(y);
+    let footprint: Phaser.Geom.Rectangle | undefined;
+    if (isWorldProp) {
+      const colW = Math.max(16, Math.min(Math.round(visW * scale), 48));
+      const colH = Math.max(10, Math.min(Math.round(visH * scale * 0.42), 24));
+      const colX = x;
+      const colY = y - colH / 2;
+      const colRect = new Phaser.Geom.Rectangle(colX - colW / 2, y - colH, colW, colH);
+      const colBody = this.add.rectangle(colX, colY, colW, colH, 0xff00ff, 0);
+      this.wallGroup.add(colBody);
+      this.worldColliders.push({ body: colBody, rect: colRect });
+      this.wallGroup.refresh();
+      footprint = colRect;
+    }
     this.pickups.push({
       id,
       defId,
@@ -1373,6 +1573,7 @@ export class HideoutScene extends Phaser.Scene {
       sprite,
       shadow,
       outline,
+      footprint,
       collected: false,
     });
     // 若丢下的是提灯类物品，自动赋予动态暖光光源
@@ -1392,8 +1593,22 @@ export class HideoutScene extends Phaser.Scene {
   private spawnDroppedItem(defId: string, quantity = 1): void {
     if (!this.playerRig) return;
     const def = getItemDef(defId);
-    const x = Math.round(this.playerRig.x + Phaser.Math.Between(-18, 18));
-    const y = Math.round(this.playerRig.y + Phaser.Math.Between(12, 22));
+    const isWorldProp = defId.startsWith('prop_');
+    let x = Math.round(this.playerRig.x + Phaser.Math.Between(-18, 18));
+    let y = Math.round(this.playerRig.y + Phaser.Math.Between(12, 22));
+    if (isWorldProp) {
+      // 场景物件带空气墙，丢在玩家面朝方向前方安全距离，避免把玩家卡在碰撞盒里
+      const off =
+        this.lastFacingDir === 'up'
+          ? { dx: 0, dy: -38 }
+          : this.lastFacingDir === 'left'
+            ? { dx: -40, dy: 4 }
+            : this.lastFacingDir === 'right'
+              ? { dx: 40, dy: 4 }
+              : { dx: 0, dy: 38 };
+      x = Math.round(this.playerRig.x + off.dx);
+      y = Math.round(this.playerRig.y + off.dy);
+    }
     const id = `drop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const name = quantity > 1 ? `${def.shortName} ×${quantity}` : def.shortName;
     const iconKey = def.icon ? `item_icon:${def.icon}` : '';
@@ -1675,6 +1890,40 @@ export class HideoutScene extends Phaser.Scene {
     }
   }
 
+  private pickupOrTrade(): void {
+    if (this.getNearestStation()?.id === 'trader') {
+      soundEngine.playHit?.(true);
+      eventBus.emit('hideout:open-station', { stationId: 'tradeShop' });
+      return;
+    }
+    // 优先拾回掉在地上的投掷物
+    if (this.thrownGroundDrops.length > 0) {
+      let bestIdx = -1;
+      let bestDist = 56;
+      for (let i = 0; i < this.thrownGroundDrops.length; i++) {
+        const d = Phaser.Math.Distance.Between(
+          this.playerRig.x,
+          this.playerRig.y,
+          this.thrownGroundDrops[i].x,
+          this.thrownGroundDrops[i].y
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0) {
+        const item = this.thrownGroundDrops.splice(bestIdx, 1)[0];
+        item.sprite.destroy();
+        item.glint.destroy();
+        soundEngine.playHit?.(true);
+        eventBus.emit('hideout:toast', `已拾回：${item.name}`);
+        return;
+      }
+    }
+    this.tryPickupNearest();
+  }
+
   private tryPickupNearest(): void {
     const pickup = this.getNearestPickup();
     if (!pickup) {
@@ -1757,6 +2006,11 @@ export class HideoutScene extends Phaser.Scene {
       this.lighting?.notify('随身口袋、背包和安全箱都满了');
       return;
     }
+    const seat = this.seats.find(s => s.sprite === pickup.sprite);
+    if (seat) {
+      if (this.isSitting && this.playerRig.x === seat.x && this.playerRig.y === seat.y) this.standUp();
+      this.seats = this.seats.filter(s => s !== seat);
+    }
     pickup.collected = true;
     pickup.outline?.setVisible(false);
     pickup.shadow?.setVisible(false);
@@ -1766,6 +2020,7 @@ export class HideoutScene extends Phaser.Scene {
       this.worldColliders = this.worldColliders.filter((c) => {
         if (Phaser.Geom.Intersects.RectangleToRectangle(pickup.footprint!, c.rect)) {
           this.wallGroup.remove(c.body, true, true);
+          this.bulletBlockers = this.bulletBlockers.filter(rect => rect !== c.rect);
           removedAny = true;
           return false;
         }
@@ -1796,8 +2051,6 @@ export class HideoutScene extends Phaser.Scene {
       const destLabel = dest === 'pocket' ? '随身口袋' : dest === 'backpack' ? '战术背包' : '安全箱';
       this.lighting?.notify(`已拾取 ${pickup.name} → ${destLabel}`);
     }
-    eventBus.emit('hideout:prompt', null);
-    this.lastPromptKey = '';
   }
 
   private getNearestSeat() {
@@ -1843,116 +2096,159 @@ export class HideoutScene extends Phaser.Scene {
     soundEngine.playHit?.(false);
   }
 
-  private tryInteractNearest(): void {
+  private resolveInteraction(nearest: HideoutStation | null): { label: string; run: () => void } | null {
     // 0) 正在椅子上坐着 → 按 E 起身
     if (this.isSitting) {
-      this.standUp();
-      return;
+      return {
+        label: '起身',
+        run: () => {
+          this.standUp();
+        },
+      };
     }
 
     // 1) 未提灯且靠近提灯 → 优先提起提灯
     if (!this.carryingLantern && this.isNearLantern()) {
-      this.carryingLantern = true;
-      this.tentLanternShadow?.setVisible(false);
-      this.tentLanternOutline?.setVisible(false);
-      soundEngine.playHit?.(true);
-      eventBus.emit('hideout:prompt', { stationId: 'lantern_drop', label: '放下露营提灯' });
-      return;
+      return {
+        label: '提起',
+        run: () => {
+          this.carryingLantern = true;
+          this.tentLanternShadow?.setVisible(false);
+          this.tentLanternOutline?.setVisible(false);
+          soundEngine.playHit?.(true);
+        },
+      };
     }
 
     // 2) 靠近篝火 → 按 E 切换燃烧/熄灭（下雨/雷暴无法点燃）
-    if (this.isNearCampfire()) {
-      const wId = this.weather?.getWeather() ?? 'clear';
-      if (!this.campfireLit && (wId === 'rain' || wId === 'storm')) {
-        soundEngine.playHit?.(false);
-        this.lighting?.notify('下雨天潮湿，无法点燃篝火');
-        return;
-      }
-      const nextLit = !this.campfireLit;
-      this.setCampfireLit(nextLit, !nextLit);
-      soundEngine.playHit?.(nextLit);
-      eventBus.emit('hideout:prompt', {
-        stationId: 'campfire_toggle',
-        label: nextLit ? '熄灭篝火' : '点燃篝火',
-      });
-      return;
+    const nearSeat = this.getNearestSeat();
+    const seatCloserThanFire = nearSeat && Math.hypot(this.playerRig.x - nearSeat.x, this.playerRig.y - nearSeat.y)
+      < Math.hypot(this.playerRig.x - this.campfirePos.x, this.playerRig.y - (this.campfirePos.y - 8));
+    if (this.isNearCampfire() && !seatCloserThanFire) {
+      return {
+        label: this.campfireLit ? '熄灭篝火' : '点燃篝火',
+        run: () => {
+          const wId = this.weather?.getWeather() ?? 'clear';
+          if (!this.campfireLit && (wId === 'rain' || wId === 'storm')) {
+            soundEngine.playHit?.(false);
+            this.lighting?.notify('下雨天潮湿，无法点燃篝火');
+            return;
+          }
+          const nextLit = !this.campfireLit;
+          this.setCampfireLit(nextLit, !nextLit);
+          soundEngine.playHit?.(nextLit);
+        },
+      };
+    }
+
+    // 2) 优先交互靠近的设施
+    if (nearest) {
+      return {
+        label: nearest.id === 'trader' ? '对话' : nearest.shortTitle,
+        run: () => {
+          soundEngine.playHit?.(true);
+          eventBus.emit('hideout:open-station', { stationId: nearest.id });
+        },
+      };
     }
 
     // 2.4) 手里正提着丢弃/拾取的提灯 → 按 E 放在脚边地面
-    if (this.carriedLanternPickup && !this.getNearestStation()) {
-      const lp = this.carriedLanternPickup;
-      const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
-      const dx = Phaser.Math.Clamp(this.playerRig.x + (this.lastFacingDir === 'left' ? -14 : 14), 60, WORLD_W - 60);
-      const dy = Phaser.Math.Clamp(body ? body.bottom : this.playerRig.y + 8, 60, WORLD_H - 60);
-      lp.x = dx;
-      lp.y = dy;
-      lp.sprite.setPosition(dx, dy).setDepth(Math.round(dy));
-      lp.outline?.setPosition(dx, dy + 1).setDepth(Math.round(dy) + 0.05);
-      lp.shadow?.setPosition(dx, dy + 1).setVisible(true).setDepth(Math.max(1, Math.round(dy) - 0.5));
-      this.lighting?.updateLightPosition(`pickup_lantern_${lp.id}`, dx, dy - 10);
-      this.carriedLanternPickup = null;
-      soundEngine.playHit?.(true);
-      return;
+    if (this.carriedLanternPickup) {
+      return {
+        label: '放下提灯',
+        run: () => {
+          const lp = this.carriedLanternPickup;
+          if (!lp) return;
+          const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
+          const dx = Phaser.Math.Clamp(this.playerRig.x + (this.lastFacingDir === 'left' ? -14 : 14), 60, WORLD_W - 60);
+          const dy = Phaser.Math.Clamp(body ? body.bottom : this.playerRig.y + 8, 60, WORLD_H - 60);
+          lp.x = dx;
+          lp.y = dy;
+          lp.sprite.setPosition(dx, dy).setDepth(Math.round(dy));
+          lp.outline?.setPosition(dx, dy + 1).setDepth(Math.round(dy) + 0.05);
+          lp.shadow?.setPosition(dx, dy + 1).setVisible(true).setDepth(Math.max(1, Math.round(dy) - 0.5));
+          this.lighting?.updateLightPosition(`pickup_lantern_${lp.id}`, dx, dy - 10);
+          this.carriedLanternPickup = null;
+          soundEngine.playHit?.(true);
+        },
+      };
     }
 
     // 2.45) 靠近地面上的任意提灯 → 按 E 提在手上照明
     const nearLanternP = this.getNearestLanternPickup();
-    if (nearLanternP && !this.getNearestStation()) {
-      this.carriedLanternPickup = nearLanternP;
-      nearLanternP.outline?.setVisible(false);
-      nearLanternP.shadow?.setVisible(false);
-      soundEngine.playHit?.(true);
-      return;
+    if (nearLanternP) {
+      return {
+        label: '提起',
+        run: () => {
+          this.carriedLanternPickup = nearLanternP;
+          nearLanternP.outline?.setVisible(false);
+          nearLanternP.shadow?.setVisible(false);
+          soundEngine.playHit?.(true);
+        },
+      };
     }
 
     // 2.5) 靠近地面球类物件 → 按 E 拿在手上
     const nearBall = this.getNearestBall();
-    if (nearBall && !this.getNearestStation()) {
-      this.carriedBall = nearBall;
-      this.flyingBalls = this.flyingBalls.filter((fb) => fb.pickup !== nearBall);
-      nearBall.outline?.setVisible(false);
-      nearBall.shadow?.setVisible(false);
-      soundEngine.playHit?.(true);
-      return;
+    if (nearBall) {
+      return {
+        label: '拿球',
+        run: () => {
+          this.carriedBall = nearBall;
+          this.flyingBalls = this.flyingBalls.filter((fb) => fb.pickup !== nearBall);
+          nearBall.outline?.setVisible(false);
+          nearBall.shadow?.setVisible(false);
+          soundEngine.playHit?.(true);
+        },
+      };
     }
 
     // 2.5) 靠近小猫 → 按 E 抚摸互动
     const nearCat = this.getNearestCat();
-    if (nearCat && !this.getNearestStation()) {
-      this.petCat(nearCat);
-      return;
+    if (nearCat) {
+      return {
+        label: '抚摸',
+        run: () => {
+          this.petCat(nearCat);
+        },
+      };
     }
 
     // 2.6) 靠近椅子/长凳 → 按 E 坐下休息
-    const nearSeat = this.getNearestSeat();
-    if (nearSeat && !this.getNearestStation()) {
-      this.sitOnSeat(nearSeat);
-      return;
-    }
-
-    // 2) 优先交互靠近的设施
-    const nearest = this.getNearestStation();
-    if (nearest) {
-      soundEngine.playHit?.(true);
-      eventBus.emit('hideout:open-station', { stationId: nearest.id });
-      return;
+    if (nearSeat) {
+      return {
+        label: '坐下',
+        run: () => {
+          this.sitOnSeat(nearSeat);
+        },
+      };
     }
 
     // 3) 手里提着灯且不在设施旁 → 按 E 把提灯放到地面
     if (this.carryingLantern && this.tentLanternImg) {
-      const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
-      const side = this.lastFacingDir === 'left' ? -1 : this.lastFacingDir === 'right' ? 1 : 0;
-      const dx = side !== 0 ? side * 14 : 0;
-      const dy = side === 0 ? (this.lastFacingDir === 'up' ? -10 : 12) : 4;
-      this.lanternPos.x = Math.round(body.center.x + dx);
-      this.lanternPos.y = Math.round(body.bottom + dy);
-      this.carryingLantern = false;
-      this.tentLanternImg.setPosition(this.lanternPos.x, this.lanternPos.y).setDepth(this.lanternPos.y);
-      this.tentLanternShadow?.setPosition(this.lanternPos.x, this.lanternPos.y + 1).setDepth(this.lanternPos.y - 1).setVisible(true);
-      this.tentLanternOutline?.setPosition(this.lanternPos.x, this.lanternPos.y + 1).setDepth(this.lanternPos.y + 0.05);
-      this.lighting?.updateLightPosition('tent_lantern', this.lanternPos.x, this.lanternPos.y - 12);
-      soundEngine.playHit?.(false);
+      return {
+        label: '放下提灯',
+        run: () => {
+          const body = this.playerRig.body as Phaser.Physics.Arcade.Body;
+          const side = this.lastFacingDir === 'left' ? -1 : this.lastFacingDir === 'right' ? 1 : 0;
+          const dx = side !== 0 ? side * 14 : 0;
+          const dy = side === 0 ? (this.lastFacingDir === 'up' ? -10 : 12) : 4;
+          this.lanternPos.x = Math.round(body.center.x + dx);
+          this.lanternPos.y = Math.round(body.bottom + dy);
+          this.carryingLantern = false;
+          this.tentLanternImg?.setPosition(this.lanternPos.x, this.lanternPos.y).setDepth(this.lanternPos.y);
+          this.tentLanternShadow?.setPosition(this.lanternPos.x, this.lanternPos.y + 1).setDepth(this.lanternPos.y - 1).setVisible(true);
+          this.tentLanternOutline?.setPosition(this.lanternPos.x, this.lanternPos.y + 1).setDepth(this.lanternPos.y + 0.05);
+          this.lighting?.updateLightPosition('tent_lantern', this.lanternPos.x, this.lanternPos.y - 12);
+          soundEngine.playHit?.(false);
+        },
+      };
     }
+    return null;
+  }
+
+  private tryInteractNearest(): void {
+    this.resolveInteraction(this.getNearestStation())?.run();
   }
 
   private startReload(): void {
@@ -1960,6 +2256,18 @@ export class HideoutScene extends Phaser.Scene {
     if (!b || b.infiniteAmmo || this.isReloading || this.ammoInMag >= b.magSize) return;
     this.isReloading = true;
     soundEngine.playReload?.();
+    const magDrop = this.add
+      .rectangle(this.playerRig.x + (Math.cos(this.aimAngle) >= 0 ? 5 : -5), this.playerRig.y + 2, 3.5, 5.5, 0x2a313a, 0.92)
+      .setDepth(2);
+    this.tweens.add({
+      targets: magDrop,
+      y: this.playerRig.y + 13,
+      angle: 60,
+      alpha: 0,
+      duration: 400,
+      ease: 'Quad.In',
+      onComplete: () => magDrop.destroy(),
+    });
     this.syncRangeHud();
     this.reloadTimer = this.time.delayedCall(Math.min(900, b.reloadTimeMs), () => {
       this.isReloading = false;
@@ -1968,40 +2276,628 @@ export class HideoutScene extends Phaser.Scene {
     });
   }
 
-  private playMeleeSlashVisual(): void {
-    const startAngle = this.aimAngle - 0.85;
-    const endAngle = this.aimAngle + 0.85;
-    const slash = this.add.graphics().setDepth(710);
-    const ox = this.playerRig.x;
-    const oy = this.playerRig.y - 6;
-    slash.lineStyle(5, 0xffffff, 0.92);
-    slash.beginPath();
-    slash.arc(ox, oy, 30, startAngle, endAngle, false);
-    slash.strokePath();
-    slash.lineStyle(2, 0x94a3b8, 0.65);
-    slash.beginPath();
-    slash.arc(ox, oy, 22, startAngle + 0.15, endAngle - 0.1, false);
-    slash.strokePath();
+  private playMeleeSlashVisual(step: MeleeComboStep, time: number): void {
+    this.meleeAnimKind = step.kind;
+    this.meleeAnimStart = time;
+    this.meleeAnimDuration =
+      step.kind === 'axe_slam'
+        ? 520
+        : step.kind === 'pipe_swing'
+          ? 300
+          : step.kind === 'heavy_crush'
+            ? 280
+            : step.kind === 'guitar_chord'
+              ? 260
+              : step.kind === 'nail_bat_smash'
+                ? 240
+                : step.kind === 'hook_reap'
+                  ? 230
+                  : step.kind === 'wood_sweep'
+                    ? 220
+                    : step.kind === 'bottle_swing' || step.kind === 'shock_ping'
+                      ? 210
+                      : step.kind === 'guitar_strum'
+                        ? 200
+                        : step.kind === 'hatchet_cleave'
+                          ? 195
+                          : step.kind === 'guitar_slap' || step.kind === 'saw_grind' || step.kind === 'chop_down'
+                            ? 190
+                            : step.kind === 'katana_flash'
+                              ? 170
+                              : step.kind === 'bottle_jab' || step.kind === 'blade_arc_fast'
+                                ? 150
+                                : 155;
+    if (step.kind === 'guitar_chord' || step.kind === 'heavy_crush') {
+      this.cameras.main.shake(step.kind === 'heavy_crush' ? 95 : 80, step.kind === 'heavy_crush' ? 0.005 : 0.0038);
+    }
+    if (step.kind === 'axe_slam') {
+      this.meleeSlowUntil = time + 520;
+    }
+    this.meleeAnimAngle = this.aimAngle;
+    if (step.impactDelayMs && step.impactDelayMs > 0) {
+      const ang = this.aimAngle;
+      if (step.kind === 'axe_slam') {
+        spawnAxeTelegraph(this, this.playerRig.x, this.playerRig.y - 6, ang, 52, 2, step.impactDelayMs);
+      }
+      this.time.delayedCall(step.impactDelayMs, () => {
+        if (!this.sys?.isActive()) return;
+        spawnMeleeComboVfx(this, this.playerRig.x, this.playerRig.y - 6, ang, step, 710, 32);
+        this.cameras.main.shake(step.kind === 'pipe_swing' ? 65 : 95, step.kind === 'pipe_swing' ? 0.003 : 0.0045);
+      });
+    } else {
+      // 长距离刺击武器（rangeBonus > 14）起点前移至 28px，长度与判定距离 1:1 对应
+      const thrustLen = step.rangeBonus > 14 ? Math.max(32, 64 + step.rangeBonus - 46) : 32;
+      spawnMeleeComboVfx(
+        this,
+        this.playerRig.x,
+        this.playerRig.y - 6,
+        this.aimAngle,
+        step,
+        710,
+        thrustLen
+      );
+    }
+  }
+
+  private equipMeleeTestWeapon(index: number): void {
+    const id = this.meleeTestList[index];
+    if (!id) return;
+    this.loadout.weapon = id;
+    this.usingKnife = false;
+    this.genericHeavyChargeActive = false;
+    this.axeChargeActive = false;
+    this.knifeChargeActive = false;
+    this.cleaverChargeActive = false;
+    this.bottleAimActive = false;
+    this.nailLeapAimActive = false;
+    this.guitarPlaying = false;
+    this.pipeChargeActive = false;
+    this.genericHeavyChargeGfx?.clear();
+    this.axeChargeGfx?.clear();
+    this.knifeIndicatorGfx?.clear();
+    this.cleaverChargeGfx?.clear();
+    this.bottleAimGfx?.clear();
+    this.nailLeapGfx?.clear();
+    this.pipeChargeGfx?.clear();
+    this.setWeaponHolstered(false);
+    this.refreshLoadoutVisuals();
+    this.syncRangeHud();
+    const spec = getMeleeWeaponSpec(id);
+    const label = spec ? `${spec.name}（右键：${spec.heavyName}）` : getItemDef(id).name;
+    eventBus.emit('hideout:toast', `[近战测试 ${index + 1}/${this.meleeTestList.length}] ${label}`);
+  }
+
+  private throwBottleTo(tx: number, ty: number, _time: number): void {
+    const startX = this.playerRig.x;
+    const startY = this.playerRig.y - 6;
+    const dist = Phaser.Math.Distance.Between(startX, startY, tx, ty);
+    const dur = Math.round(Phaser.Math.Clamp(dist * 2.1, 220, 420));
+    const peakH = Math.round(Phaser.Math.Clamp(dist * 0.28, 28, 56));
+    const aoeRadius = 56;
+    const impactDmg = 42;
+
+    soundEngine.playKnifeSlash();
+    const proj = this.add.image(startX, startY, 'weapon_bottle').setScale(0.9).setDepth(900);
+    const animState = { t: 0 };
     this.tweens.add({
-      targets: slash,
-      alpha: 0,
-      scale: 1.12,
-      duration: 160,
-      ease: 'Quad.Out',
-      onComplete: () => slash.destroy(),
+      targets: animState,
+      t: 1,
+      duration: dur,
+      ease: 'Linear',
+      onUpdate: () => {
+        const t = animState.t;
+        const x = Phaser.Math.Linear(startX, tx, t);
+        const y = Phaser.Math.Linear(startY, ty, t) - Math.sin(t * Math.PI) * peakH;
+        proj.setPosition(x, y);
+        proj.rotation = t * Math.PI * 5;
+      },
+      onComplete: () => {
+        proj.destroy();
+        if (!this.sys?.isActive()) return;
+        const now = this.time.now;
+        soundEngine.playHit?.(true);
+        this.cameras.main.shake(90, 0.0035);
+
+        // 1) 碎裂闪光环 + 飞溅玻璃渣
+        const ring = this.add.circle(tx, ty, 12, 0x34d399, 0.35).setDepth(ty + 4);
+        ring.setStrokeStyle(3, 0xecfdf5, 0.95);
+        this.tweens.add({
+          targets: ring,
+          radius: aoeRadius,
+          alpha: 0,
+          duration: 280,
+          ease: 'Quad.Out',
+          onComplete: () => ring.destroy(),
+        });
+        for (let i = 0; i < 14; i++) {
+          const sa = Phaser.Math.FloatBetween(0, Math.PI * 2);
+          const sd = Phaser.Math.FloatBetween(18, aoeRadius + 8);
+          const shardColor = i % 3 === 0 ? 0xecfdf5 : i % 3 === 1 ? 0x34d399 : 0x10b981;
+          const shard = this.add
+            .rectangle(tx, ty, Phaser.Math.FloatBetween(4, 7), Phaser.Math.FloatBetween(1.8, 3.2), shardColor, 0.95)
+            .setRotation(sa)
+            .setDepth(ty + 6);
+          this.tweens.add({
+            targets: shard,
+            x: tx + Math.cos(sa) * sd,
+            y: ty + Math.sin(sa) * sd - Phaser.Math.FloatBetween(4, 14),
+            angle: shard.angle + Phaser.Math.Between(-180, 180),
+            alpha: 0,
+            duration: Phaser.Math.Between(260, 420),
+            ease: 'Quad.Out',
+            onComplete: () => shard.destroy(),
+          });
+        }
+
+        // 2) 落地瞬间伤害
+        for (const t of this.targets) {
+          if (Phaser.Math.Distance.Between(tx, ty, t.x, t.y) <= aoeRadius + 12) {
+            this.hitRangeTarget(t, impactDmg, 3, now);
+          }
+        }
+
+        // 3) 生成 5 秒持续碎玻璃减速伤害区（depth = 2 贴地）
+        const zg = this.add.graphics().setDepth(2);
+        zg.fillStyle(0x065f46, 0.22);
+        zg.fillCircle(tx, ty, aoeRadius);
+        zg.lineStyle(2, 0x34d399, 0.72);
+        zg.strokeCircle(tx, ty, aoeRadius);
+        // 圈内散落的绿色/白色反光碎玻璃片
+        for (let i = 0; i < 20; i++) {
+          const ga = Phaser.Math.FloatBetween(0, Math.PI * 2);
+          const gr = Math.sqrt(Math.random()) * (aoeRadius - 7);
+          const gx = tx + Math.cos(ga) * gr;
+          const gy = ty + Math.sin(ga) * gr;
+          const rot = Phaser.Math.FloatBetween(0, Math.PI * 2);
+          const len = Phaser.Math.FloatBetween(4, 8);
+          const wid = Phaser.Math.FloatBetween(1.8, 3.2);
+          const col = i % 3 === 0 ? 0xecfdf5 : i % 3 === 1 ? 0x6ee7b7 : 0x10b981;
+          zg.fillStyle(col, i % 3 === 0 ? 0.9 : 0.75);
+          zg.beginPath();
+          zg.moveTo(gx + Math.cos(rot) * len * 0.5, gy + Math.sin(rot) * len * 0.5);
+          zg.lineTo(gx + Math.cos(rot + 2.1) * wid, gy + Math.sin(rot + 2.1) * wid);
+          zg.lineTo(gx + Math.cos(rot - 2.1) * wid, gy + Math.sin(rot - 2.1) * wid);
+          zg.closePath();
+          zg.fillPath();
+        }
+        this.bottleZones.push({
+          x: tx,
+          y: ty,
+          radius: aoeRadius,
+          expiresAt: now + 5000,
+          gfx: zg,
+        });
+      },
     });
-    if (this.playerWeaponSprite?.visible) {
-      const baseRot = this.playerWeaponSprite.rotation;
-      this.playerWeaponSprite.setRotation(baseRot - 0.85);
+  }
+
+  private executeNailLeapSlam(tx: number, ty: number): void {
+    if (this.nailLeaping) return;
+    this.nailLeaping = true;
+    const startX = this.playerRig.x;
+    const startY = this.playerRig.y;
+    const aoeRadius = 44;
+    const dmg = Math.round(36 * 1.7); // 61
+    const dur = 260;
+
+    // 触发起跳砸棒武器动画
+    this.meleeAnimKind = 'nail_bat_smash';
+    this.meleeAnimStart = this.time.now;
+    this.meleeAnimDuration = dur + 90;
+    this.meleeAnimAngle = Phaser.Math.Angle.Between(startX, startY, tx, ty);
+    soundEngine.playKnifeSlash();
+
+    // 起跳扬尘
+    for (let i = 0; i < 4; i++) {
+      const dust = this.add
+        .circle(startX + Phaser.Math.FloatBetween(-8, 8), startY + 10, Phaser.Math.FloatBetween(3, 5), 0xd6cfc2, 0.55)
+        .setDepth(2);
       this.tweens.add({
-        targets: this.playerWeaponSprite,
-        rotation: baseRot + 0.85,
-        duration: 120,
-        ease: 'Quad.Out',
+        targets: dust,
+        y: dust.y - 6,
+        scale: 1.6,
+        alpha: 0,
+        duration: 240,
+        onComplete: () => dust.destroy(),
+      });
+    }
+
+    const animState = { t: 0 };
+    this.tweens.add({
+      targets: animState,
+      t: 1,
+      duration: dur,
+      ease: 'Quad.InOut',
+      onUpdate: () => {
+        const t = animState.t;
+        const nx = Phaser.Math.Linear(startX, tx, t);
+        const ny = Phaser.Math.Linear(startY, ty, t) - Math.sin(t * Math.PI) * 32;
+        this.playerRig.setPosition(nx, ny);
+      },
+      onComplete: () => {
+        this.nailLeaping = false;
+        if (!this.sys?.isActive()) return;
+        this.playerRig.setPosition(tx, ty);
+        const now = this.time.now;
+        soundEngine.playHit?.(true);
+        this.cameras.main.shake(130, 0.006);
+
+        // 1) 红橙冲击波圆环 + 贴地径向小裂纹
+        const ring = this.add.circle(tx, ty + 4, 10, 0xef4444, 0.28).setDepth(ty + 4);
+        ring.setStrokeStyle(3, 0xfbbf24, 0.95);
+        this.tweens.add({
+          targets: ring,
+          radius: aoeRadius + 8,
+          alpha: 0,
+          duration: 300,
+          ease: 'Quad.Out',
+          onComplete: () => ring.destroy(),
+        });
+
+        const crack = this.add.graphics().setDepth(2);
+        for (let i = 0; i < 6; i++) {
+          const ca = (Math.PI * 2 * i) / 6 + Phaser.Math.FloatBetween(-0.22, 0.22);
+          const len = Phaser.Math.FloatBetween(aoeRadius * 0.55, aoeRadius * 0.95);
+          crack.lineStyle(2.4, 0x3e2c1e, 0.7);
+          crack.beginPath();
+          crack.moveTo(tx, ty + 6);
+          crack.lineTo(tx + Math.cos(ca) * len * 0.5 + Phaser.Math.FloatBetween(-3, 3), ty + 6 + Math.sin(ca) * len * 0.45);
+          crack.lineTo(tx + Math.cos(ca) * len, ty + 6 + Math.sin(ca) * len * 0.85);
+          crack.strokePath();
+        }
+        this.tweens.add({
+          targets: crack,
+          alpha: 0,
+          delay: 1100,
+          duration: 600,
+          ease: 'Quad.In',
+          onComplete: () => crack.destroy(),
+        });
+
+        // 2) 四散尘土
+        const dustCols = [0xd6cfc2, 0xc2b299, 0xa89b84];
+        for (let i = 0; i < 8; i++) {
+          const da = (Math.PI * 2 * i) / 8 + Phaser.Math.FloatBetween(-0.2, 0.2);
+          const dd = Phaser.Math.FloatBetween(aoeRadius * 0.45, aoeRadius * 1.05);
+          const puff = this.add
+            .circle(tx + Math.cos(da) * 10, ty + 8 + Math.sin(da) * 6, Phaser.Math.FloatBetween(3.5, 6), dustCols[i % dustCols.length], 0.62)
+            .setDepth(2);
+          this.tweens.add({
+            targets: puff,
+            x: tx + Math.cos(da) * dd,
+            y: ty + 8 + Math.sin(da) * dd * 0.8 - 6,
+            scale: 1.9,
+            alpha: 0,
+            duration: Phaser.Math.Between(280, 420),
+            ease: 'Quad.Out',
+            onComplete: () => puff.destroy(),
+          });
+        }
+
+        // 3) 范围伤害 + 击退 + 3 秒流血
+        for (const t of this.targets) {
+          const dist = Phaser.Math.Distance.Between(tx, ty, t.x, t.y);
+          if (dist <= aoeRadius + 16) {
+            this.hitRangeTarget(t, dmg, 4, now);
+            // 轻微击退可视化抖动（靶场木偶固定站位，用向外弹跳表现击退）
+            const pushA = Phaser.Math.Angle.Between(tx, ty, t.x, t.y);
+            const ox = t.sprite.x;
+            const oy = t.sprite.y;
+            this.tweens.add({
+              targets: t.sprite,
+              x: ox + Math.cos(pushA) * 10,
+              y: oy + Math.sin(pushA) * 6,
+              duration: 90,
+              yoyo: true,
+              ease: 'Quad.Out',
+            });
+            for (let sec = 1; sec <= 3; sec++) {
+              this.time.delayedCall(sec * 1000, () => {
+                if (!this.sys.isActive()) return;
+                this.hitRangeTarget(t, 6, 3, this.time.now);
+              });
+            }
+          }
+        }
+      },
+    });
+  }
+
+  private executeMeleeHeavy(spec: MeleeWeaponSpec, time: number): void {
+    const px = this.playerRig.x;
+    const py = this.playerRig.y;
+    const ang = this.aimAngle;
+    const dmg = Math.round(spec.damage * spec.heavyDamageMult);
+    const kind = spec.heavyKind;
+
+    soundEngine.playKnifeSlash();
+
+    // 1) 投掷系（#4 粗树枝 / #7 小战斧 / #19 螺丝刀 / #27 工兵铲 / #33 短刀 / #46 迷你手斧）：丢出后落在地面常驻，耐久耗尽才碎裂消失
+    if (kind === 'bullet_throw' || kind === 'throw_drop' || kind === 'throw_stick' || kind === 'bottle_smash') {
+      const spd = kind === 'bullet_throw' ? 760 : 420;
+      const proj = this.add.image(px, py - 4, spec.id).setScale(0.95).setRotation(ang).setDepth(py + 15);
+      const tx = px + Math.cos(ang) * spec.heavyRange;
+      const ty = py + Math.sin(ang) * spec.heavyRange;
+      const dur = Math.max(140, Math.round((spec.heavyRange / spd) * 1000));
+      const store = useGameStore();
+      const durState = store.loadout.weapon === spec.id ? store.loadout.weaponDurability : undefined;
+      const willBreak = Boolean(durState && durState.current <= 1);
+      this.tweens.add({
+        targets: proj,
+        x: tx,
+        y: ty,
+        angle: kind === 'bullet_throw' ? Phaser.Math.RadToDeg(ang) : proj.angle + (kind === 'throw_stick' ? 360 : 540),
+        duration: dur,
         onComplete: () => {
-          this.playerWeaponSprite?.setRotation(baseRot);
+          for (const t of this.targets) {
+            if (Phaser.Math.Distance.Between(proj.x, proj.y, t.x, t.y) <= 36) {
+              this.hitRangeTarget(t, dmg, 3, time);
+              break;
+            }
+          }
+          // 耐久耗尽或碎酒瓶才碎裂消失；否则常驻掉在地面等待按 F 拾回
+          if (willBreak || kind === 'bottle_smash') {
+            const burst = this.add.circle(proj.x, proj.y, 18, spec.heavyColor, 0.5).setDepth(proj.y + 4);
+            this.tweens.add({ targets: burst, scale: 1.8, alpha: 0, duration: 260, onComplete: () => burst.destroy() });
+            proj.destroy();
+            if (willBreak) {
+              eventBus.emit('hideout:toast', `${spec.name}耐久耗尽已碎裂（投掷物不可维修）`);
+            }
+            return;
+          }
+          const landX = proj.x;
+          const landY = proj.y + 6;
+          this.tweens.add({
+            targets: proj,
+            y: landY,
+            duration: 180,
+            ease: 'Quad.Out',
+            onComplete: () => {
+              proj.setDepth(4);
+              const glint = this.add.circle(landX, landY + 2, 10, spec.heavyColor, 0.22).setDepth(3);
+              glint.setStrokeStyle(1.4, 0xf8fafc, 0.55);
+              this.tweens.add({
+                targets: glint,
+                alpha: 0.45,
+                scale: 1.15,
+                duration: 750,
+                yoyo: true,
+                repeat: -1,
+              });
+              this.thrownGroundDrops.push({
+                sprite: proj,
+                glint,
+                specId: spec.id,
+                name: spec.name,
+                x: landX,
+                y: landY,
+              });
+              eventBus.emit('hideout:toast', `${spec.name}已落在地面（走近按 F 拾回）`);
+            },
+          });
         },
       });
+      return;
+    }
+
+    // 2) 环形震波/音波系（#5 木吉他、#37 警棍、#38 大锤、#43 铝棒）
+    if (kind === 'stun_wave') {
+      const ring = this.add.circle(px, py, 16, spec.heavyColor, 0.18).setDepth(py + 8);
+      ring.setStrokeStyle(3, spec.heavyColor, 0.9);
+      this.tweens.add({
+        targets: ring,
+        radius: spec.heavyRange,
+        alpha: 0,
+        duration: 360,
+        onComplete: () => ring.destroy(),
+      });
+      this.cameras.main.shake(120, 0.005);
+      for (const t of this.targets) {
+        if (Phaser.Math.Distance.Between(px, py, t.x, t.y) <= spec.heavyRange) {
+          this.hitRangeTarget(t, dmg, 3, time);
+        }
+      }
+      return;
+    }
+
+    // 3) 冲刺剑线系（#47 武士刀、#48 短太刀、#28 海盗军刀、#31 直刃砍刀）
+    const fanHalf = kind === 'sweep_knockback' || kind === 'homerun' ? 1.15 : 0.72;
+    if (kind === 'dash_slash') {
+      const endX = px + Math.cos(ang) * Math.min(92, spec.heavyRange * 0.75);
+      const endY = py + Math.sin(ang) * Math.min(92, spec.heavyRange * 0.75);
+      const line = this.add.graphics().setDepth(py + 14);
+      line.lineStyle(3.5, spec.heavyColor, 0.95);
+      line.beginPath();
+      line.moveTo(px, py - 4);
+      line.lineTo(endX, endY - 4);
+      line.strokePath();
+      this.tweens.add({ targets: line, alpha: 0, duration: 300, onComplete: () => line.destroy() });
+      this.meleeLungeVx = Math.cos(ang) * 420;
+      this.meleeLungeVy = Math.sin(ang) * 420;
+      this.meleeLungeUntil = time + 120;
+    } else if (kind === 'uppercut_launch') {
+      // #29 金色军刀：由下往上黄金上挑斩
+      const arc = this.add.graphics().setDepth(py + 16);
+      arc.lineStyle(5, spec.heavyColor, 0.95);
+      arc.beginPath();
+      arc.arc(px, py - 2, 46, ang + 0.9, ang - 1.1, true);
+      arc.strokePath();
+      this.tweens.add({ targets: arc, alpha: 0, y: -12, duration: 280, onComplete: () => arc.destroy() });
+    } else if (kind === 'deflect') {
+      // #24 平底锅 / #16 长剑 / #40 三叉短刃：金色格挡光环
+      const shield = this.add.circle(px + Math.cos(ang) * 18, py - 2 + Math.sin(ang) * 18, 28, spec.heavyColor, 0.25).setDepth(py + 12);
+      shield.setStrokeStyle(3, spec.heavyColor, 0.95);
+      this.tweens.add({ targets: shield, scale: 1.3, alpha: 0, duration: 280, onComplete: () => shield.destroy() });
+    } else {
+      // 扇形重击/横扫/绕盾/拆甲/撬盾/流血/电锯 Sparks：同步触发武器横扫动画与高亮刀弧
+      this.meleeAnimKind = 'fan_sweep';
+      this.meleeAnimStart = time;
+      this.meleeAnimDuration = 260;
+      this.meleeAnimAngle = ang;
+      this.meleeAnimSweepHalf = fanHalf;
+
+      const sweep = this.add.graphics().setDepth(py + 12);
+      sweep.fillStyle(spec.heavyColor, 0.28);
+      sweep.beginPath();
+      sweep.slice(px, py - 2, spec.heavyRange, ang - fanHalf, ang + fanHalf, false);
+      sweep.closePath();
+      sweep.fillPath();
+      sweep.lineStyle(4, spec.heavyColor, 0.92);
+      sweep.beginPath();
+      sweep.arc(px, py - 2, spec.heavyRange - 2, ang - fanHalf, ang + fanHalf, false);
+      sweep.strokePath();
+      sweep.lineStyle(1.8, 0xf8fafc, 0.95);
+      sweep.beginPath();
+      sweep.arc(px, py - 2, spec.heavyRange - 6, ang - fanHalf, ang + fanHalf, false);
+      sweep.strokePath();
+      this.tweens.add({ targets: sweep, alpha: 0, duration: 280, ease: 'Quad.Out', onComplete: () => sweep.destroy() });
+
+      // 一道随时间扫过扇面的亮白弧光拖尾 + 同步刻画地面弧形裂痕
+      const segCount = 18;
+      const crackR = spec.heavyRange * 0.88;
+      const crackPts: { x: number; y: number }[] = [];
+      for (let i = 0; i <= segCount; i++) {
+        const t = i / segCount;
+        const aSeg = Phaser.Math.Linear(ang - fanHalf, ang + fanHalf, t);
+        const jitter = i === 0 || i === segCount ? 0 : Phaser.Math.FloatBetween(-2.6, 2.6);
+        crackPts.push({
+          x: px + Math.cos(aSeg) * (crackR + jitter),
+          y: py + 8 + Math.sin(aSeg) * (crackR + jitter) * 0.88,
+        });
+      }
+      const branchIdx = [4, 9, 14];
+      const branches = branchIdx.map((idx) => {
+        const base = crackPts[idx];
+        const aBase = Phaser.Math.Linear(ang - fanHalf, ang + fanHalf, idx / segCount) + Phaser.Math.FloatBetween(-0.55, 0.55);
+        const side = Math.random() < 0.5 ? 1 : -1;
+        const blen = Phaser.Math.FloatBetween(6, 11);
+        return {
+          idx,
+          x0: base.x,
+          y0: base.y,
+          x1: base.x + Math.cos(aBase) * blen * side,
+          y1: base.y + Math.sin(aBase) * blen * 0.85 * side,
+        };
+      });
+
+      const groundCrack = this.add.graphics().setDepth(2);
+      const drawCrackUpTo = (count: number) => {
+        if (count < 2) return;
+        groundCrack.clear();
+        const strokePts = (width: number, color: number, alpha: number) => {
+          groundCrack.lineStyle(width, color, alpha);
+          groundCrack.beginPath();
+          groundCrack.moveTo(crackPts[0].x, crackPts[0].y);
+          for (let i = 1; i < count; i++) {
+            groundCrack.lineTo(crackPts[i].x, crackPts[i].y);
+          }
+          groundCrack.strokePath();
+        };
+        strokePts(5.5, 0xc7b99e, 0.3);
+        strokePts(3.2, 0x3e2c1e, 0.56);
+        strokePts(1.5, 0x1f150e, 0.78);
+        for (const br of branches) {
+          if (br.idx < count) {
+            groundCrack.lineStyle(1.4, 0x2a1d13, 0.68);
+            groundCrack.beginPath();
+            groundCrack.moveTo(br.x0, br.y0);
+            groundCrack.lineTo(br.x1, br.y1);
+            groundCrack.strokePath();
+          }
+        }
+      };
+
+      const arcState = { p: 0 };
+      const slashArc = this.add.graphics().setDepth(py + 16);
+      this.tweens.add({
+        targets: arcState,
+        p: 1,
+        duration: 210,
+        ease: 'Quad.Out',
+        onUpdate: () => {
+          slashArc.clear();
+          const curA = Phaser.Math.Linear(ang - fanHalf, ang + fanHalf, arcState.p);
+          const tailA = Math.max(ang - fanHalf, curA - 0.55);
+          slashArc.lineStyle(5, 0xf8fafc, 0.95 * (1 - arcState.p * 0.4));
+          slashArc.beginPath();
+          slashArc.arc(px, py - 2, spec.heavyRange * 0.92, tailA, curA, false);
+          slashArc.strokePath();
+          drawCrackUpTo(Math.max(2, Math.round(arcState.p * crackPts.length)));
+        },
+        onComplete: () => {
+          slashArc.destroy();
+          drawCrackUpTo(crackPts.length);
+          this.tweens.add({
+            targets: groundCrack,
+            alpha: 0,
+            delay: 1300,
+            duration: 650,
+            ease: 'Quad.In',
+            onComplete: () => groundCrack.destroy(),
+          });
+        },
+      });
+
+      // 沿扇面扫起贴地灰尘粒子
+      const dustColors = [0xd6cfc2, 0xc2b299, 0xa89b84];
+      const puffCount = 10;
+      for (let i = 0; i < puffCount; i++) {
+        const t = i / (puffCount - 1);
+        const da = Phaser.Math.Linear(ang - fanHalf, ang + fanHalf, t) + Phaser.Math.FloatBetween(-0.08, 0.08);
+        const dist = spec.heavyRange * Phaser.Math.FloatBetween(0.45, 0.96);
+        const sx = px + Math.cos(da) * dist;
+        const sy = py + 8 + Math.sin(da) * dist * 0.85;
+        const size = Phaser.Math.FloatBetween(5, 10);
+        const puff = this.add
+          .circle(sx, sy, size * 0.5, dustColors[i % dustColors.length], Phaser.Math.FloatBetween(0.48, 0.68))
+          .setDepth(2);
+        this.tweens.add({
+          targets: puff,
+          x: sx + Math.cos(da) * Phaser.Math.FloatBetween(10, 22),
+          y: sy + Math.sin(da) * Phaser.Math.FloatBetween(6, 14) - Phaser.Math.FloatBetween(6, 12),
+          scale: Phaser.Math.FloatBetween(1.6, 2.3),
+          alpha: 0,
+          duration: Phaser.Math.Between(300, 480),
+          delay: Math.round(t * 140),
+          ease: 'Quad.Out',
+          onComplete: () => puff.destroy(),
+        });
+      }
+    }
+
+    // 统一扇形判定（与绘制扇形半角 1:1 对齐；上挑斩只打面前第 1 个敌人）
+    let hits = 0;
+    for (const t of this.targets) {
+      const d = Phaser.Math.Distance.Between(px, py, t.x, t.y);
+      if (d > spec.heavyRange + 16) continue;
+      const toT = Phaser.Math.Angle.Between(px, py, t.x, t.y);
+      const diff = Math.abs(Phaser.Math.Angle.Wrap(toT - ang));
+      if (diff <= fanHalf || kind === 'chainsaw_saw') {
+        this.hitRangeTarget(t, dmg, kind === 'armor_shred' || kind === 'shield_break' || kind === 'shield_bypass' ? 5 : 3, time);
+        hits++;
+        // 流血持续跳伤（如 #35 水果刀 5 秒流血）
+        if (spec.bleedSec && spec.bleedSec > 0) {
+          for (let sec = 1; sec <= spec.bleedSec; sec++) {
+            this.time.delayedCall(sec * 1000, () => {
+              if (!this.sys.isActive()) return;
+              this.hitRangeTarget(t, 6, 3, this.time.now);
+            });
+          }
+        }
+        if (kind === 'uppercut_launch' && hits >= 1) break;
+      }
+    }
+  }
+
+  private getBulletTierColor(tier: number): number {
+    switch (Math.max(1, Math.min(6, Math.round(tier)))) {
+      case 1: return 0xd8dee6; // 1级 白色
+      case 2: return 0x2ecc71; // 2级 绿色
+      case 3: return 0x3498db; // 3级 蓝色
+      case 4: return 0xb469ff; // 4级 紫色
+      case 5: return 0xf3c64f; // 5级 金色
+      case 6: return 0xff4d4f; // 6级 红色
+      default: return 0xd8dee6;
     }
   }
 
@@ -2009,15 +2905,122 @@ export class HideoutScene extends Phaser.Scene {
     if (!this.loadout.weapon) return;
     const b = this.getActiveBallistics();
     if (!b) {
-      // 战术匕首近战挥砍（带可见挥刀动作与刀光弧线）
-      if (time - this.lastFireAt < 420) return;
+      // 战术匕首三连击（与局内共用 meleeVfx，严格判定正前方锥形）
+      if (time - this.lastFireAt < this.meleeCooldownMs) return;
+      const steps = getMeleeComboSteps(this.loadout.weapon);
+      if (time > this.meleeComboResetAt) {
+        this.meleeComboIndex = 0;
+      }
+      const step = steps[this.meleeComboIndex % steps.length];
+      this.meleeComboIndex = (this.meleeComboIndex + 1) % steps.length;
+      this.meleeComboResetAt = time + MELEE_COMBO_RESET_MS;
+      this.meleeCooldownMs = step.cooldownMs;
       this.lastFireAt = time;
-      soundEngine.playHit?.(false);
-      this.playMeleeSlashVisual();
-      for (const t of this.targets) {
-        if (Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, t.x, t.y) <= 58) {
-          this.hitRangeTarget(t, 30, 3, time);
+      const baseDmg = (this.loadout.weapon ? getItemDef(this.loadout.weapon).weaponStats?.damage : undefined) || 30;
+      const stepDmg = Math.max(1, Math.round(baseDmg * step.damageMult));
+      const stepRange = step.kind === 'axe_slam' ? 76 : 64 + Math.max(0, step.rangeBonus);
+      const hitAng = this.aimAngle;
+      const doTargetHit = (angUse = hitAng) => {
+        if (!this.sys?.isActive()) return;
+        for (const t of this.targets) {
+          const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, t.x, t.y);
+          if (d <= stepRange) {
+            const angToT = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, t.x, t.y);
+            const diff = Math.abs(Phaser.Math.Angle.Wrap(angToT - angUse));
+            const dot = Math.cos(angToT) * Math.cos(angUse) + Math.sin(angToT) * Math.sin(angUse);
+            if (dot > 0.35 && diff <= step.halfArcRad) {
+              if (step.kind === 'nail_bat_smash' && Math.random() < 0.3) {
+                // 30% 触发铁钉暴击：1.6× 伤害 + 红白十字闪光 + 微震 + 2s 流血
+                const critDmg = Math.round(stepDmg * 1.6);
+                this.hitRangeTarget(t, critDmg, 4, this.time.now);
+                this.cameras.main.shake(85, 0.004);
+                const cx = t.x;
+                const cy = t.y - 6;
+                const cross = this.add.graphics().setPosition(cx, cy).setDepth(920);
+                cross.lineStyle(3.2, 0xef4444, 0.95);
+                cross.beginPath();
+                cross.moveTo(-14, 0);
+                cross.lineTo(14, 0);
+                cross.moveTo(0, -14);
+                cross.lineTo(0, 14);
+                cross.strokePath();
+                cross.lineStyle(1.6, 0xffffff, 0.98);
+                cross.beginPath();
+                cross.moveTo(-10, 0);
+                cross.lineTo(10, 0);
+                cross.moveTo(0, -10);
+                cross.lineTo(0, 10);
+                cross.strokePath();
+                this.tweens.add({
+                  targets: cross,
+                  scale: 1.35,
+                  alpha: 0,
+                  duration: 240,
+                  ease: 'Quad.Out',
+                  onComplete: () => cross.destroy(),
+                });
+                for (let s = 0; s < 6; s++) {
+                  const sa = Phaser.Math.FloatBetween(0, Math.PI * 2);
+                  const sd = Phaser.Math.FloatBetween(12, 26);
+                  const sp = this.add
+                    .rectangle(cx, cy, Phaser.Math.FloatBetween(3.5, 6), 1.8, s % 2 === 0 ? 0xef4444 : 0xfbbf24, 0.95)
+                    .setRotation(sa)
+                    .setDepth(921);
+                  this.tweens.add({
+                    targets: sp,
+                    x: cx + Math.cos(sa) * sd,
+                    y: cy + Math.sin(sa) * sd,
+                    alpha: 0,
+                    duration: 210,
+                    ease: 'Quad.Out',
+                    onComplete: () => sp.destroy(),
+                  });
+                }
+                eventBus.emit('hideout:toast', '铁钉暴击！触发 2 秒流血');
+                for (let sec = 1; sec <= 2; sec++) {
+                  this.time.delayedCall(sec * 1000, () => {
+                    if (!this.sys.isActive()) return;
+                    this.hitRangeTarget(t, 8, 3, this.time.now);
+                  });
+                }
+              } else {
+                this.hitRangeTarget(t, stepDmg, 3, this.time.now);
+              }
+            }
+          }
         }
+      };
+      if (step.multiHits && step.multiHits > 1) {
+        const interval = step.multiHitIntervalMs ?? 75;
+        const count = step.multiHits;
+        // 第 1 下立刻触发，后续快速补刺
+        soundEngine.playKnifeSlash();
+        this.playMeleeSlashVisual(step, time);
+        doTargetHit(hitAng);
+        for (let i = 1; i < count; i++) {
+          this.time.delayedCall(i * interval, () => {
+            if (!this.sys?.isActive() || this.weaponHolstered) return;
+            const jitter = (i % 2 === 0 ? -1 : 1) * 0.055;
+            const subStep: MeleeComboStep = {
+              ...step,
+              kind: i % 2 === 1 ? 'thrust_low' : 'thrust_high',
+            };
+            const prevAim = this.aimAngle;
+            this.aimAngle = prevAim + jitter;
+            soundEngine.playKnifeSlash();
+            this.playMeleeSlashVisual(subStep, this.time.now);
+            this.aimAngle = prevAim;
+            doTargetHit(prevAim + jitter);
+          });
+        }
+        return;
+      }
+      soundEngine.playKnifeSlash();
+      this.playMeleeSlashVisual(step, time);
+      if (step.impactDelayMs && step.impactDelayMs > 0) {
+        this.time.delayedCall(step.impactDelayMs, () => doTargetHit(hitAng));
+      } else {
+        doTargetHit(hitAng);
       }
       return;
     }
@@ -2060,36 +3063,93 @@ export class HideoutScene extends Phaser.Scene {
       },
     });
 
-    const muzzleX = this.playerRig.x + this.playerWeaponSprite.x + Math.cos(this.aimAngle) * 12;
-    const muzzleY = this.playerRig.y + this.playerWeaponSprite.y + Math.sin(this.aimAngle) * 12;
-    this.lighting?.triggerMuzzleFlash(muzzleX, muzzleY, 108);
-    const flash = this.add.circle(muzzleX, muzzleY, 3.8, 0xfef08a, 0.92).setDepth(710);
+    const w = this.playerWeaponSprite;
+    const muzzle = getWeaponMuzzleNorm(this, w.texture.key);
+    const rawMuzzleY = w.flipY ? 1 - muzzle.y : muzzle.y;
+    const localDx = (muzzle.x - w.originX) * Math.abs(w.displayWidth);
+    const localDy = (rawMuzzleY - w.originY) * Math.abs(w.displayHeight);
+    const wc = Math.cos(w.rotation);
+    const ws = Math.sin(w.rotation);
+    const muzzleX = this.playerRig.x + w.x + wc * localDx - ws * localDy;
+    const muzzleY = this.playerRig.y + w.y + ws * localDx + wc * localDy;
+    this.lighting?.triggerMuzzleFlash(muzzleX, muzzleY, Phaser.Math.Between(96, 128));
+    const cosF = Math.cos(this.aimAngle);
+    const sinF = Math.sin(this.aimAngle);
+    const glowRadius = Phaser.Math.FloatBetween(11, 19);
+    const glow = this.add
+      .circle(muzzleX + cosF * 3, muzzleY + sinF * 3, glowRadius, 0xffc83b, Phaser.Math.FloatBetween(0.4, 0.54))
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(709);
     this.tweens.add({
-      targets: flash,
-      scale: 1.6,
+      targets: glow,
       alpha: 0,
-      duration: 55,
-      onComplete: () => flash.destroy(),
+      scale: 1.45,
+      duration: 85,
+      onComplete: () => glow.destroy(),
+    });
+    if (this.textures.exists('muzzle_flash')) {
+      const fl = this.add
+        .image(muzzleX + cosF * 3, muzzleY + sinF * 3, 'muzzle_flash')
+        .setRotation(this.aimAngle)
+        .setScale(1.65, 1.45)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(711);
+      this.tweens.add({
+        targets: fl,
+        alpha: 0,
+        scaleX: 2.2,
+        scaleY: 0.9,
+        duration: 85,
+        onComplete: () => fl.destroy(),
+      });
+    }
+    const core = this.add
+      .ellipse(muzzleX + cosF * 4, muzzleY + sinF * 4, 11, 5, 0xfffbeb, 0.96)
+      .setRotation(this.aimAngle)
+      .setDepth(712);
+    this.tweens.add({
+      targets: core,
+      scaleX: 1.5,
+      scaleY: 0.4,
+      alpha: 0,
+      duration: 65,
+      onComplete: () => core.destroy(),
     });
 
     const count = b.pelletCount ?? 1;
     const dmg = b.pelletDamage ?? b.damage;
     const speed = Math.max(420, b.bulletSpeedMps * 12);
+    const maxRangePx = Math.max(28, b.maxRangeM * RAID_COMBAT_CONFIG.pxPerMeter);
+    const travelMs = Math.round((maxRangePx / speed) * 1000);
     const spread = b.hipSpread ?? 0.05;
 
     for (let i = 0; i < count; i++) {
       const ang = this.aimAngle + Phaser.Math.FloatBetween(-spread, spread);
       const bx = muzzleX;
       const by = muzzleY;
-      const bullet = this.add.circle(bx, by, 2.2, 0xfbbf24).setDepth(700);
+      const bullet = this.createTracerBullet(bx, by, ang, this.loadout.weapon || 'weapon_pistol', this.getBulletTierColor(this.ammoLevel));
       this.bullets.push({
         sprite: bullet,
         vx: Math.cos(ang) * speed,
         vy: Math.sin(ang) * speed,
         damage: dmg,
         penetrationLevel: this.ammoLevel,
-        expiresAt: time + 900,
+        expiresAt: time + travelMs,
       });
+      const mpShoot = useMultiplayerStore();
+      const lobbyRoom = mpShoot.currentRoom;
+      if (lobbyRoom?.status === 'lobby') {
+        mpShoot.sendWs('hideout:shoot', {
+          code: lobbyRoom.code,
+          hostId: lobbyRoom.hostId,
+          x: Math.round(bx),
+          y: Math.round(by),
+          angle: Number(ang.toFixed(3)),
+          speed: Math.round(speed),
+          weaponId: this.loadout.weapon,
+          durationMs: 700,
+        });
+      }
     }
 
     if (!b.infiniteAmmo && this.ammoInMag === 0) {
@@ -2211,8 +3271,11 @@ export class HideoutScene extends Phaser.Scene {
       }
     }
 
-    if (mag > 0.05) {
-      body.setVelocity((vx / mag) * speed, (vy / mag) * speed);
+    if (time < this.meleeLungeUntil) {
+      body.setVelocity(this.meleeLungeVx, this.meleeLungeVy);
+    } else if (mag > 0.05) {
+      const moveSpeed = time < this.meleeSlowUntil || this.axeChargeActive ? speed * 0.5 : this.knifeChargeActive ? speed * 0.7 : speed;
+      body.setVelocity((vx / mag) * moveSpeed, (vy / mag) * moveSpeed);
       this.walkAnimPhase += dt * 10;
       const isLmz = this.playerBody.texture.key.startsWith('limezu_');
       if (isLmz) {
@@ -2388,15 +3451,1109 @@ export class HideoutScene extends Phaser.Scene {
     this.weaponRecoil = Phaser.Math.Linear(this.weaponRecoil, 0, 0.25);
     const facingLeft = Math.cos(this.aimAngle) < 0;
     const aimingUp = Math.sin(this.aimAngle) < -0.35;
+    const isAxeNow = this.playerWeaponSprite.texture.key === 'weapon_fire_axe';
+    const isKnifeNow = this.playerWeaponSprite.texture.key === 'weapon_knife';
+    const isPistolNow =
+      this.playerWeaponSprite.texture.key === 'weapon_pistol' ||
+      this.playerWeaponSprite.texture.key === 'weapon_glock' ||
+      this.playerWeaponSprite.texture.key === 'weapon_deagle' ||
+      this.playerWeaponSprite.texture.key === 'weapon_revolver';
+    const isLongGun = !isAxeNow && !isKnifeNow && !isPistolNow;
     const grip = getWeaponGripOrigin(this.playerWeaponSprite.texture.key);
-    const reach = Math.max(1, 4 - this.weaponRecoil);
-    const wx = (facingLeft ? -8 : 8) + Math.cos(this.aimAngle) * reach;
-    const wy = -2 + Math.sin(this.aimAngle) * reach * 0.7;
+    const meleeElapsed = this.meleeAnimStart >= 0 ? time - this.meleeAnimStart : this.meleeAnimDuration;
+    const inMelee = this.meleeAnimStart >= 0 && meleeElapsed >= 0 && meleeElapsed < this.meleeAnimDuration;
+    const meleeP = inMelee ? Math.min(1, meleeElapsed / Math.max(1, this.meleeAnimDuration)) : 1;
+    let meleeReach = 0;
+    let meleeRot = 0;
+    let bodyKickX = 0;
+    let bodyKickY = 0;
+    if (inMelee) {
+      const k = Math.sin(meleeP * Math.PI);
+      const a = this.meleeAnimAngle;
+      if (this.meleeAnimKind === 'axe_spin') {
+        // 人物按 4 方向帧依次转身（右→下→左→上），不再纸片式旋转
+        const spinA = meleeP * Math.PI * 2;
+        meleeRot = spinA;
+        meleeReach = 4;
+        bodyKickX = Math.cos(spinA) * 2.0;
+        bodyKickY = Math.sin(spinA) * 1.4;
+        this.playerBody?.setRotation(0);
+        const isLmzSpin = this.playerBody?.texture.key.startsWith('limezu_');
+        if (isLmzSpin && this.playerBody) {
+          const dirIdx = Math.floor(((spinA % (Math.PI * 2)) / (Math.PI * 2)) * 4) % 4;
+          // LimeZu idle frames: right=0, up=1, left=2, down=3
+          const spinFrames = [0, 3, 2, 1];
+          this.playerBody.setFrame(spinFrames[dirIdx]);
+        }
+      } else if (this.meleeAnimKind === 'axe_slam') {
+        const idleA = facingLeft ? 0.78 : -0.78;
+        const raiseA = facingLeft ? 1.82 : -1.82;
+        const slamA = facingLeft ? -1.04 : 1.04;
+        if (meleeP < 0.34) {
+          const p0 = meleeP / 0.34;
+          const e0 = 1 - Math.pow(1 - p0, 2);
+          meleeRot = Phaser.Math.Linear(idleA, raiseA, e0);
+          meleeReach = -1 * e0;
+          bodyKickX = -Math.cos(a) * e0 * 2.5;
+          bodyKickY = -e0 * 2.8;
+        } else if (meleeP < 0.42) {
+          meleeRot = raiseA;
+          meleeReach = -1;
+          bodyKickX = -Math.cos(a) * 2.5;
+          bodyKickY = -2.8;
+        } else if (meleeP < 0.56) {
+          const p1 = (meleeP - 0.42) / 0.14;
+          const eIn = p1 * p1 * p1;
+          meleeRot = Phaser.Math.Linear(raiseA, slamA, eIn);
+          meleeReach = Phaser.Math.Linear(-1, 4, eIn);
+          bodyKickX = Phaser.Math.Linear(-2.5, 6.0, eIn) * Math.cos(a);
+          bodyKickY = Phaser.Math.Linear(-2.8, 3.6, eIn) + Math.sin(a) * p1 * 2.6;
+        } else if (meleeP < 0.75) {
+          meleeRot = slamA;
+          meleeReach = 4;
+          bodyKickX = Math.cos(a) * 6.0;
+          bodyKickY = 3.6 + Math.sin(a) * 2.6;
+        } else {
+          const p3 = (meleeP - 0.75) / 0.25;
+          const e3 = 1 - Math.pow(1 - p3, 2);
+          meleeRot = Phaser.Math.Linear(slamA, idleA, e3);
+          meleeReach = Phaser.Math.Linear(4, 0, e3);
+          bodyKickX = Math.cos(a) * 6.0 * (1 - e3);
+          bodyKickY = (3.6 + Math.sin(a) * 2.6) * (1 - e3);
+        }
+      } else if (this.meleeAnimKind === 'fan_sweep') {
+        const half = this.meleeAnimSweepHalf || 0.72;
+        const ease = 1 - Math.pow(1 - meleeP, 2.2);
+        const sweepRel = Phaser.Math.Linear(-half, half, ease);
+        meleeRot = sweepRel;
+        const specNow = getMeleeWeaponSpec(this.loadout.weapon);
+        const pushBase = specNow && specNow.range >= 90 ? 22 : 10;
+        meleeReach = k * pushBase;
+        bodyKickX = Math.cos(a + sweepRel * 0.35) * k * 5.0;
+        bodyKickY = Math.sin(a + sweepRel * 0.35) * k * 4.0;
+      } else if (this.meleeAnimKind === 'bottle_swing') {
+        const ease = 1 - Math.pow(1 - meleeP, 2);
+        const startA = facingLeft ? 0.85 : -0.85;
+        const endA = facingLeft ? -0.95 : 0.95;
+        meleeRot = Phaser.Math.Linear(startA, endA, ease);
+        meleeReach = k * 11;
+        bodyKickX = Math.cos(a) * k * 4.5;
+        bodyKickY = Math.sin(a) * k * 3.5;
+      } else if (this.meleeAnimKind === 'bottle_jab') {
+        meleeReach = k * 15;
+        meleeRot = facingLeft ? -0.14 * k : 0.14 * k;
+        bodyKickX = Math.cos(a) * k * 6.0;
+        bodyKickY = Math.sin(a) * k * 4.5;
+      } else if (this.meleeAnimKind === 'nail_bat_smash') {
+        // 带蓄势高举感的沉重下砸
+        const upAng = facingLeft ? 1.45 : -1.45;
+        const downAng = facingLeft ? -1.05 : 1.05;
+        if (meleeP < 0.28) {
+          const p0 = meleeP / 0.28;
+          meleeRot = Phaser.Math.Linear(upAng * 0.5, upAng, p0);
+          meleeReach = -2 * p0;
+          bodyKickX = -Math.cos(a) * 2.5 * p0;
+          bodyKickY = -2.2 * p0;
+        } else {
+          const p1 = (meleeP - 0.28) / 0.72;
+          const e = 1 - Math.pow(1 - p1, 3);
+          meleeRot = Phaser.Math.Linear(upAng, downAng, e);
+          meleeReach = Math.sin(p1 * Math.PI) * 15;
+          bodyKickX = Math.cos(a) * Math.sin(p1 * Math.PI) * 6;
+          bodyKickY = Math.sin(a) * Math.sin(p1 * Math.PI) * 4 + Math.sin(p1 * Math.PI) * 3;
+        }
+      } else if (this.meleeAnimKind === 'blade_arc_fast') {
+        const ease = 1 - Math.pow(1 - meleeP, 2.4);
+        meleeRot = Phaser.Math.Linear(facingLeft ? 0.9 : -0.9, facingLeft ? -0.9 : 0.9, ease);
+        meleeReach = k * 11;
+        bodyKickX = Math.cos(a) * k * 4.5;
+        bodyKickY = Math.sin(a) * k * 3.5;
+      } else if (this.meleeAnimKind === 'katana_flash') {
+        const isLmz = this.playerBody?.texture.key.startsWith('limezu_');
+        const ease = 1 - Math.pow(1 - meleeP, 3);
+        meleeRot = Phaser.Math.Linear(facingLeft ? -1.35 : 1.35, facingLeft ? 1.25 : -1.25, ease);
+        meleeReach = k * 18;
+        bodyKickX = Math.cos(a) * k * 9.0;
+        bodyKickY = Math.sin(a) * k * 6.0;
+        if (isLmz && this.playerBody && meleeP < 0.25 && Math.abs(Math.cos(a)) >= Math.abs(Math.sin(a))) {
+          this.playerBody.setFrame(3);
+        } else if (isLmz && this.playerBody) {
+          this.playerBody.setFrame(Math.abs(Math.cos(a)) >= Math.abs(Math.sin(a)) ? (Math.cos(a) >= 0 ? 0 : 2) : (Math.sin(a) >= 0 ? 3 : 1));
+        }
+      } else if (this.meleeAnimKind === 'hook_reap') {
+        const ease = 1 - Math.pow(1 - meleeP, 2);
+        meleeRot = Phaser.Math.Linear(facingLeft ? -1.25 : 1.25, facingLeft ? 0.95 : -0.95, ease);
+        meleeReach = k * 15;
+        bodyKickX = Math.cos(a) * k * 5.0;
+        bodyKickY = Math.sin(a) * k * 4.0;
+      } else if (this.meleeAnimKind === 'wood_sweep') {
+        const isLmz = this.playerBody?.texture.key.startsWith('limezu_');
+        const ease = 1 - Math.pow(1 - meleeP, 2.2);
+        meleeRot = Phaser.Math.Linear(facingLeft ? 1.2 : -1.2, facingLeft ? -1.15 : 1.15, ease);
+        meleeReach = k * 16;
+        bodyKickX = Math.cos(a) * k * 6.0;
+        bodyKickY = Math.sin(a) * k * 4.0;
+        if (isLmz && this.playerBody && meleeP < 0.25 && Math.abs(Math.cos(a)) >= Math.abs(Math.sin(a))) {
+          this.playerBody.setFrame(3);
+        } else if (isLmz && this.playerBody) {
+          this.playerBody.setFrame(Math.abs(Math.cos(a)) >= Math.abs(Math.sin(a)) ? (Math.cos(a) >= 0 ? 0 : 2) : (Math.sin(a) >= 0 ? 3 : 1));
+        }
+      } else if (this.meleeAnimKind === 'saw_grind') {
+        meleeReach = k * 14 + Math.sin(time * 0.14) * 2;
+        meleeRot = Math.sin(time * 0.18) * 0.12;
+        bodyKickX = Math.cos(a) * k * 4.0;
+        bodyKickY = Math.sin(a) * k * 3.0;
+      } else if (this.meleeAnimKind === 'heavy_crush') {
+        const upA = facingLeft ? 1.55 : -1.55;
+        const downA = facingLeft ? -1.05 : 1.05;
+        if (meleeP < 0.3) {
+          const p0 = meleeP / 0.3;
+          meleeRot = Phaser.Math.Linear(upA * 0.35, upA, p0);
+          meleeReach = -2 * p0;
+          bodyKickY = -3.2 * p0;
+        } else {
+          const p1 = (meleeP - 0.3) / 0.7;
+          const e = 1 - Math.pow(1 - p1, 3);
+          meleeRot = Phaser.Math.Linear(upA, downA, e);
+          meleeReach = Math.sin(p1 * Math.PI) * 16;
+          bodyKickX = Math.cos(a) * Math.sin(p1 * Math.PI) * 6.5;
+          bodyKickY = Math.sin(a) * Math.sin(p1 * Math.PI) * 4.5 + Math.sin(p1 * Math.PI) * 3.5;
+        }
+      } else if (this.meleeAnimKind === 'shock_ping') {
+        const ease = 1 - Math.pow(1 - meleeP, 2);
+        meleeRot = Phaser.Math.Linear(facingLeft ? 1.0 : -1.0, facingLeft ? -1.0 : 1.0, ease);
+        meleeReach = k * 14;
+        bodyKickX = Math.cos(a) * k * 5.0;
+        bodyKickY = Math.sin(a) * k * 3.5;
+      } else if (this.meleeAnimKind === 'hatchet_cleave') {
+        const ease = 1 - Math.pow(1 - meleeP, 2.5);
+        meleeRot = Phaser.Math.Linear(facingLeft ? 1.25 : -1.25, facingLeft ? -0.9 : 0.9, ease);
+        meleeReach = k * 13;
+        bodyKickX = Math.cos(a) * k * 5.5;
+        bodyKickY = Math.sin(a) * k * 4.0;
+      } else if (this.meleeAnimKind === 'pipe_swing') {
+        // 假 3D 扭腰转身挥击：先切朝下（或侧向）蓄力 → 猛转向攻击方向横甩
+        const isLmz = this.playerBody?.texture.key.startsWith('limezu_');
+        const absCos = Math.abs(Math.cos(a));
+        const absSin = Math.abs(Math.sin(a));
+        // LimeZu frames: right=0, up=1, left=2, down=3
+        const targetFrame = absCos >= absSin ? (Math.cos(a) >= 0 ? 0 : 2) : (Math.sin(a) >= 0 ? 3 : 1);
+        const windupFrame = absCos >= absSin ? 3 : (Math.cos(a) >= 0 ? 0 : 2);
+        const windupA = facingLeft ? -1.15 : 1.15;
+        const swingEndA = facingLeft ? 1.05 : -1.05;
+        if (meleeP < 0.34) {
+          const p0 = meleeP / 0.34;
+          const e0 = 1 - Math.pow(1 - p0, 2);
+          meleeRot = Phaser.Math.Linear(0, windupA, e0);
+          meleeReach = -3 * e0;
+          bodyKickX = -Math.cos(a) * 2.5 * e0;
+          bodyKickY = -Math.sin(a) * 1.5 * e0 + 1.5 * e0;
+          if (isLmz && this.playerBody) this.playerBody.setFrame(windupFrame);
+        } else if (meleeP < 0.72) {
+          const p1 = (meleeP - 0.34) / 0.38;
+          const e1 = 1 - Math.pow(1 - p1, 3);
+          meleeRot = Phaser.Math.Linear(windupA, swingEndA, e1);
+          meleeReach = Math.sin(p1 * Math.PI) * 16;
+          bodyKickX = Math.cos(a) * Math.sin(p1 * Math.PI) * 7.5;
+          bodyKickY = Math.sin(a) * Math.sin(p1 * Math.PI) * 5.0;
+          if (isLmz && this.playerBody) this.playerBody.setFrame(targetFrame);
+        } else {
+          const p2 = (meleeP - 0.72) / 0.28;
+          const e2 = 1 - Math.pow(1 - p2, 2);
+          meleeRot = Phaser.Math.Linear(swingEndA, 0, e2);
+          meleeReach = 0;
+          bodyKickX = Math.cos(a) * 3.0 * (1 - e2);
+          bodyKickY = Math.sin(a) * 2.0 * (1 - e2);
+          if (isLmz && this.playerBody) this.playerBody.setFrame(targetFrame);
+        }
+      } else if (this.meleeAnimKind === 'guitar_strum') {
+        const ease = 1 - Math.pow(1 - meleeP, 2);
+        meleeRot = Phaser.Math.Linear(facingLeft ? 0.9 : -0.9, facingLeft ? -0.7 : 0.7, ease);
+        meleeReach = k * 10;
+        bodyKickX = Math.cos(a) * k * 4.0;
+        bodyKickY = Math.sin(a) * k * 3.0;
+      } else if (this.meleeAnimKind === 'guitar_slap') {
+        const ease = 1 - Math.pow(1 - meleeP, 2);
+        meleeRot = Phaser.Math.Linear(facingLeft ? -0.95 : 0.95, facingLeft ? 0.85 : -0.85, ease);
+        meleeReach = k * 13;
+        bodyKickX = Math.cos(a) * k * 5.0;
+        bodyKickY = Math.sin(a) * k * 3.5;
+      } else if (this.meleeAnimKind === 'guitar_chord') {
+        const upAng = facingLeft ? 1.45 : -1.45;
+        const downAng = facingLeft ? -1.0 : 1.0;
+        if (meleeP < 0.3) {
+          const p0 = meleeP / 0.3;
+          meleeRot = Phaser.Math.Linear(upAng * 0.4, upAng, p0);
+          meleeReach = -2 * p0;
+          bodyKickY = -3 * p0;
+        } else {
+          const p1 = (meleeP - 0.3) / 0.7;
+          const e = 1 - Math.pow(1 - p1, 3);
+          meleeRot = Phaser.Math.Linear(upAng, downAng, e);
+          meleeReach = Math.sin(p1 * Math.PI) * 16;
+          bodyKickX = Math.cos(a) * Math.sin(p1 * Math.PI) * 6;
+          bodyKickY = Math.sin(a) * Math.sin(p1 * Math.PI) * 4 + Math.sin(p1 * Math.PI) * 3;
+        }
+      } else if (this.meleeAnimKind === 'chop_down') {
+        const easeOut = 1 - Math.pow(1 - meleeP, 2);
+        meleeReach = k * 12;
+        const upAng = facingLeft ? 1.15 : -1.15;
+        const downAng = facingLeft ? -0.95 : 0.95;
+        meleeRot = Phaser.Math.Linear(upAng, downAng, easeOut);
+        bodyKickX = Math.cos(a) * k * 4.5;
+        bodyKickY = Math.sin(a) * k * 3 + k * 2.5;
+      } else {
+        const lane = this.meleeAnimKind === 'thrust_high' ? -3 : this.meleeAnimKind === 'thrust_low' ? 3 : 0;
+        const specNow = getMeleeWeaponSpec(this.loadout.weapon);
+        const thrustPush =
+          specNow && specNow.range >= 90
+            ? Math.min(38, 12 + Math.round((specNow.range - 80) * 0.48))
+            : 9;
+        const kickPush = specNow && specNow.range >= 90 ? 7.0 : 4.5;
+        meleeReach = k * thrustPush;
+        meleeRot = 0;
+        bodyKickX = Math.cos(a) * k * kickPush - Math.sin(a) * (lane * 0.4 * k);
+        bodyKickY = Math.sin(a) * k * kickPush + Math.cos(a) * (lane * 0.4 * k);
+      }
+    } else {
+      this.meleeAnimStart = -1;
+      this.playerBody?.setRotation(0);
+    }
+    this.playerSprite?.setPosition(bodyKickX, bodyKickY);
+    const isPipeNow = this.playerWeaponSprite.texture.key === 'weapon_m06';
+    const isThrustNow = inMelee && this.meleeAnimKind !== 'chop_down' && this.meleeAnimKind !== 'axe_slam';
+    const reach = (isAxeNow ? 1 : isPipeNow ? 0 : Math.max(1, 4 - this.weaponRecoil)) + meleeReach;
+    const sideX = facingLeft
+      ? (isLongGun ? -2 : isPipeNow ? -4 : isAxeNow ? -6 : -8)
+      : (isLongGun ? 2 : isPipeNow ? 4 : isAxeNow ? 6 : 8);
+    const baseWy = isAxeNow ? 2 : isPipeNow ? 1 : isLongGun ? 4 : -2;
+    const wx = sideX + Math.cos(this.aimAngle) * reach + bodyKickX * 0.6;
+    const wy = baseWy + Math.sin(this.aimAngle) * reach * (isAxeNow ? 0.25 : isThrustNow ? 0.95 : 0.7) + bodyKickY * 0.6;
+    const rp = this.isReloading && this.reloadTimer ? Phaser.Math.Clamp(this.reloadTimer.getProgress(), 0, 1) : -1;
+    let reloadTilt = 0;
+    let reloadDropY = 0;
+    if (rp >= 0) {
+      if (rp < 0.25) {
+        const t = rp / 0.25;
+        reloadTilt = (facingLeft ? -0.62 : 0.62) * t;
+        reloadDropY = 4 * t;
+      } else if (rp < 0.75) {
+        const t = (rp - 0.25) / 0.5;
+        reloadTilt = (facingLeft ? -0.62 : 0.62) + Math.sin(t * Math.PI * 2) * 0.14;
+        reloadDropY = 4 + Math.sin(t * Math.PI) * 1.5;
+      } else {
+        const t = (rp - 0.75) / 0.25;
+        reloadTilt = (facingLeft ? -0.62 : 0.62) * (1 - t);
+        reloadDropY = 4 * (1 - t);
+      }
+      if (!this.reloadBarGfx) this.reloadBarGfx = this.add.graphics().setDepth(9200);
+      const rb = this.reloadBarGfx;
+      rb.clear();
+      const bw = 38;
+      const bh = 5;
+      const left = Math.round(this.playerRig.x - bw / 2);
+      const top = Math.round(this.playerRig.y + 18);
+      rb.fillStyle(0x090d11, 0.85);
+      rb.fillRect(left - 1, top - 1, bw + 2, bh + 2);
+      rb.fillStyle(0x1f2937, 0.9);
+      rb.fillRect(left, top, bw, bh);
+      rb.fillStyle(0xf3c64f, 1);
+      rb.fillRect(left, top, Math.max(2, Math.round(bw * rp)), bh);
+    } else {
+      this.reloadBarGfx?.clear();
+    }
+    const genericCharging =
+      this.genericHeavyChargeActive && !this.weaponHolstered && !this.usingKnife && !inMelee;
+    const gWeaponId = genericCharging ? (this.loadout.weapon ?? '') : '';
+    const isStaffTwirl = gWeaponId === 'weapon_m09' || gWeaponId === 'weapon_m25';
+    const isKatanaStance = gWeaponId === 'weapon_m47' || gWeaponId === 'weapon_m48' || gWeaponId === 'weapon_m29';
+    const isHeavyRaise = gWeaponId === 'weapon_m38' || gWeaponId === 'weapon_m30' || gWeaponId === 'weapon_m20' || gWeaponId === 'weapon_m45';
+    const isDeflectGuard = gWeaponId === 'weapon_m24' || gWeaponId === 'weapon_m16' || gWeaponId === 'weapon_m40';
+    const isBatterWindup = gWeaponId === 'weapon_m41' || gWeaponId === 'weapon_m42' || gWeaponId === 'weapon_m36' || gWeaponId === 'weapon_m50';
+    const isThrowCock = gWeaponId === 'weapon_m07' || gWeaponId === 'weapon_m27' || gWeaponId === 'weapon_m19' || gWeaponId === 'weapon_m33' || gWeaponId === 'weapon_m46';
+    const isBuzzTremble = gWeaponId === 'weapon_m37' || gWeaponId === 'weapon_m43';
+    const isHookCoil = gWeaponId === 'weapon_m10' || gWeaponId === 'weapon_m11';
+
+    const spearTwirling =
+      this.genericHeavyChargeActive &&
+      this.loadout.weapon === 'weapon_m01' &&
+      !this.weaponHolstered &&
+      !this.usingKnife &&
+      !inMelee;
+    const anyTwirl = spearTwirling || isStaffTwirl;
+    const guitarStrumPose = this.guitarPlaying && !this.weaponHolstered && !this.usingKnife && !inMelee;
+    const pipeChargingPose = this.pipeChargeActive && !this.weaponHolstered && !this.usingKnife && !inMelee;
+    const pipeChargeP = pipeChargingPose ? Phaser.Math.Clamp((time - this.pipeChargeStartAt) / 420, 0, 1) : 0;
+    const pipeJitterAmt = 0.9 + pipeChargeP * 1.1;
+    const twirlAng = anyTwirl
+      ? ((time - this.genericHeavyChargeStartAt) / 1000) * Math.PI * 6.5
+      : 0;
+    const genJitter = Math.sin(time * 0.11) * 0.06;
+    const finalRot = anyTwirl
+      ? twirlAng
+      : pipeChargingPose || isHeavyRaise
+        ? -Math.PI / 2 + Math.sin(time * 0.11) * (0.045 + pipeChargeP * 0.045)
+        : isKatanaStance
+          ? (facingLeft ? Math.PI - 0.18 : 0.18) + Math.sin(time * 0.14) * 0.03
+          : isDeflectGuard
+            ? (facingLeft ? Math.PI / 2 : -Math.PI / 2) + (facingLeft ? -0.18 : 0.18)
+            : isBatterWindup
+              ? (facingLeft ? -0.95 : 0.95 - Math.PI) + Math.PI * 0.85 + genJitter * 0.5
+              : isThrowCock
+                ? (facingLeft ? 0.85 : -2.25) + genJitter * 0.6
+                : isBuzzTremble
+                  ? this.aimAngle + Math.sin(time * 0.22) * 0.11
+                  : isHookCoil
+                    ? (facingLeft ? Math.PI + 0.95 : -0.95) + genJitter
+                    : guitarStrumPose
+                      ? (facingLeft ? 0.22 : -0.22) + Math.sin(time / 70) * 0.06
+                      : isAxeNow
+                        ? (inMelee
+                            ? this.meleeAnimKind === 'axe_spin'
+                              ? meleeRot
+                              : (facingLeft ? Math.PI : 0) + meleeRot
+                            : (facingLeft ? Math.PI + 0.78 : -0.78))
+                        : isKnifeNow
+                          ? (inMelee
+                              ? this.aimAngle + meleeRot
+                              : (facingLeft ? Math.PI + 0.55 : -0.55))
+                          : this.aimAngle + meleeRot + reloadTilt;
     this.playerWeaponSprite
-      .setOrigin(grip.x, facingLeft ? 1 - grip.y : grip.y)
-      .setPosition(wx, wy)
-      .setRotation(this.aimAngle)
-      .setFlipY(facingLeft);
+      .setOrigin(
+        anyTwirl ? 0.46 : guitarStrumPose ? 0.5 : pipeChargingPose || isHeavyRaise ? 0.3 : grip.x,
+        anyTwirl || guitarStrumPose ? 0.5 : pipeChargingPose || isHeavyRaise ? 0.5 : (facingLeft ? 1 - grip.y : grip.y)
+      )
+      .setPosition(
+        anyTwirl
+          ? (facingLeft ? -4 : 4)
+          : pipeChargingPose || isHeavyRaise
+            ? (facingLeft ? -4 : 4) + Math.sin(time * 0.09) * pipeJitterAmt
+            : isKatanaStance
+              ? (facingLeft ? 4 : -4) + Math.sin(time * 0.15) * 0.8
+              : isDeflectGuard
+                ? (facingLeft ? -8 : 8)
+                : isBatterWindup
+                  ? (facingLeft ? 6 : -6)
+                  : isThrowCock
+                    ? (facingLeft ? 5 : -5)
+                    : guitarStrumPose
+                      ? (facingLeft ? -3 : 3) + Math.sin(time / 70) * 0.8
+                      : inMelee && this.meleeAnimKind === 'axe_spin'
+                        ? Math.cos(meleeRot) * 10
+                        : wx,
+        anyTwirl
+          ? -2
+          : pipeChargingPose || isHeavyRaise
+            ? 2 + Math.cos(time * 0.12) * (pipeJitterAmt * 0.6)
+            : isKatanaStance
+              ? 6
+              : isDeflectGuard
+                ? -1
+                : isBatterWindup
+                  ? -4
+                  : isThrowCock
+                    ? -6
+                    : guitarStrumPose
+                      ? -2 + Math.abs(Math.sin(time / 70)) * 0.8
+                      : inMelee && this.meleeAnimKind === 'axe_spin'
+                        ? Math.sin(meleeRot) * 8
+                        : wy + reloadDropY
+      )
+      .setRotation(finalRot)
+      .setFlipX(guitarStrumPose ? !facingLeft : false)
+      .setFlipY(anyTwirl || guitarStrumPose || pipeChargingPose || isHeavyRaise || isDeflectGuard ? false : facingLeft);
+
+    // 消防斧右键蓄力旋风斩（靶场无体力限制，便于直接测试手感）
+    if (this.loadout.weapon === 'weapon_fire_axe' && !this.weaponHolstered && !this.usingKnife) {
+      const rightDown = this.input.activePointer.rightButtonDown();
+      if (rightDown && !this.axeChargeActive) {
+        this.axeChargeActive = true;
+        this.axeChargeStartAt = time;
+      } else if (this.axeChargeActive && rightDown) {
+        if (!this.axeChargeGfx) this.axeChargeGfx = this.add.graphics().setDepth(2);
+        const cg = this.axeChargeGfx;
+        cg.clear();
+        const p = Phaser.Math.Clamp((time - this.axeChargeStartAt) / 800, 0, 1);
+        drawAxeSpinIndicator(cg, this.playerRig.x, this.playerRig.y, p, 64);
+      } else if (this.axeChargeActive && !rightDown) {
+        const heldMs = time - this.axeChargeStartAt;
+        this.axeChargeActive = false;
+        this.axeChargeGfx?.clear();
+        // 必须蓄满（>= 800ms）才能释放重击
+        if (heldMs >= 800) {
+          const charge = 1;
+          const full = true;
+          this.meleeAnimKind = 'axe_spin';
+          this.meleeAnimStart = time;
+          this.meleeAnimDuration = 320;
+          this.meleeSlowUntil = time + 320;
+          soundEngine.playKnifeSlash();
+          spawnAxeSpinVfx(this, this.playerRig.x, this.playerRig.y - 2, full, 710, full ? 64 : 56);
+          this.cameras.main.shake(full ? 115 : 80, full ? 0.0052 : 0.0036);
+          const spinDmg = Math.round(58 * Phaser.Math.Linear(1.2, 2.0, charge));
+          const spinR = full ? 70 : 62;
+          for (const t of this.targets) {
+            if (Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, t.x, t.y) <= spinR) {
+              this.hitRangeTarget(t, spinDmg, 3, time);
+            }
+          }
+        }
+      }
+    } else if (this.axeChargeActive) {
+      this.axeChargeActive = false;
+      this.axeChargeGfx?.clear();
+    }
+
+    // 菜刀右键蓄力槽（参照短剑样式：增长指示条，只有蓄满 >= 480ms 才飞出，距离 150px，高速旋转回旋）
+    if (this.loadout.weapon === 'weapon_cleaver' && !this.weaponHolstered && !this.usingKnife) {
+      if (this.flyingCleaver) {
+        this.playerWeaponSprite.setVisible(false);
+        const fc = this.flyingCleaver;
+        fc.sprite.rotation += dt * (fc.returning ? -42 : 42);
+        if (!fc.returning) {
+          const nx = fc.sprite.x + fc.vx * dt;
+          const ny = fc.sprite.y + fc.vy * dt;
+          const hitWall = this.bulletBlockers.some((r) => Phaser.Geom.Rectangle.Contains(r, nx, ny));
+          const distTraveled = Phaser.Math.Distance.Between(fc.startX, fc.startY, nx, ny);
+          if (hitWall || distTraveled >= fc.maxDist) {
+            fc.returning = true;
+            soundEngine.playKnifeSlash();
+          } else {
+            fc.sprite.setPosition(nx, ny);
+          }
+          for (const t of this.targets) {
+            if (!fc.hitOut.has(t.label) && Phaser.Math.Distance.Between(fc.sprite.x, fc.sprite.y, t.x, t.y) <= 28) {
+              fc.hitOut.add(t.label);
+              this.hitRangeTarget(t, fc.damage, 3, time);
+            }
+          }
+        } else {
+          const angBack = Phaser.Math.Angle.Between(fc.sprite.x, fc.sprite.y, this.playerRig.x, this.playerRig.y);
+          const returnSpd = 500;
+          fc.sprite.x += Math.cos(angBack) * returnSpd * dt;
+          fc.sprite.y += Math.sin(angBack) * returnSpd * dt;
+          for (const t of this.targets) {
+            if (!fc.hitBack.has(t.label) && Phaser.Math.Distance.Between(fc.sprite.x, fc.sprite.y, t.x, t.y) <= 28) {
+              fc.hitBack.add(t.label);
+              this.hitRangeTarget(t, fc.damage, 3, time);
+            }
+          }
+          if (Phaser.Math.Distance.Between(fc.sprite.x, fc.sprite.y, this.playerRig.x, this.playerRig.y) <= 24) {
+            fc.sprite.destroy();
+            this.flyingCleaver = undefined;
+            this.playerWeaponSprite.setVisible(true);
+            soundEngine.playHit?.(true);
+          }
+        }
+      } else {
+        const rightDown = this.input.activePointer.rightButtonDown();
+        if (rightDown && !this.cleaverChargeActive) {
+          this.cleaverChargeActive = true;
+          this.cleaverChargeStartAt = time;
+        } else if (this.cleaverChargeActive && rightDown) {
+          const p = Phaser.Math.Clamp((time - this.cleaverChargeStartAt) / 480, 0, 1);
+          if (!this.cleaverChargeGfx) this.cleaverChargeGfx = this.add.graphics().setDepth(2);
+          this.cleaverChargeGfx.clear();
+          drawKnifeLungeIndicator(this.cleaverChargeGfx, this.playerRig.x, this.playerRig.y + 6, this.aimAngle, p, 150, 12);
+        } else if (this.cleaverChargeActive && !rightDown) {
+          const heldMs = time - this.cleaverChargeStartAt;
+          this.cleaverChargeActive = false;
+          this.cleaverChargeGfx?.clear();
+          // 只有蓄满（>= 480ms）菜刀才会飞出去
+          if (heldMs >= 480) {
+            const ang = this.aimAngle;
+            const spd = 460;
+            const maxDist = 150;
+            const dmg = 64;
+            const sp = this.add
+              .image(this.playerRig.x, this.playerRig.y - 4, 'weapon_cleaver')
+              .setScale(0.95)
+              .setDepth(this.playerRig.y + 12);
+            this.flyingCleaver = {
+              sprite: sp,
+              returning: false,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              startX: this.playerRig.x,
+              startY: this.playerRig.y - 4,
+              maxDist,
+              damage: dmg,
+              hitOut: new Set(),
+              hitBack: new Set(),
+            };
+            this.playerWeaponSprite.setVisible(false);
+            soundEngine.playKnifeSlash();
+          }
+        }
+      }
+    } else {
+      if (this.cleaverChargeActive) {
+        this.cleaverChargeActive = false;
+        this.cleaverChargeGfx?.clear();
+      }
+      if (this.flyingCleaver) {
+        this.flyingCleaver.sprite.destroy();
+        this.flyingCleaver = undefined;
+      }
+    }
+
+    // 持续更新 5 秒碎玻璃区域（多个重叠区域伤害不叠加：同一目标每 0.9s 最多受 1 次持续伤害与减速）
+    if (this.bottleZones.length > 0) {
+      for (let i = this.bottleZones.length - 1; i >= 0; i--) {
+        const z = this.bottleZones[i];
+        const leftMs = z.expiresAt - time;
+        if (leftMs <= 0) {
+          z.gfx.destroy();
+          this.bottleZones.splice(i, 1);
+          continue;
+        }
+        if (leftMs < 800) {
+          z.gfx.setAlpha(Math.max(0, leftMs / 800));
+        }
+      }
+      if (this.bottleZones.length === 0) {
+        this.bottleTargetNextTick.clear();
+      } else {
+        for (const t of this.targets) {
+          const inAnyZone = this.bottleZones.some(
+            (z) => Phaser.Math.Distance.Between(z.x, z.y, t.x, t.y) <= z.radius + 10
+          );
+          if (!inAnyZone) continue;
+          const nextAt = this.bottleTargetNextTick.get(t.label) ?? 0;
+          if (time >= nextAt) {
+            this.bottleTargetNextTick.set(t.label, time + 900);
+            this.hitRangeTarget(t, 14, 3, time);
+            // 在被减速目标脚下闪一下翠绿减速光环
+            const slowRing = this.add.ellipse(t.x, t.y + 10, 34, 16, 0x34d399, 0.25).setDepth(3);
+            slowRing.setStrokeStyle(1.6, 0x6ee7b7, 0.9);
+            this.tweens.add({
+              targets: slowRing,
+              alpha: 0,
+              scale: 1.25,
+              duration: 420,
+              onComplete: () => slowRing.destroy(),
+            });
+          }
+        }
+      }
+    }
+
+    // 碎酒瓶：王者荣耀式地面范围圈抛掷（按住右键显示范围圈并跟随鼠标、超距卡在最远点，松手抛掷碎裂 5 秒）
+    if (this.loadout.weapon === 'weapon_bottle' && !this.weaponHolstered && !this.usingKnife) {
+      const rightDown = this.input.activePointer.rightButtonDown();
+      const maxRange = 190;
+      const aoeRadius = 56;
+      if (rightDown) {
+        this.bottleAimActive = true;
+        const ptr = this.input.activePointer;
+        ptr.updateWorldPoint(this.cameras.main);
+        const px = this.playerRig.x;
+        const py = this.playerRig.y;
+        const dx = ptr.worldX - px;
+        const dy = ptr.worldY - py;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxRange && dist > 0.001) {
+          this.bottleAimTargetX = px + (dx / dist) * maxRange;
+          this.bottleAimTargetY = py + (dy / dist) * maxRange;
+        } else {
+          this.bottleAimTargetX = ptr.worldX;
+          this.bottleAimTargetY = ptr.worldY;
+        }
+        if (!this.bottleAimGfx) this.bottleAimGfx = this.add.graphics().setDepth(2);
+        const bg = this.bottleAimGfx;
+        bg.clear();
+        // 1) 最远投掷距离外环
+        bg.fillStyle(0x10b981, 0.04);
+        bg.fillCircle(px, py, maxRange);
+        bg.lineStyle(1.5, 0x6ee7b7, 0.36);
+        bg.strokeCircle(px, py, maxRange);
+        // 2) 人物 → 落点 抛物线虚线（与实际 throwBottleTo 飞行弧线 1:1 一致）
+        const tx = this.bottleAimTargetX;
+        const ty = this.bottleAimTargetY;
+        const aimDist = Phaser.Math.Distance.Between(px, py - 6, tx, ty);
+        const peakH = Math.round(Phaser.Math.Clamp(aimDist * 0.28, 28, 56));
+        const dashCount = 14;
+        bg.lineStyle(2.2, 0xa7f3d0, 0.78);
+        for (let s = 0; s < dashCount; s += 2) {
+          const t0 = s / dashCount;
+          const t1 = Math.min(1, (s + 1.15) / dashCount);
+          const sub = 4;
+          bg.beginPath();
+          for (let k = 0; k <= sub; k++) {
+            const t = Phaser.Math.Linear(t0, t1, k / sub);
+            const lx = Phaser.Math.Linear(px, tx, t);
+            const ly = Phaser.Math.Linear(py - 6, ty, t) - Math.sin(t * Math.PI) * peakH;
+            if (k === 0) bg.moveTo(lx, ly);
+            else bg.lineTo(lx, ly);
+          }
+          bg.strokePath();
+        }
+        // 3) 跟随鼠标的碎玻璃作用范围圈
+        bg.fillStyle(0x34d399, 0.2);
+        bg.fillCircle(tx, ty, aoeRadius);
+        bg.lineStyle(2.2, 0xecfdf5, 0.92);
+        bg.strokeCircle(tx, ty, aoeRadius);
+        bg.fillStyle(0xecfdf5, 0.9);
+        bg.fillCircle(tx, ty, 3);
+      } else if (this.bottleAimActive && !rightDown) {
+        this.bottleAimActive = false;
+        this.bottleAimGfx?.clear();
+        if (time >= this.genericHeavyCooldownUntil) {
+          this.genericHeavyCooldownUntil = time + 500;
+          this.throwBottleTo(this.bottleAimTargetX, this.bottleAimTargetY, time);
+        }
+      }
+    } else if (this.bottleAimActive) {
+      this.bottleAimActive = false;
+      this.bottleAimGfx?.clear();
+    }
+
+    // 木质钉棒：圆圈蓄力跃起砸地（满蓄变红，松手跳向圆圈伤害并击退周围敌人）
+    if (this.loadout.weapon === 'weapon_m03' && !this.weaponHolstered && !this.usingKnife && !this.nailLeaping) {
+      const rightDown = this.input.activePointer.rightButtonDown();
+      const maxRange = 115;
+      const aoeRadius = 44;
+      const chargeMs = 480;
+      if (rightDown) {
+        if (!this.nailLeapAimActive) {
+          this.nailLeapAimActive = true;
+          this.nailLeapStartAt = time;
+        }
+        const p = Phaser.Math.Clamp((time - this.nailLeapStartAt) / chargeMs, 0, 1);
+        const full = p >= 0.98;
+        const ptr = this.input.activePointer;
+        ptr.updateWorldPoint(this.cameras.main);
+        const px = this.playerRig.x;
+        const py = this.playerRig.y;
+        const dx = ptr.worldX - px;
+        const dy = ptr.worldY - py;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxRange && dist > 0.001) {
+          this.nailLeapTargetX = px + (dx / dist) * maxRange;
+          this.nailLeapTargetY = py + (dy / dist) * maxRange;
+        } else {
+          this.nailLeapTargetX = ptr.worldX;
+          this.nailLeapTargetY = ptr.worldY;
+        }
+        if (!this.nailLeapGfx) this.nailLeapGfx = this.add.graphics().setDepth(2);
+        const ng = this.nailLeapGfx;
+        ng.clear();
+        const tx = this.nailLeapTargetX;
+        const ty = this.nailLeapTargetY;
+        const mainColor = full ? 0xef4444 : 0xf59e0b;
+
+        // 1) 最远跃击范围外环
+        ng.fillStyle(mainColor, 0.03);
+        ng.fillCircle(px, py, maxRange);
+        ng.lineStyle(1.4, full ? 0xf87171 : 0xfcd34d, 0.34);
+        ng.strokeCircle(px, py, maxRange);
+
+        // 2) 起跳弧线虚线
+        const aimDist = Phaser.Math.Distance.Between(px, py, tx, ty);
+        const peakH = Math.round(Phaser.Math.Clamp(aimDist * 0.25, 16, 36));
+        ng.lineStyle(2, full ? 0xfca5a5 : 0xfde68a, 0.72);
+        for (let s = 0; s < 10; s += 2) {
+          const t0 = s / 10;
+          const t1 = Math.min(1, (s + 1.1) / 10);
+          ng.beginPath();
+          for (let k = 0; k <= 3; k++) {
+            const t = Phaser.Math.Linear(t0, t1, k / 3);
+            const lx = Phaser.Math.Linear(px, tx, t);
+            const ly = Phaser.Math.Linear(py, ty, t) - Math.sin(t * Math.PI) * peakH;
+            if (k === 0) ng.moveTo(lx, ly);
+            else ng.lineTo(lx, ly);
+          }
+          ng.strokePath();
+        }
+
+        // 3) 落点圆圈 + 醒目的红色由内向外扩散蓄力进度（满蓄整圈亮红）
+        const innerR = Math.max(4, aoeRadius * p);
+        ng.fillStyle(0xef4444, full ? 0.18 : 0.08);
+        ng.fillCircle(tx, ty, aoeRadius);
+        ng.fillStyle(0xef4444, full ? 0.56 : 0.34);
+        ng.fillCircle(tx, ty, innerR);
+        // 扩散前沿高亮环
+        ng.lineStyle(full ? 2.4 : 2.0, full ? 0xffffff : 0xfca5a5, full ? 0.95 : 0.85);
+        ng.strokeCircle(tx, ty, innerR);
+        // 外圈固定边界
+        ng.lineStyle(full ? 3.0 : 2.0, full ? 0xef4444 : 0xf87171, full ? 1.0 : 0.82);
+        ng.strokeCircle(tx, ty, aoeRadius);
+        ng.fillStyle(0xffffff, 0.95);
+        ng.fillCircle(tx, ty, 3);
+      } else if (this.nailLeapAimActive && !rightDown) {
+        const held = time - this.nailLeapStartAt;
+        this.nailLeapAimActive = false;
+        this.nailLeapGfx?.clear();
+        if (held >= chargeMs && time >= this.genericHeavyCooldownUntil) {
+          this.genericHeavyCooldownUntil = time + 650;
+          this.executeNailLeapSlam(this.nailLeapTargetX, this.nailLeapTargetY);
+        }
+      }
+    } else if (this.nailLeapAimActive) {
+      this.nailLeapAimActive = false;
+      this.nailLeapGfx?.clear();
+    }
+
+    // 木吉他：按住右键持续弹奏，每隔 0.45s 发出音波击退周围敌人并飘散音符，每 2 秒消耗 1 点耐久
+    if (this.loadout.weapon === 'weapon_m05' && !this.weaponHolstered && !this.usingKnife) {
+      const rightDown = this.input.activePointer.rightButtonDown();
+      if (rightDown) {
+        if (!this.guitarPlaying) {
+          this.guitarPlaying = true;
+          this.guitarNextPulseAt = time;
+          this.guitarNextWearAt = time + 2000;
+        }
+        // 每 2 秒扣除 1 点耐久
+        if (time >= this.guitarNextWearAt) {
+          this.guitarNextWearAt = time + 2000;
+          const store = useGameStore();
+          if (store.loadout.weapon === 'weapon_m05') {
+            const wearRes = store.wearEquippedMeleeWeapon(1, 1);
+            if (wearRes.broke) {
+              eventBus.emit('hideout:toast', '木吉他耐久耗尽已损坏（需维修）');
+            }
+          }
+        }
+        if (time >= this.guitarNextPulseAt) {
+          this.guitarNextPulseAt = time + 450;
+          const px = this.playerRig.x;
+          const py = this.playerRig.y;
+          const waveR = 112;
+          soundEngine.playKnifeSlash();
+
+          // 扩散金色音波圆环
+          const ring = this.add.circle(px, py + 2, 16, 0xfacc15, 0.12).setDepth(py + 6);
+          ring.setStrokeStyle(2.8, 0xfef08a, 0.9);
+          this.tweens.add({
+            targets: ring,
+            radius: waveR,
+            alpha: 0,
+            duration: 420,
+            ease: 'Quad.Out',
+            onComplete: () => ring.destroy(),
+          });
+
+          // 环绕飘散的 ♪ / ♫ 音符
+          const noteChars = ['♪', '♫'];
+          for (let i = 0; i < 4; i++) {
+            const na = (Math.PI * 2 * i) / 4 + Phaser.Math.FloatBetween(-0.35, 0.35) + (time * 0.002);
+            const sx = px + Math.cos(na) * 20;
+            const sy = py - 2 + Math.sin(na) * 14;
+            const note = this.add
+              .text(sx, sy, noteChars[i % 2], {
+                fontSize: '13px',
+                color: i % 2 === 0 ? '#fef08a' : '#f59e0b',
+                fontStyle: 'bold',
+                stroke: '#451a03',
+                strokeThickness: 2,
+              })
+              .setOrigin(0.5)
+              .setDepth(920);
+            this.tweens.add({
+              targets: note,
+              x: px + Math.cos(na) * (waveR * 0.85),
+              y: py - 14 + Math.sin(na) * (waveR * 0.65),
+              angle: Phaser.Math.Between(-28, 28),
+              alpha: 0,
+              duration: 520,
+              ease: 'Quad.Out',
+              onComplete: () => note.destroy(),
+            });
+          }
+
+          // 伤害并持续击退周围敌人
+          const store = useGameStore();
+          const isBroken = Boolean(store.loadout.weapon === 'weapon_m05' && store.loadout.weaponDurability && store.loadout.weaponDurability.current <= 0);
+          const dmg = isBroken ? 1 : 12;
+          for (const t of this.targets) {
+            const dist = Phaser.Math.Distance.Between(px, py, t.x, t.y);
+            if (dist <= waveR) {
+              this.hitRangeTarget(t, dmg, 3, time);
+              if (!isBroken) {
+                const pushA = Phaser.Math.Angle.Between(px, py, t.x, t.y);
+                const ox = t.sprite.x;
+                const oy = t.sprite.y;
+                this.tweens.add({
+                  targets: t.sprite,
+                  x: ox + Math.cos(pushA) * 9,
+                  y: oy + Math.sin(pushA) * 6,
+                  duration: 90,
+                  yoyo: true,
+                  ease: 'Quad.Out',
+                });
+              }
+            }
+          }
+        }
+      } else {
+        this.guitarPlaying = false;
+      }
+    } else if (this.guitarPlaying) {
+      this.guitarPlaying = false;
+    }
+
+    // 生锈铁管：按住右键铁管直立在胸前剧烈发抖蓄力，松手向下狠狠砸地
+    if (this.loadout.weapon === 'weapon_m06' && !this.weaponHolstered && !this.usingKnife) {
+      const rightDown = this.input.activePointer.rightButtonDown();
+      const chargeMs = 420;
+      const slamRange = 84;
+      const fanHalf = 0.72;
+      if (rightDown) {
+        if (!this.pipeChargeActive) {
+          this.pipeChargeActive = true;
+          this.pipeChargeStartAt = time;
+        }
+        const p = Phaser.Math.Clamp((time - this.pipeChargeStartAt) / chargeMs, 0, 1);
+        if (!this.pipeChargeGfx) this.pipeChargeGfx = this.add.graphics().setDepth(2);
+        this.pipeChargeGfx.clear();
+        drawFanChargeIndicator(
+          this.pipeChargeGfx,
+          this.playerRig.x,
+          this.playerRig.y + 4,
+          this.aimAngle,
+          p,
+          slamRange,
+          fanHalf,
+          0xf97316
+        );
+      } else if (this.pipeChargeActive && !rightDown) {
+        const held = time - this.pipeChargeStartAt;
+        this.pipeChargeActive = false;
+        this.pipeChargeGfx?.clear();
+        if (time >= this.genericHeavyCooldownUntil) {
+          this.genericHeavyCooldownUntil = time + 520;
+          const power = Phaser.Math.Clamp(held / chargeMs, 0.45, 1);
+          const ang = this.aimAngle;
+          const dmg = Math.round(32 * (1.1 + power * 0.75)); // 满蓄 59 伤
+          // 狠狠往下砸的动画
+          this.meleeAnimKind = 'axe_slam';
+          this.meleeAnimStart = time;
+          this.meleeAnimDuration = 280;
+          this.meleeAnimAngle = ang;
+          soundEngine.playKnifeSlash();
+
+          this.time.delayedCall(120, () => {
+            if (!this.sys?.isActive()) return;
+            const px = this.playerRig.x;
+            const py = this.playerRig.y;
+            const ix = px + Math.cos(ang) * (slamRange * 0.62);
+            const iy = py + 8 + Math.sin(ang) * (slamRange * 0.56);
+            this.cameras.main.shake(120, 0.0055);
+            soundEngine.playHit?.(true);
+
+            // 冲击波 + 铁锈火星 + 地面扬尘
+            const ring = this.add.circle(ix, iy, 10, 0xf97316, 0.28).setDepth(iy + 4);
+            ring.setStrokeStyle(3, 0xfbbf24, 0.95);
+            this.tweens.add({
+              targets: ring,
+              radius: 42,
+              alpha: 0,
+              duration: 280,
+              ease: 'Quad.Out',
+              onComplete: () => ring.destroy(),
+            });
+            const crack = this.add.graphics().setDepth(2);
+            for (let i = 0; i < 5; i++) {
+              const ca = ang + Phaser.Math.FloatBetween(-1.1, 1.1);
+              const cl = Phaser.Math.FloatBetween(18, 34);
+              crack.lineStyle(2.2, 0x3e2c1e, 0.68);
+              crack.beginPath();
+              crack.moveTo(ix, iy);
+              crack.lineTo(ix + Math.cos(ca) * cl, iy + Math.sin(ca) * cl * 0.8);
+              crack.strokePath();
+            }
+            this.tweens.add({
+              targets: crack,
+              alpha: 0,
+              delay: 1000,
+              duration: 500,
+              onComplete: () => crack.destroy(),
+            });
+            const dustCols = [0xd6cfc2, 0xc2b299, 0x9a3412];
+            for (let i = 0; i < 7; i++) {
+              const da = Phaser.Math.FloatBetween(0, Math.PI * 2);
+              const dd = Phaser.Math.FloatBetween(14, 34);
+              const puff = this.add
+                .circle(ix, iy, Phaser.Math.FloatBetween(3, 5.5), dustCols[i % dustCols.length], 0.6)
+                .setDepth(2);
+              this.tweens.add({
+                targets: puff,
+                x: ix + Math.cos(da) * dd,
+                y: iy + Math.sin(da) * dd * 0.8 - 5,
+                scale: 1.8,
+                alpha: 0,
+                duration: Phaser.Math.Between(240, 380),
+                ease: 'Quad.Out',
+                onComplete: () => puff.destroy(),
+              });
+            }
+            for (const t of this.targets) {
+              const d = Phaser.Math.Distance.Between(px, py, t.x, t.y);
+              if (d > slamRange + 14) continue;
+              const toT = Phaser.Math.Angle.Between(px, py, t.x, t.y);
+              const diff = Math.abs(Phaser.Math.Angle.Wrap(toT - ang));
+              if (diff <= fanHalf) {
+                this.hitRangeTarget(t, dmg, 4, this.time.now);
+              }
+            }
+          });
+        }
+      }
+    } else if (this.pipeChargeActive) {
+      this.pipeChargeActive = false;
+      this.pipeChargeGfx?.clear();
+    }
+
+    // 其余 43 把近战武器：统一数据驱动右键独特重击执行器（区分特效/距离/动作/瞬发/蓄力）
+    const curSpec = getMeleeWeaponSpec(this.loadout.weapon);
+    if (
+      curSpec &&
+      curSpec.id !== 'weapon_fire_axe' &&
+      curSpec.id !== 'weapon_cleaver' &&
+      curSpec.id !== 'weapon_knife' &&
+      curSpec.id !== 'weapon_bottle' &&
+      curSpec.id !== 'weapon_m03' &&
+      curSpec.id !== 'weapon_m05' &&
+      curSpec.id !== 'weapon_m06' &&
+      !this.weaponHolstered &&
+      !this.usingKnife
+    ) {
+      const rightDown = this.input.activePointer.rightButtonDown();
+      if (curSpec.heavyChargeMs <= 0) {
+        // 瞬发重击（无需蓄力，如 #6 生锈铁管、#19 螺丝刀、#4 粗树枝、#35 水果刀、#15 电锯）
+        if (rightDown && time >= this.genericHeavyCooldownUntil) {
+          this.genericHeavyCooldownUntil = time + (curSpec.heavyKind === 'chainsaw_saw' ? 180 : 620);
+          this.executeMeleeHeavy(curSpec, time);
+        }
+      } else {
+        if (rightDown && !this.genericHeavyChargeActive) {
+          this.genericHeavyChargeActive = true;
+          this.genericHeavyChargeStartAt = time;
+        } else if (this.genericHeavyChargeActive && rightDown) {
+          const p = Phaser.Math.Clamp((time - this.genericHeavyChargeStartAt) / curSpec.heavyChargeMs, 0, 1);
+          if (!this.genericHeavyChargeGfx) this.genericHeavyChargeGfx = this.add.graphics().setDepth(2);
+          this.genericHeavyChargeGfx.clear();
+          const hk = curSpec.heavyKind;
+          if (hk === 'stun_wave') {
+            drawAxeSpinIndicator(this.genericHeavyChargeGfx, this.playerRig.x, this.playerRig.y, p, Math.min(180, curSpec.heavyRange));
+          } else if (
+            hk === 'dash_slash' ||
+            hk === 'bullet_throw' ||
+            hk === 'throw_drop' ||
+            hk === 'throw_stick' ||
+            hk === 'bottle_smash'
+          ) {
+            drawKnifeLungeIndicator(
+              this.genericHeavyChargeGfx,
+              this.playerRig.x,
+              this.playerRig.y + 6,
+              this.aimAngle,
+              p,
+              Math.min(180, curSpec.heavyRange),
+              12
+            );
+          } else {
+            const fanHalf = hk === 'sweep_knockback' || hk === 'homerun' ? 1.15 : 0.72;
+            drawFanChargeIndicator(
+              this.genericHeavyChargeGfx,
+              this.playerRig.x,
+              this.playerRig.y - 2,
+              this.aimAngle,
+              p,
+              curSpec.heavyRange,
+              fanHalf,
+              curSpec.heavyColor
+            );
+            // 长柄类蓄力花棍/花枪光环拖尾
+            if (curSpec.id === 'weapon_m01' || curSpec.id === 'weapon_m09' || curSpec.id === 'weapon_m25') {
+              const twirlA = ((time - this.genericHeavyChargeStartAt) / 1000) * Math.PI * 6.5;
+              const hx = this.playerRig.x + (facingLeft ? -4 : 4);
+              const hy = this.playerRig.y - 2;
+              this.genericHeavyChargeGfx.lineStyle(2.4, 0xe0f2fe, 0.72);
+              this.genericHeavyChargeGfx.beginPath();
+              this.genericHeavyChargeGfx.arc(hx, hy, 28, twirlA - 1.1, twirlA + 0.25, false);
+              this.genericHeavyChargeGfx.strokePath();
+              this.genericHeavyChargeGfx.lineStyle(1.6, curSpec.heavyColor, 0.55);
+              this.genericHeavyChargeGfx.beginPath();
+              this.genericHeavyChargeGfx.arc(hx, hy, 28, twirlA + Math.PI - 1.1, twirlA + Math.PI + 0.25, false);
+              this.genericHeavyChargeGfx.strokePath();
+            }
+            // 居合刀柄星芒闪光（武士刀/短太刀/金色军刀）
+            if (curSpec.id === 'weapon_m47' || curSpec.id === 'weapon_m48' || curSpec.id === 'weapon_m29') {
+              const gx = this.playerRig.x + (facingLeft ? 4 : -4);
+              const gy = this.playerRig.y + 4;
+              const r = 6 + p * 8;
+              this.genericHeavyChargeGfx.lineStyle(2, p >= 0.98 ? 0xffffff : curSpec.heavyColor, 0.92);
+              this.genericHeavyChargeGfx.beginPath();
+              this.genericHeavyChargeGfx.moveTo(gx - r, gy);
+              this.genericHeavyChargeGfx.lineTo(gx + r, gy);
+              this.genericHeavyChargeGfx.moveTo(gx, gy - r);
+              this.genericHeavyChargeGfx.lineTo(gx, gy + r);
+              this.genericHeavyChargeGfx.strokePath();
+            }
+          }
+        } else if (this.genericHeavyChargeActive && !rightDown) {
+          const held = time - this.genericHeavyChargeStartAt;
+          this.genericHeavyChargeActive = false;
+          this.genericHeavyChargeGfx?.clear();
+          if (held >= curSpec.heavyChargeMs && time >= this.genericHeavyCooldownUntil) {
+            this.genericHeavyCooldownUntil = time + 420;
+            this.executeMeleeHeavy(curSpec, time);
+          }
+        }
+      }
+    } else if (this.genericHeavyChargeActive) {
+      this.genericHeavyChargeActive = false;
+      this.genericHeavyChargeGfx?.clear();
+    }
+
+    // 战术匕首右键满蓄滑步突进穿刺（靶场免体力限制）
+    if (this.loadout.weapon === 'weapon_knife' && !this.weaponHolstered && !this.usingKnife) {
+      const rightDown = this.input.activePointer.rightButtonDown();
+      if (rightDown && !this.knifeChargeActive) {
+        this.knifeChargeActive = true;
+        this.knifeChargeStartAt = time;
+      } else if (this.knifeChargeActive && rightDown) {
+        const p = Phaser.Math.Clamp((time - this.knifeChargeStartAt) / 480, 0, 1);
+        if (!this.knifeIndicatorGfx) this.knifeIndicatorGfx = this.add.graphics().setDepth(2);
+        this.knifeIndicatorGfx.clear();
+        drawKnifeLungeIndicator(this.knifeIndicatorGfx, this.playerRig.x, this.playerRig.y + 6, this.aimAngle, p, 99, 12);
+      } else if (this.knifeChargeActive && !rightDown) {
+        const heldMs = time - this.knifeChargeStartAt;
+        this.knifeChargeActive = false;
+        this.axeChargeGfx?.clear();
+        this.knifeIndicatorGfx?.clear();
+        if (heldMs >= 480) {
+          const ang = this.aimAngle;
+          const lungeSpeed = 68 / 0.14;
+          this.meleeLungeVx = Math.cos(ang) * lungeSpeed;
+          this.meleeLungeVy = Math.sin(ang) * lungeSpeed;
+          this.meleeLungeUntil = time + 140;
+          this.meleeAnimKind = 'knife_lunge';
+          this.meleeAnimStart = time;
+          this.meleeAnimDuration = 200;
+          this.meleeAnimAngle = ang;
+          soundEngine.playKnifeSlash();
+          spawnKnifeLungeVfx(this, this.playerRig.x, this.playerRig.y - 6, ang, 710, 81);
+          const lungeDmg = Math.round((getItemDef('weapon_knife').weaponStats?.damage ?? 30) * 1.8);
+          for (const t of this.targets) {
+            const d = Phaser.Math.Distance.Between(this.playerRig.x, this.playerRig.y, t.x, t.y);
+            if (d <= 117) {
+              const angToT = Phaser.Math.Angle.Between(this.playerRig.x, this.playerRig.y, t.x, t.y);
+              const diff = Math.abs(Phaser.Math.Angle.Wrap(angToT - ang));
+              const dot = Math.cos(angToT) * Math.cos(ang) + Math.sin(angToT) * Math.sin(ang);
+              if (dot > 0.5 && diff <= 0.36) {
+                this.hitRangeTarget(t, lungeDmg, 4, time);
+              }
+            }
+          }
+        }
+      }
+    } else if (this.knifeChargeActive) {
+      this.knifeChargeActive = false;
+      this.axeChargeGfx?.clear();
+      this.knifeIndicatorGfx?.clear();
+    }
     this.playerHandGrip.setPosition(wx, wy + 1);
     if (aimingUp) {
       this.playerRig.sendToBack(this.playerWeaponSprite);
@@ -2447,41 +4604,17 @@ export class HideoutScene extends Phaser.Scene {
     const nearCampfire = !nearPickup && !nearLantern && this.isNearCampfire();
     const nearest = this.getNearestStation();
     const nearCat = !nearPickup && !nearLantern && !nearCampfire && !nearest ? this.getNearestCat() : null;
-    const nearSeat = !nearPickup && !nearLantern && !nearCampfire && !nearest && !nearCat ? this.getNearestSeat() : null;
-    const promptKey = nearPickup
-      ? `pickup_${nearPickup.id}`
-      : nearLantern
-      ? 'lantern_pick'
-      : nearCampfire
-      ? `campfire_${this.campfireLit ? 'off' : 'on'}`
-      : nearest
-      ? nearest.id
-      : this.carryingLantern
-      ? 'lantern_drop'
-      : '';
-    if (promptKey !== this.lastPromptKey) {
+    const nearSeat = this.getNearestSeat();
+    const interact = this.carriedBall ? '放下球' : this.resolveInteraction(nearest)?.label ?? '';
+    let pickup = '';
+    if (nearest?.id === 'trader') pickup = '交易';
+    else if (nearPickup) pickup = '拾取';
+    else if (this.carriedBall || this.carriedLanternPickup || this.carryingLantern) pickup = '收起';
+    else if (nearLantern) pickup = '拾取';
+    const promptKey = interact + '|' + pickup;
+    if (this.lastPromptKey !== promptKey) {
       this.lastPromptKey = promptKey;
-      if (nearPickup) {
-        eventBus.emit('hideout:prompt', {
-          stationId: `pickup_${nearPickup.id}`,
-          label: `拾取 ${nearPickup.name}`,
-        });
-      } else if (nearLantern) {
-        eventBus.emit('hideout:prompt', { stationId: 'lantern_pick', label: '提起露营提灯' });
-      } else if (nearCampfire) {
-        eventBus.emit('hideout:prompt', {
-          stationId: 'campfire_toggle',
-          label: this.campfireLit ? '熄灭篝火' : '点燃篝火',
-        });
-      } else if (nearCat) {
-        eventBus.emit('hideout:prompt', { stationId: `cat_${nearCat.texKey}`, label: `抚摸 ${nearCat.name}` });
-      } else if (nearest) {
-        eventBus.emit('hideout:prompt', { stationId: nearest.id, label: nearest.label });
-      } else if (this.carryingLantern) {
-        eventBus.emit('hideout:prompt', { stationId: 'lantern_drop', label: '放下露营提灯' });
-      } else {
-        eventBus.emit('hideout:prompt', null);
-      }
+      eventBus.emit('hideout:prompt', { interact, pickup });
     }
     for (const p of this.pickups) {
       p.outline?.setVisible(!p.collected && nearPickup?.id === p.id);
@@ -2498,15 +4631,7 @@ export class HideoutScene extends Phaser.Scene {
         }
       }
     }
-    const worldLabels: {
-      id: string;
-      text: string;
-      x: number;
-      y: number;
-      kind: 'prompt' | 'station';
-      active?: boolean;
-      alpha?: number;
-    }[] = [];
+    const worldLabels: GameEvents['hideout:world-labels'] = [];
     const cam = this.cameras.main;
     const canvasRect = this.game.canvas.getBoundingClientRect();
     const toScreen = (wx: number, wy: number) => ({
@@ -2517,7 +4642,7 @@ export class HideoutScene extends Phaser.Scene {
     for (const s of this.stations) {
       const alpha = s.indoors ? 1 - (this.tentRoofImg?.alpha ?? 1) : 1;
       s.title.setVisible(false);
-      const active = !nearPickup && !nearLantern && !nearCampfire && !nearCat && nearest?.id === s.id;
+      const active = nearest?.id === s.id && interact === (s.id === 'trader' ? '对话' : s.shortTitle);
       s.outlineImg?.setVisible(active);
       if (alpha > 0.08) {
         const pt = toScreen(s.title.x, s.title.y);
@@ -2542,7 +4667,10 @@ export class HideoutScene extends Phaser.Scene {
       const isLantern = this.isLanternPickup(nearPickup);
       worldLabels.push({
         id: 'prompt',
-        text: isBall
+        pickupName: pickup === '拾取' ? nearPickup.name : undefined,
+        text: interact === '坐下' || interact === '起身'
+          ? `[E] ${interact}  [F] ${nearPickup.name}`
+          : isBall
           ? `[E] 拿球  [F] ${nearPickup.name}`
           : isLantern
           ? `[E] 提起  [F] ${nearPickup.name}`
@@ -2554,8 +4682,8 @@ export class HideoutScene extends Phaser.Scene {
     } else if (nearLantern && this.tentLanternImg) {
       const bob = Math.sin(time * 0.008) * 1.5;
       const pt = toScreen(this.lanternPos.x, this.lanternPos.y - 30 + bob);
-      worldLabels.push({ id: 'prompt', text: '[E] 提起  [F] 收起', x: pt.x, y: pt.y, kind: 'prompt' });
-    } else if (nearCampfire && this.campfireSprite) {
+      worldLabels.push({ id: 'prompt', text: '[E] 提起  [F] 收起', pickupName: pickup === '拾取' ? '露营提灯' : undefined, x: pt.x, y: pt.y, kind: 'prompt' });
+    } else if (nearCampfire && this.campfireSprite && interact !== '坐下') {
       const bob = Math.sin(time * 0.008) * 1.5;
       const pt = toScreen(this.campfirePos.x, this.campfirePos.y - 32 + bob);
       worldLabels.push({
@@ -2569,7 +4697,7 @@ export class HideoutScene extends Phaser.Scene {
       const bob = Math.sin(time * 0.008) * 1.5;
       const pt = toScreen(nearCat.sprite.x, nearCat.sprite.y - 24 + bob);
       worldLabels.push({ id: 'prompt', text: `[E] 抚摸 ${nearCat.name}`, x: pt.x, y: pt.y, kind: 'prompt' });
-    } else if (nearSeat) {
+    } else if (nearSeat && interact === '坐下') {
       const bob = Math.sin(time * 0.008) * 1.5;
       const pt = toScreen(nearSeat.x, nearSeat.y - 24 + bob);
       worldLabels.push({ id: 'prompt', text: '[E] 坐下', x: pt.x, y: pt.y, kind: 'prompt' });
@@ -2607,12 +4735,19 @@ export class HideoutScene extends Phaser.Scene {
     const maxRangePx = Math.min(480, Math.max(0, b.maxRangeM * pxPerM));
     if (maxRangePx <= 28) return;
 
-    const ox = this.playerRig.x + this.playerWeaponSprite.x;
-    const oy = this.playerRig.y + this.playerWeaponSprite.y;
+    const w = this.playerWeaponSprite;
+    const muzzle = getWeaponMuzzleNorm(this, w.texture.key);
+    const rawMuzzleY = w.flipY ? 1 - muzzle.y : muzzle.y;
+    const localDx = (muzzle.x - w.originX) * Math.abs(w.displayWidth);
+    const localDy = (rawMuzzleY - w.originY) * Math.abs(w.displayHeight);
+    const cosR = Math.cos(w.rotation);
+    const sinR = Math.sin(w.rotation);
+    const ox = this.playerRig.x + w.x + cosR * localDx - sinR * localDy;
+    const oy = this.playerRig.y + w.y + sinR * localDx + cosR * localDy;
     const cos = Math.cos(this.aimAngle);
     const sin = Math.sin(this.aimAngle);
     const step = 20;
-    for (let d = 18; d < maxRangePx; d += step) {
+    for (let d = 3; d < maxRangePx; d += step) {
       const segEnd = Math.min(d + 11, maxRangePx);
       const inEffective = d < falloffPx;
       g.lineStyle(inEffective ? 2.1 : 1.5, inEffective ? 0xfbbf24 : 0x38bdf8, inEffective ? 0.5 : 0.28);
@@ -2623,6 +4758,74 @@ export class HideoutScene extends Phaser.Scene {
     }
   }
 
+  private createTracerBullet(
+    x: number,
+    y: number,
+    angle: number,
+    weaponId: string,
+    color = 0xfbbf24
+  ): Phaser.GameObjects.Container {
+    const children: Phaser.GameObjects.GameObject[] = [];
+    if (weaponId === 'weapon_shotgun' || weaponId === 'weapon_spas12') {
+      // 霰弹枪：圆形钢珠/弹丸 + 短促光晕
+      children.push(this.add.circle(0, 0, 5.2, color, 0.34).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.rectangle(-5, 0, 10, 2.6, color, 0.5).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.circle(0, 0, 3.0, color, 1));
+      children.push(this.add.circle(0.6, 0, 1.4, 0xffffff, 1));
+    } else if (weaponId === 'weapon_m79') {
+      // 榴弹发射器：粗大圆头榴弹 + 橙色弹头
+      children.push(this.add.circle(0, 0, 7.2, 0xf97316, 0.3).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.rectangle(-6, 0, 12, 4.2, 0xe5e7eb, 0.25));
+      children.push(this.add.rectangle(-1, 0, 9, 5.6, 0x4d5d42, 1));
+      children.push(this.add.circle(3, 0, 2.8, 0xf97316, 1));
+      children.push(this.add.circle(3.6, 0, 1.1, 0xffffff, 0.95));
+    } else if (weaponId === 'weapon_smg' || weaponId === 'weapon_rhino' || weaponId === 'weapon_vector') {
+      // 冲锋枪：小巧圆润药丸弹（极短尾迹，高射速不糊屏）
+      children.push(this.add.rectangle(-4, 0, 10, 4.4, color, 0.35).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.ellipse(0, 0, 6.4, 3.4, color, 1));
+      children.push(this.add.ellipse(0.5, 0, 3.4, 1.6, 0xffffff, 1));
+    } else if (weaponId === 'weapon_sniper' || weaponId === 'weapon_dmr') {
+      // 狙击 / 射手步枪：超长锐利光针
+      const len = weaponId === 'weapon_sniper' ? 54 : 38;
+      children.push(this.add.rectangle(-len * 0.45, 0, len, 4.2, color, 0.42).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.rectangle(-len * 0.38, 0, len * 0.78, 2.4, color, 0.95).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.rectangle(-len * 0.3, 0, len * 0.62, 1.3, 0xffffff, 1));
+    } else if (weaponId === 'weapon_rifle' || weaponId === 'weapon_m4a1' || weaponId === 'weapon_ar' || weaponId === 'weapon_rpk') {
+      // 步枪 / 轻机枪：尖头细长曳光弹
+      children.push(this.add.rectangle(-11, 0, 26, 5.2, color, 0.36).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.rectangle(-8, 0, 19, 3.0, color, 0.96));
+      children.push(this.add.rectangle(-6, 0, 13, 1.4, 0xffffff, 1));
+    } else {
+      // 手枪：标准圆头胶囊弹
+      const isHeavy = weaponId === 'weapon_deagle' || weaponId === 'weapon_revolver';
+      const w = isHeavy ? 10 : 8;
+      const h = isHeavy ? 4.8 : 3.8;
+      children.push(this.add.rectangle(-w * 0.5, 0, w + 6, h + 1.6, color, 0.32).setBlendMode(Phaser.BlendModes.ADD));
+      children.push(this.add.ellipse(0, 0, w, h, color, 1));
+      children.push(this.add.ellipse(0.8, 0, w * 0.55, h * 0.48, 0xffffff, 1));
+    }
+    return this.add.container(x, y, children).setRotation(angle).setDepth(706);
+  }
+
+  private spawnHitSpark(x: number, y: number, color = 0xfef08a): void {
+    const flash = this.add.circle(x, y, 4.2, 0xffffff, 0.95).setBlendMode(Phaser.BlendModes.ADD).setDepth(712);
+    this.tweens.add({ targets: flash, scale: 1.6, alpha: 0, duration: 75, onComplete: () => flash.destroy() });
+    for (let i = 0; i < 3; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = Phaser.Math.Between(6, 14);
+      const sp = this.add.rectangle(x, y, 3, 1.8, color, 1).setRotation(ang).setDepth(712);
+      this.tweens.add({
+        targets: sp,
+        x: x + Math.cos(ang) * dist,
+        y: y + Math.sin(ang) * dist,
+        alpha: 0,
+        duration: 120,
+        ease: 'Quad.Out',
+        onComplete: () => sp.destroy(),
+      });
+    }
+  }
+
   private updateBullets(time: number, dt: number): void {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
@@ -2630,10 +4833,12 @@ export class HideoutScene extends Phaser.Scene {
       b.sprite.y += b.vy * dt;
 
       let remove = time >= b.expiresAt;
+      let hit = false;
       if (!remove) {
         for (const rect of this.bulletBlockers) {
           if (rect.contains(b.sprite.x, b.sprite.y)) {
             remove = true;
+            hit = true;
             break;
           }
         }
@@ -2647,12 +4852,14 @@ export class HideoutScene extends Phaser.Scene {
           ) {
             this.hitRangeTarget(t, b.damage, b.penetrationLevel, time);
             remove = true;
+            hit = true;
             break;
           }
         }
       }
 
       if (remove) {
+        if (hit) this.spawnHitSpark(b.sprite.x, b.sprite.y);
         b.sprite.destroy();
         this.bullets.splice(i, 1);
       }
@@ -2717,7 +4924,7 @@ export class HideoutScene extends Phaser.Scene {
   private syncRangeHud(): void {
     const wDef = this.loadout.weapon ? getItemDef(this.loadout.weapon) : null;
     const b = this.getActiveBallistics();
-    const isKnife = Boolean(wDef && wDef.id === 'weapon_knife');
+    const isKnife = Boolean(wDef && (wDef.id === 'weapon_knife' || (wDef.weaponStats?.magSize === 0 && !wDef.weaponStats?.ballisticsKey)));
     eventBus.emit('hideout:range-hud', {
       weaponName: wDef ? wDef.shortName : '空手',
       usingKnife: !wDef || isKnife,

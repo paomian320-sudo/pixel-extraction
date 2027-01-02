@@ -323,36 +323,19 @@ export function shotsPerSecondToIntervalMs(sps: number): number {
  *   - tracer           : 是否开启即时射线白线曳光效果（狙击枪专属）
  */
 export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
-  /** 1. 弹弓（新手/无限弹药兜底武器） */
-  slingshot: {
-    fireMode: 'semi', // 半自动单发
-    fireIntervalMs: shotsPerSecondToIntervalMs(1), // 射速：1发/秒
-    magSize: 0, // 无需弹匣
-    reloadTimeMs: 0, // 无需换弹
-    damage: 8, // 基础伤害
-    falloffStartM: 6, // 4米开始衰减
-    falloffMultiplier: 0.6, // 衰减后保留60%伤害
-    maxRangeM: 12, // 最大射程8米
-    bulletSpeedMps: 45, // 弹速45m/s
-    hipSpread: 0.5, // 腰射散布（弧度）
-    aimSpread: 0.25, // 瞄准散布（弧度）
-    moveSpeedPenalty: 0.02, // 持枪移速惩罚2%
-    enemyKnockbackM: 0.1, // 击退0.1米
-    infiniteAmmo: true, // 无限弹药
-  },
-  /** 2. M9 战术手枪 */
+  /** 1. M9 战术手枪 */
   pistol: {
     fireMode: 'semi', // 半自动单发
     fireIntervalMs: shotsPerSecondToIntervalMs(2), // 射速：2发/秒
     magSize: 7, // 弹匣容量7发
     reloadTimeMs: 1000, // 换弹1.0秒
     damage: 25, // 基础伤害
-    falloffStartM: 8, // 5米开始衰减
+    falloffStartM: 6, // 6米开始衰减
     falloffMultiplier: 0.7, // 衰减后保留70%伤害
-    maxRangeM: 16, // 最大射程10米
+    maxRangeM: 12, // 最大射程12米
     bulletSpeedMps: 50, // 弹速50m/s
-    hipSpread: 0.3, // 腰射散布
-    aimSpread: 0.1, // 瞄准散布
+    hipSpread: 0.05, // 腰射散布
+    aimSpread: 0.015, // 瞄准散布
     moveSpeedPenalty: 0.05, // 持枪移速惩罚5%
     enemyKnockbackM: 0.3, // 击退0.3米
   },
@@ -360,15 +343,15 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
   rhino: {
     fireMode: 'auto', // 全自动连发
     fireIntervalMs: shotsPerSecondToIntervalMs(15), // 射速：15发/秒
-    magSize: 64, // 弹匣容量64发
+    magSize: 35, // 弹匣容量35发
     reloadTimeMs: 2200, // 换弹2.2秒
     damage: 12, // 基础伤害
-    falloffStartM: 6, // 4米开始衰减
+    falloffStartM: 5, // 5米开始衰减
     falloffMultiplier: 0.6, // 衰减后保留60%伤害
-    maxRangeM: 12, // 最大射程8米
+    maxRangeM: 10, // 最大射程10米
     bulletSpeedMps: 50, // 弹速50m/s
-    hipSpread: 0.65, // 腰射散布
-    aimSpread: 0.25, // 瞄准散布
+    hipSpread: 0.1, // 腰射散布
+    aimSpread: 0.045, // 瞄准散布
     moveSpeedPenalty: 0.05, // 持枪移速惩罚5%
     enemyKnockbackM: 0.05, // 击退0.05米
   },
@@ -379,12 +362,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 30, // 弹匣容量30发
     reloadTimeMs: 1500, // 换弹1.5秒
     damage: 25, // 基础伤害
-    falloffStartM: 8, // 5米开始衰减
+    falloffStartM: 7, // 7米开始衰减
     falloffMultiplier: 0.75, // 衰减后保留75%伤害
-    maxRangeM: 16, // 最大射程9米
+    maxRangeM: 13, // 最大射程13米
     bulletSpeedMps: 50, // 弹速50m/s
-    hipSpread: 0.4, // 腰射散布
-    aimSpread: 0.2, // 瞄准散布
+    hipSpread: 0.07, // 腰射散布
+    aimSpread: 0.028, // 瞄准散布
     moveSpeedPenalty: 0.05, // 持枪移速惩罚5%
     enemyKnockbackM: 0.2, // 击退0.2米
   },
@@ -395,12 +378,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 30, // 弹匣容量30发
     reloadTimeMs: 1750, // 换弹1.75秒
     damage: 35, // 基础伤害
-    falloffStartM: 14, // 8米开始衰减
+    falloffStartM: 9, // 9米开始衰减
     falloffMultiplier: 0.8, // 衰减后保留80%伤害
-    maxRangeM: 22, // 最大射程15米
+    maxRangeM: 16, // 最大射程16米
     bulletSpeedMps: 70, // 弹速70m/s
-    hipSpread: 0.4, // 腰射散布
-    aimSpread: 0.1, // 瞄准散布
+    hipSpread: 0.065, // 腰射散布
+    aimSpread: 0.02, // 瞄准散布
     moveSpeedPenalty: 0.1, // 持枪移速惩罚10%
     enemyKnockbackM: 0.4, // 击退0.4米
   },
@@ -411,12 +394,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 30, // 弹匣容量30发
     reloadTimeMs: 1750, // 换弹1.75秒
     damage: 32, // 基础伤害
-    falloffStartM: 11, // 7米开始衰减
+    falloffStartM: 8, // 8米开始衰减
     falloffMultiplier: 0.75, // 衰减后保留75%伤害
-    maxRangeM: 22, // 最大射程15米
+    maxRangeM: 15, // 最大射程15米
     bulletSpeedMps: 80, // 弹速80m/s
-    hipSpread: 0.2, // 腰射散布
-    aimSpread: 0.1, // 瞄准散布
+    hipSpread: 0.05, // 腰射散布
+    aimSpread: 0.015, // 瞄准散布
     moveSpeedPenalty: 0.1, // 持枪移速惩罚10%
     enemyKnockbackM: 0.3, // 击退0.3米
   },
@@ -427,12 +410,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 50, // 弹匣容量50发
     reloadTimeMs: 2750, // 换弹2.75秒
     damage: 33, // 基础伤害
-    falloffStartM: 15, // 10米开始衰减
+    falloffStartM: 10, // 10米开始衰减
     falloffMultiplier: 0.75, // 衰减后保留75%伤害
-    maxRangeM: 24, // 最大射程20米
+    maxRangeM: 16, // 最大射程16米
     bulletSpeedMps: 50, // 弹速50m/s
-    hipSpread: 0.6, // 腰射散布
-    aimSpread: 0.3, // 瞄准散布
+    hipSpread: 0.11, // 腰射散布
+    aimSpread: 0.045, // 瞄准散布
     moveSpeedPenalty: 0.2, // 持枪移速惩罚20%（重武器）
     enemyKnockbackM: 0.4, // 击退0.4米
   },
@@ -445,12 +428,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     damage: 8, // 基础参考伤害
     pelletCount: 5, // 每次射出5颗弹丸
     pelletDamage: 8, // 单颗弹丸伤害8（总计40）
-    falloffStartM: 13, // 4米开始衰减
+    falloffStartM: 5, // 5米开始衰减
     falloffMultiplier: 0.75, // 衰减后保留75%伤害
-    maxRangeM: 15, // 最大射程10米
+    maxRangeM: 10, // 最大射程10米
     bulletSpeedMps: 50, // 弹速50m/s
-    hipSpread: 0.5, // 腰射散布（大散射）
-    aimSpread: 0.4, // 瞄准散布
+    hipSpread: 0.17, // 腰射散布
+    aimSpread: 0.1, // 瞄准散布
     moveSpeedPenalty: 0.1, // 持枪移速惩罚10%
     enemyKnockbackM: 0.8, // 击退0.8米（强力击退）
   },
@@ -461,12 +444,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 10, // 弹匣容量10发
     reloadTimeMs: 1500, // 换弹1.5秒
     damage: 75, // 基础伤害
-    falloffStartM: 40, // 10米开始衰减
+    falloffStartM: 25, // 25米开始衰减
     falloffMultiplier: 0.8, // 衰减后保留80%伤害
-    maxRangeM: 50, // 最大射程50米
+    maxRangeM: 35, // 最大射程35米
     bulletSpeedMps: 80, // 弹速80m/s
-    hipSpread: 0.6, // 腰射散布
-    aimSpread: 0.03, // 瞄准散布（极高精准度）
+    hipSpread: 0.08, // 腰射散布
+    aimSpread: 0.008, // 瞄准散布（极高精准度）
     moveSpeedPenalty: 0.1, // 持枪移速惩罚10%
     enemyKnockbackM: 5, // 击退5米
   },
@@ -477,12 +460,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 7, // 弹匣容量7发
     reloadTimeMs: 2000, // 换弹2.0秒
     damage: 100, // 基础伤害
-    falloffStartM: 80, // 15米开始衰减
+    falloffStartM: 42, // 42米开始衰减
     falloffMultiplier: 0.8, // 衰减后保留80%伤害
-    maxRangeM: 80, // 最大射程70米
+    maxRangeM: 55, // 最大射程55米
     bulletSpeedMps: 80, // 弹速80m/s
-    hipSpread: 0.6, // 腰射散布
-    aimSpread: 0.03, // 瞄准散布（极高精准度）
+    hipSpread: 0.1, // 腰射散布
+    aimSpread: 0.002, // 瞄准散布（极高精准度）
     moveSpeedPenalty: 0.1, // 持枪移速惩罚10%
     enemyKnockbackM: 5, // 击退5米
     piercing: true, // 可穿透多个敌人
@@ -495,12 +478,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 17,
     reloadTimeMs: 1350,
     damage: 19,
-    falloffStartM: 12,
+    falloffStartM: 6,
     falloffMultiplier: 0.65,
-    maxRangeM: 22,
+    maxRangeM: 12,
     bulletSpeedMps: 42,
-    hipSpread: 0.14,
-    aimSpread: 0.05,
+    hipSpread: 0.065,
+    aimSpread: 0.02,
     moveSpeedPenalty: 0,
     enemyKnockbackM: 0.4,
   },
@@ -511,12 +494,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 7,
     reloadTimeMs: 1750,
     damage: 58,
-    falloffStartM: 18,
+    falloffStartM: 8,
     falloffMultiplier: 0.72,
-    maxRangeM: 32,
+    maxRangeM: 14,
     bulletSpeedMps: 56,
-    hipSpread: 0.2,
-    aimSpread: 0.04,
+    hipSpread: 0.075,
+    aimSpread: 0.015,
     moveSpeedPenalty: 0.02,
     enemyKnockbackM: 2.2,
     tracer: true,
@@ -528,12 +511,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 6,
     reloadTimeMs: 2100,
     damage: 48,
-    falloffStartM: 16,
+    falloffStartM: 7,
     falloffMultiplier: 0.7,
-    maxRangeM: 30,
+    maxRangeM: 13,
     bulletSpeedMps: 52,
-    hipSpread: 0.16,
-    aimSpread: 0.04,
+    hipSpread: 0.055,
+    aimSpread: 0.012,
     moveSpeedPenalty: 0.01,
     enemyKnockbackM: 1.8,
   },
@@ -544,12 +527,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 25,
     reloadTimeMs: 1500,
     damage: 16,
-    falloffStartM: 10,
+    falloffStartM: 7,
     falloffMultiplier: 0.6,
-    maxRangeM: 20,
+    maxRangeM: 13,
     bulletSpeedMps: 44,
-    hipSpread: 0.16,
-    aimSpread: 0.06,
+    hipSpread: 0.065,
+    aimSpread: 0.025,
     moveSpeedPenalty: 0.03,
     enemyKnockbackM: 0.5,
   },
@@ -562,12 +545,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     damage: 64,
     pelletCount: 6,
     pelletDamage: 12,
-    falloffStartM: 9,
+    falloffStartM: 6,
     falloffMultiplier: 0.45,
-    maxRangeM: 16,
+    maxRangeM: 11,
     bulletSpeedMps: 46,
-    hipSpread: 0.24,
-    aimSpread: 0.12,
+    hipSpread: 0.14,
+    aimSpread: 0.08,
     moveSpeedPenalty: 0.06,
     enemyKnockbackM: 3.6,
   },
@@ -578,12 +561,12 @@ export const WEAPON_BALLISTICS: Record<string, WeaponBallisticsDef> = {
     magSize: 1,
     reloadTimeMs: 2200,
     damage: 135,
-    falloffStartM: 28,
+    falloffStartM: 18,
     falloffMultiplier: 0.85,
-    maxRangeM: 36,
+    maxRangeM: 24,
     bulletSpeedMps: 38,
-    hipSpread: 0.12,
-    aimSpread: 0.05,
+    hipSpread: 0.06,
+    aimSpread: 0.02,
     moveSpeedPenalty: 0.08,
     enemyKnockbackM: 6.5,
     piercing: true,

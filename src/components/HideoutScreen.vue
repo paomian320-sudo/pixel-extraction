@@ -208,7 +208,11 @@ function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
   modeSelectOpen.value = false;
   squadNotice.value = '';
   if (mp.currentRoom) {
-    squadNotice.value = '独立小图当前支持单人行动，请退出小队房间后部署。';
+    if (!mp.isHost) {
+      squadNotice.value = '等待队长开启位面副本...';
+      return;
+    }
+    mp.startRoom({ mapId: doc.id, timeOfDay });
     return;
   }
   mp.isMultiplayerRaid = false;
@@ -395,21 +399,13 @@ function onDropStashFromShop(e: DragEvent): void {
     const defId = shopDragDefId.value;
     shopDragDefId.value = null;
     hoverGrid.value = null;
-    if (dropPos) {
-      store.buyItem(defId, dropPos.x, dropPos.y);
-    } else {
-      store.buyItem(defId);
-    }
+    store.buyItem(defId, dropPos ?? {});
     return;
   }
   const raw = e.dataTransfer?.getData('text/plain') || '';
   if (raw.startsWith('shop:')) {
     hoverGrid.value = null;
-    if (dropPos) {
-      store.buyItem(raw.slice(5), dropPos.x, dropPos.y);
-    } else {
-      store.buyItem(raw.slice(5));
-    }
+    store.buyItem(raw.slice(5), dropPos ?? {});
     return;
   }
   onDropGrid('stash');
@@ -1121,6 +1117,7 @@ onUnmounted(() => {
                   'drop-ok': hoverSlot === 'weapon' && canDropOnSlot('weapon'),
                   'drop-bad': hoverSlot === 'weapon' && activeDrag && !canDropOnSlot('weapon'),
                   'is-clickable': Boolean(equippedWeapon),
+                  'is-broken': Boolean(store.loadout.weaponDurability && store.loadout.weaponDurability.current <= 0),
                 }"
                 :draggable="Boolean(equippedWeapon)"
                 :title="equippedWeapon ? '单击查看详情 · 双击卸下' : '拖入武器装备'"
@@ -1161,6 +1158,38 @@ onUnmounted(() => {
                     color: AFFIX_TIER_META[getHighestAffixTier(store.loadout.weaponAffixes) ?? 'white'].color,
                   }"
                 >◆{{ store.loadout.weaponAffixes.length }}词条</div>
+                <div
+                  v-if="equippedWeapon && store.loadout.weaponDurability"
+                  style="width:100%;margin-top:3px;display:flex;flex-direction:column;gap:2px;"
+                >
+                  <div style="height:4px;border-radius:2px;background:rgba(0,0,0,0.45);overflow:hidden;">
+                    <div
+                      :style="{
+                        height: '100%',
+                        width: `${Math.max(0, Math.min(100, (store.loadout.weaponDurability.current / Math.max(1, store.loadout.weaponDurability.max)) * 100))}%`,
+                        background:
+                          store.loadout.weaponDurability.current <= 0
+                            ? '#ff4d4f'
+                            : store.loadout.weaponDurability.current / store.loadout.weaponDurability.max <= 0.2
+                            ? '#ff7875'
+                            : '#38e29d',
+                      }"
+                    ></div>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-family:monospace;">
+                    <span :style="{ color: store.loadout.weaponDurability.current <= 0 ? '#ff6b6b' : '#9ab0c4' }">
+                      {{ store.loadout.weaponDurability.current <= 0 ? '损坏(伤=1)' : `${store.loadout.weaponDurability.current}/${store.loadout.weaponDurability.max}` }}
+                    </span>
+                    <button
+                      v-if="store.loadout.weaponDurability.current < store.loadout.weaponDurability.max"
+                      type="button"
+                      style="padding:1px 5px;font-size:10px;border-radius:3px;border:1px solid rgba(255,159,64,0.55);background:rgba(255,159,64,0.16);color:#ffd099;cursor:pointer;"
+                      @click.stop="store.repairEquippedMeleeWeapon()"
+                    >
+                      维修
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1474,6 +1503,7 @@ onUnmounted(() => {
     <ModeSelectModal
       :open="modeSelectOpen"
       :in-squad="Boolean(mp.currentRoom)"
+      :is-host="mp.isHost"
       @close="modeSelectOpen = false"
       @select-tiled="onSelectTiled"
     />
@@ -2253,6 +2283,11 @@ onUnmounted(() => {
 }
 .slot-card.is-clickable {
   cursor: pointer;
+}
+.slot-card.is-broken {
+  border-color: rgba(255, 77, 79, 0.85) !important;
+  background: rgba(255, 77, 79, 0.16) !important;
+  box-shadow: 0 0 12px rgba(255, 77, 79, 0.25);
 }
 .slot-card.is-clickable:hover {
   border-color: #6ab0f3;

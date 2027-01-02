@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vInventoryTouchDrag } from "./inventoryTouchDrag";
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { soundEngine } from '@/audio/soundEngine';
 import ItemDetailCard from '@/components/ItemDetailCard.vue';
@@ -480,6 +481,7 @@ onUnmounted(() => {
 
 <template>
   <div
+    v-inventory-touch-drag
     class="sg-backdrop"
     :class="{ 'is-gear-only': props.gearOnly, 'is-dragging': Boolean(activeDrag) }"
     @click="contextMenu = null"
@@ -1029,4 +1031,7 @@ onUnmounted(() => {
 .ctx-btn:hover { background: #1e2c3a; color: #f3c64f; }
 .ctx-btn.danger { color: #f87171; }
 .ctx-btn.danger:hover { background: rgba(248, 113, 113, 0.14); color: #fca5a5; }
+@media (any-pointer: coarse) {
+  .sg-modal, .sg-modal.is-gear-only { max-width: calc(100vw - 96px); }
+}
 </style>

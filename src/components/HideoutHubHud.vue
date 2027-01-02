@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TouchContextActions from './TouchContextActions.vue';
+import TouchAimStick from './TouchAimStick.vue';
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import ModeSelectModal from '@/components/ModeSelectModal.vue';
 import OperatorRecruitModal from '@/components/OperatorRecruitModal.vue';
@@ -11,7 +13,7 @@ import TraderModal from '@/components/TraderModal.vue';
 import WardrobeModal from '@/components/WardrobeModal.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { useAuthStore } from '@/core/authStore';
-import { eventBus } from '@/core/eventBus';
+import { eventBus, type GameEvents } from '@/core/eventBus';
 import { isFullscreenActive, toggleGameFullscreen } from '@/core/fullscreen';
 import { useGameStore } from '@/core/gameStore';
 import { useMultiplayerStore } from '@/core/multiplayerStore';
@@ -55,16 +57,28 @@ type StationModalId =
 
 const activeModal = ref<StationModalId>(null);
 const escMenuOpen = ref(false);
-const prompt = ref<{ stationId: string; label: string } | null>(null);
-const worldLabels = ref<{
-  id: string;
-  text: string;
-  x: number;
-  y: number;
-  kind: 'prompt' | 'station';
-  active?: boolean;
-  alpha?: number;
-}[]>([]);
+const meleeTestMode = ref(false);
+let lastWheelStepAt = 0;
+
+function toggleMeleeTestMode(): void {
+  if (!auth.isAdmin) return;
+  meleeTestMode.value = !meleeTestMode.value;
+  eventBus.emit('hideout:melee-test', meleeTestMode.value);
+}
+
+function handleGlobalWheel(e: WheelEvent): void {
+  if (!auth.isAdmin || !meleeTestMode.value || activeModal.value || escMenuOpen.value) return;
+  if (Math.abs(e.deltaY) < 2 && Math.abs(e.deltaX) < 2) return;
+  e.preventDefault();
+  const now = performance.now();
+  if (now - lastWheelStepAt < 90) return;
+  lastWheelStepAt = now;
+  const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  eventBus.emit('hideout:melee-test-step', delta > 0 ? 1 : -1);
+}
+const prompt = ref({ interact: '', pickup: '' });
+const worldLabels = ref<GameEvents['hideout:world-labels']>([]);
+const visibleWorldLabels = computed(() => isTouchDevice.value ? worldLabels.value.filter(label => label.kind !== 'prompt' || label.pickupName) : worldLabels.value);
 const toastMsg = ref('');
 let toastTimer: number | null = null;
 const rangeHud = ref({
@@ -86,15 +100,7 @@ function setPaused(paused: boolean): void {
 }
 
 function openStation(stationId: string): void {
-  if (
-    stationId === 'lantern_pick' ||
-    stationId === 'lantern_drop' ||
-    stationId === 'campfire_toggle' ||
-    stationId.startsWith('pickup_')
-  ) {
-    eventBus.emit('touch:action', { type: 'interact' });
-    return;
-  }
+  if (!['gear', 'stash', 'safebox', 'deploy', 'tradeShop', 'trader', 'squad', 'recruit', 'wardrobe'].includes(stationId)) return;
   escMenuOpen.value = false;
   notice.value = '';
   activeModal.value = stationId as StationModalId;
@@ -118,6 +124,16 @@ function toggleEscMenu(): void {
 }
 
 function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
+  if (mp.currentRoom) {
+    if (!mp.isHost) {
+      notice.value = '等待队长开启位面副本...';
+      return;
+    }
+    activeModal.value = null;
+    setPaused(false);
+    mp.startRoom({ mapId: doc.id.replace(/^tiled_/, ''), timeOfDay });
+    return;
+  }
   activeModal.value = null;
   setPaused(false);
   mp.isMultiplayerRaid = false;
@@ -125,7 +141,7 @@ function onSelectTiled(doc: MapDocument, timeOfDay: TimeOfDayId): void {
 }
 
 function toggleMute(): void {
-  soundEngine.muted = !soundEngine.muted;
+  soundEngine.setMuted(!soundEngine.muted);
   muted.value = soundEngine.muted;
 }
 
@@ -134,10 +150,10 @@ async function onToggleFullscreen(): Promise<void> {
   fullscreenActive.value = isFullscreenActive();
 }
 
-// 触控双摇杆状态（王者荣耀式动态随点随出 + 右半区轻点单发/拖动连射）
+// 移动摇杆状态
 const isTouchDevice = ref(
   typeof window !== 'undefined' &&
-    (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
+    (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 || 'ontouchstart' in window)
 );
 const STICK_MAX_R = 44;
 const moveKnob = ref<{ active: boolean; baseX: number; baseY: number; x: number; y: number }>({
@@ -147,28 +163,8 @@ const moveKnob = ref<{ active: boolean; baseX: number; baseY: number; x: number;
   x: 0,
   y: 0,
 });
-const aimKnob = ref<{
-  active: boolean;
-  baseX: number;
-  baseY: number;
-  x: number;
-  y: number;
-  firing: boolean;
-}>({
-  active: false,
-  baseX: 0,
-  baseY: 0,
-  x: 0,
-  y: 0,
-  firing: false,
-});
 let movePointerId: number | null = null;
 let moveCenter = { x: 0, y: 0 };
-let aimPointerId: number | null = null;
-let aimCenter = { x: 0, y: 0 };
-let aimDownAt = 0;
-let aimHasDragged = false;
-let tapPulseTimer: number | null = null;
 
 function onMoveStickDown(e: PointerEvent): void {
   if (movePointerId !== null && movePointerId !== e.pointerId) return;
@@ -224,67 +220,6 @@ function updateMoveStick(clientX: number, clientY: number): void {
   eventBus.emit('touch:move', { x: nx, y: ny, sprint: false });
 }
 
-function onAimStickDown(e: PointerEvent): void {
-  if (aimPointerId !== null && aimPointerId !== e.pointerId) return;
-  const el = e.currentTarget as HTMLElement;
-  try {
-    el.setPointerCapture(e.pointerId);
-  } catch {
-    // ignore
-  }
-  if (tapPulseTimer !== null) {
-    window.clearTimeout(tapPulseTimer);
-    tapPulseTimer = null;
-  }
-  aimPointerId = e.pointerId;
-  aimDownAt = performance.now();
-  aimHasDragged = false;
-  const vw = window.innerWidth || 844;
-  const vh = window.innerHeight || 390;
-  aimCenter = {
-    x: Math.max(vw * 0.56, Math.min(vw - 54, e.clientX)),
-    y: Math.max(100, Math.min(vh - 58, e.clientY)),
-  };
-  updateAimStick(e.clientX, e.clientY);
-}
-function onAimStickMove(e: PointerEvent): void {
-  if (e.pointerId !== aimPointerId) return;
-  updateAimStick(e.clientX, e.clientY);
-}
-function onAimStickUp(e: PointerEvent): void {
-  if (e.pointerId !== aimPointerId) return;
-  aimPointerId = null;
-  const wasQuickTap = !aimHasDragged && performance.now() - aimDownAt < 240;
-  aimKnob.value = { active: false, baseX: 0, baseY: 0, x: 0, y: 0, firing: false };
-  if (wasQuickTap) {
-    eventBus.emit('touch:aim', { angle: null, active: false, firing: true });
-    tapPulseTimer = window.setTimeout(() => {
-      tapPulseTimer = null;
-      eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
-    }, 95);
-  } else {
-    eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
-  }
-}
-function updateAimStick(clientX: number, clientY: number): void {
-  const dx = clientX - aimCenter.x;
-  const dy = clientY - aimCenter.y;
-  const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, STICK_MAX_R);
-  const ang = Math.atan2(dy, dx);
-  const hasAngle = dist > 8;
-  if (hasAngle) aimHasDragged = true;
-  const firing = dist >= 16;
-  aimKnob.value = {
-    active: true,
-    baseX: aimCenter.x,
-    baseY: aimCenter.y,
-    x: dist > 0.001 ? (dx / dist) * clamped : 0,
-    y: dist > 0.001 ? (dy / dist) * clamped : 0,
-    firing,
-  };
-  eventBus.emit('touch:aim', { angle: hasAngle ? ang : null, active: hasAngle, firing });
-}
 
 function handleKeyDown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
@@ -294,7 +229,12 @@ function handleKeyDown(e: KeyboardEvent): void {
   }
   if (e.key === 'Tab') {
     e.preventDefault();
-    if (activeModal.value === 'gear' || activeModal.value === 'stash') {
+    if (
+      activeModal.value === 'gear' ||
+      activeModal.value === 'stash' ||
+      activeModal.value === 'tradeShop' ||
+      activeModal.value === 'trader'
+    ) {
       closeAllModals();
     } else if (!activeModal.value && !escMenuOpen.value) {
       openStation('gear');
@@ -355,6 +295,7 @@ function onGlobalPointerTypeCheck(e: PointerEvent): void {
 }
 
 onMounted(() => {
+  window.addEventListener('wheel', handleGlobalWheel, { passive: false, capture: true });
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('pointerdown', onGlobalPointerTypeCheck, { passive: true });
   loadTickTimer = window.setInterval(() => {
@@ -400,6 +341,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('wheel', handleGlobalWheel, { capture: true });
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('pointerdown', onGlobalPointerTypeCheck);
   if (loadTickTimer !== null) window.clearInterval(loadTickTimer);
@@ -439,14 +381,24 @@ onUnmounted(() => {
 
     <!-- 极简右上入口：个人装备快捷键 + ESC 菜单 -->
     <div class="hub-top-right">
+      <button
+        v-if="auth.isAdmin"
+        type="button"
+        class="hub-btn"
+        :style="meleeTestMode ? 'border-color:#2ee5a3;background:rgba(46,229,163,0.18);color:#7af5c4;' : undefined"
+        title="仅管理员可用：开启后用鼠标滚轮切换全部 51 把近战武器测试"
+        @click="toggleMeleeTestMode"
+      >
+        {{ meleeTestMode ? '近战测试 · 滚轮切' : '测试近战' }}
+      </button>
       <button type="button" class="hub-btn" @click="eventBus.emit('touch:action', { type: 'holster' })">
-        [X] 拔/收枪
+        <span v-if="!isTouchDevice">[X] </span>拔/收枪
       </button>
       <button type="button" class="hub-btn" @click="activeModal === 'gear' || activeModal === 'stash' ? closeAllModals() : openStation('gear')">
-        [TAB] 装备
+        <span v-if="!isTouchDevice">[TAB] </span>装备
       </button>
       <button type="button" class="hub-btn esc-btn" @click="toggleEscMenu">
-        [ESC] 菜单
+        <span v-if="!isTouchDevice">[ESC] </span>菜单
       </button>
     </div>
 
@@ -455,7 +407,7 @@ onUnmounted(() => {
     <!-- 高清 DOM 场景悬浮标签（与底部操作提示同款浏览器矢量字体，无背景色） -->
     <div v-if="!activeModal && !escMenuOpen" class="world-labels-layer">
       <div
-        v-for="lbl in worldLabels"
+        v-for="lbl in visibleWorldLabels"
         :key="lbl.id"
         class="world-label"
         :class="[`is-${lbl.kind}`, { 'is-active': lbl.active }]"
@@ -465,7 +417,7 @@ onUnmounted(() => {
           opacity: lbl.alpha ?? 1,
         }"
       >
-        {{ lbl.text }}
+        {{ isTouchDevice ? (lbl.pickupName ?? lbl.text) : lbl.text }}
       </div>
     </div>
 
@@ -490,7 +442,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 移动端动态双摇杆（左半区隐形随点随出 + 右半区淡显靶心/动态出盘） -->
+    <!-- 移动端动态双摇杆 -->
     <template v-if="isTouchDevice && !activeModal && !escMenuOpen">
       <div
         class="touch-zone touch-zone-left"
@@ -500,6 +452,7 @@ onUnmounted(() => {
         @pointercancel.prevent="onMoveStickUp"
         @lostpointercapture="onMoveStickUp"
       >
+        <div v-if="!moveKnob.active" class="aim-hint-badge move-hint">移动</div>
         <div
           v-if="moveKnob.active"
           class="touch-stick active"
@@ -513,59 +466,15 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div
-        class="touch-zone touch-zone-right"
-        @pointerdown.prevent="onAimStickDown"
-        @pointermove.prevent="onAimStickMove"
-        @pointerup.prevent="onAimStickUp"
-        @pointercancel.prevent="onAimStickUp"
-        @lostpointercapture="onAimStickUp"
-      >
-        <div v-if="!aimKnob.active" class="aim-hint-badge">
-          <span class="aim-hint-icon">⊕</span>
-          <span class="aim-hint-txt">点按/拖动开火</span>
-        </div>
-        <div
-          v-if="aimKnob.active"
-          class="touch-stick touch-stick-right active"
-          :class="{ firing: aimKnob.firing }"
-          :style="{ left: `${aimKnob.baseX}px`, top: `${aimKnob.baseY}px` }"
-        >
-          <div class="stick-ring">
-            <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
-          </div>
-          <div
-            class="touch-knob aim"
-            :style="{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }"
-          />
-        </div>
-      </div>
+      <TouchAimStick />
 
-      <div class="touch-actions">
-        <button
-          v-if="prompt"
-          type="button"
-          class="t-btn interact"
-          @click="openStation(prompt.stationId)"
-        >
-          互动
-        </button>
-        <button
-          type="button"
-          class="t-btn"
-          @click="eventBus.emit('touch:action', { type: 'holster' })"
-        >
-          拔/收枪
-        </button>
-        <button
-          v-if="!rangeHud.usingKnife"
-          type="button"
-          class="t-btn"
-          @click="eventBus.emit('touch:action', { type: 'reload' })"
-        >
-          换弹
-        </button>
-      </div>
+      <TouchContextActions :interact="prompt.interact" :pickup="prompt.pickup" />
+      <button
+        v-if="!rangeHud.usingKnife"
+        type="button"
+        class="touch-reload"
+        @click="eventBus.emit('touch:action', { type: 'reload' })"
+      >换弹</button>
     </template>
 
     <!-- ESC 系统菜单 -->
@@ -623,6 +532,7 @@ onUnmounted(() => {
         v-if="activeModal === 'deploy'"
         :open="activeModal === 'deploy'"
         :in-squad="Boolean(mp.currentRoom)"
+        :is-host="mp.isHost"
         @close="closeAllModals"
         @select-tiled="onSelectTiled"
       />
@@ -995,8 +905,6 @@ onUnmounted(() => {
   justify-content: center;
   pointer-events: none;
 }
-.touch-stick-right { border-color: rgba(248, 113, 113, 0.75); }
-.touch-stick-right.firing { border-color: #ef4444; box-shadow: 0 0 16px rgba(239, 68, 68, 0.5); }
 .aim-hint-badge {
   position: fixed;
   right: max(46px, env(safe-area-inset-right));
@@ -1013,8 +921,7 @@ onUnmounted(() => {
   gap: 2px;
   pointer-events: none;
 }
-.aim-hint-icon { font-size: 20px; color: rgba(248, 113, 113, 0.65); line-height: 1; }
-.aim-hint-txt { font-size: 9px; color: rgba(226, 232, 240, 0.58); font-weight: 700; }
+.move-hint { left: max(36px, env(safe-area-inset-left)); right: auto; color: #e2e8f0; border-color: #38bdf8; }
 .stick-ring {
   position: absolute;
   inset: 0;
@@ -1036,27 +943,18 @@ onUnmounted(() => {
   background: rgba(251, 191, 36, 0.88);
   pointer-events: none;
 }
-.touch-knob.aim {
-  background: rgba(239, 68, 68, 0.88);
-}
-.touch-actions {
+.touch-reload {
   position: fixed;
-  right: max(136px, calc(env(safe-area-inset-right) + 124px));
-  bottom: max(30px, env(safe-area-inset-bottom));
-  display: flex;
-  gap: 10px;
+  right: calc(env(safe-area-inset-right) + 18px);
+  bottom: calc(env(safe-area-inset-bottom) + 110px);
+  width: 56px;
+  height: 44px;
+  border: 1px solid rgba(205, 216, 209, .45);
+  border-radius: 8px;
+  background: rgba(28, 33, 32, .92);
+  color: #f1f4ee;
+  font-size: 12px;
   pointer-events: auto;
   z-index: 35;
 }
-.t-btn {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: rgba(15, 23, 42, 0.78);
-  border: 2px solid rgba(148, 163, 184, 0.45);
-  color: #f8fafc;
-  font-size: 12px;
-  font-weight: 800;
-}
-.t-btn.interact { border-color: #fbbf24; color: #fbbf24; }
 </style>

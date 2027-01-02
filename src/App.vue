@@ -11,12 +11,14 @@ import CatastropheHud from '@/components/CatastropheHud.vue';
 import TitleScreen from '@/components/TitleScreen.vue';
 import { SHOW_DEV_TOOLS } from '@/config/featureFlags';
 import { useAuthStore } from '@/core/authStore';
+import { soundEngine } from '@/audio/soundEngine';
 import { eventBus } from '@/core/eventBus';
 import {
   exitGameFullscreen,
   onFullscreenChange,
 } from '@/core/fullscreen';
 import { resolveCatastropheRaidMap, useGameStore } from '@/core/gameStore';
+import { useMultiplayerStore } from '@/core/multiplayerStore';
 import type { MapDocument, PlaytestOptions } from '@/data/mapCatalog';
 import { createDefaultCatastropheMap } from '@/data/catastrophe';
 import { createPhaserGame } from '@/game/createGame';
@@ -130,6 +132,7 @@ watch(
   () => store.inRaid,
   async (inRaid) => {
     if (inRaid) {
+      soundEngine.stopBgm(600);
       raidLoading.value = true;
       raidReady.value = false;
       raidMapDoc.value = customMapDoc.value;
@@ -145,8 +148,19 @@ watch(
           });
         }
       } else if (!raidMapDoc.value) {
-        // 默认只进入正式「废车拆解场」地图，不再掉进旧版方块荒地兜底图
-        raidMapDoc.value = await loadDefaultScrapyardDoc();
+        const mp = useMultiplayerStore();
+        const targetDef = mp.pendingRaidMapId
+          ? STANDALONE_TILED_MAPS.find((m) => m.id === mp.pendingRaidMapId)
+          : null;
+        if (targetDef) {
+          const loaded = await loadTiledMap(targetDef.url);
+          raidMapDoc.value = buildMapDocumentFromTiled(targetDef, loaded);
+          selectedTimeOfDay.value = (mp.pendingRaidTimeOfDay as TimeOfDayId) || 'evening';
+          mp.pendingRaidMapId = null;
+        } else {
+          // 默认只进入正式「废车拆解场」地图，不再掉进旧版方块荒地兜底图
+          raidMapDoc.value = await loadDefaultScrapyardDoc();
+        }
         customMapDoc.value = raidMapDoc.value;
       }
       await nextTick();
@@ -166,6 +180,7 @@ watch(
         );
       }
     } else {
+      soundEngine.playBgm('/assets/bgm/hideout_dusk.wav', 0.3);
       customMapDoc.value = null;
       raidMapDoc.value = null;
       playtestOpts.value = null;
@@ -217,9 +232,13 @@ onMounted(() => {
       if (hideoutGameInstance) hideoutGameInstance.scale.refresh();
     });
   });
+  if (!store.inRaid) {
+    soundEngine.playBgm('/assets/bgm/hideout_dusk.wav', 0.3);
+  }
 });
 
 onUnmounted(() => {
+  soundEngine.stopBgm(0);
   window.removeEventListener('beforeunload', handleBeforeUnload);
   unbindTab();
   unbindReady();

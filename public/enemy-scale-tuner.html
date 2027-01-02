@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>无限地牢 // 怪物与主角体型对比调节器</title>
+  <style>
+    :root {
+      --bg: #0c1118;
+      --panel: #131b26;
+      --panel2: #182230;
+      --border: #253347;
+      --text: #e6eef8;
+      --muted: #8ea1b8;
+      --accent: #f5b942;
+      --green: #3ddc97;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px 22px 72px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(12, 17, 24, 0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title h1 { margin: 0; font-size: 18px; color: var(--accent); }
+    .title p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #14181f;
+      font-weight: 700;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .name { font-size: 14px; font-weight: 700; color: var(--text); }
+    .role {
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--panel2);
+      color: var(--muted);
+    }
+    .role.boss { color: #ff6b6b; border-color: rgba(255, 107, 107, 0.5); }
+    .role.elite { color: #f5b942; border-color: rgba(245, 185, 66, 0.5); }
+    .stage {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 360 / 200;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: linear-gradient(180deg, #1a2821 0%, #24382c 78%, #2c4636 78%, #23372b 100%);
+      image-rendering: pixelated;
+      display: block;
+    }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    .scale-val { font-family: ui-monospace, monospace; font-weight: 700; color: var(--accent); min-width: 46px; text-align: right; }
+    .meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1a2838;
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <h1>怪物与主角体型对比调节器（1:1 游戏内像素比例）</h1>
+      <p>左侧固定为主角（<code>stand_scout_1.png</code>，1.0× 游戏原比例），右侧为怪物第 0 帧，脚底严格对齐同一水平线</p>
+    </div>
+    <div class="toolbar">
+      <button class="btn" id="btnCurrent">恢复当前值</button>
+      <button class="btn" id="btnRecommend">预设：推荐放大版 ⭐</button>
+      <button class="btn" id="btnAll14">全部设 1.4×</button>
+      <button class="btn" id="btnAll16">全部设 1.6×</button>
+      <button class="btn btn-primary" id="btnExport">导出 JSON 并复制</button>
+    </div>
+  </header>
+
+  <div class="grid" id="grid"></div>
+  <div class="toast" id="toast">已复制缩放配置 JSON 到剪贴板</div>
+
+  <script>
+    const PLAYER_SRC = '/assets/characters/limezu/stand_scout_1.png';
+    const BESTIARY_BASE = '/assets/sprites/bestiary/';
+
+    const MONSTERS = [
+      { id: 'bestiary_swamp_slime',       file: 'Swamp Slime.png',       label: '沼泽史莱姆', role: 'ranged', cur: 1.00, rec: 1.45 },
+      { id: 'bestiary_giant_spider',      file: 'Giant Spider.png',      label: '巨型森林蛛', role: 'normal', cur: 1.00, rec: 1.50 },
+      { id: 'bestiary_forest_wolf',       file: 'Forest Wolf.png',       label: '林地野狼',   role: 'normal', cur: 1.00, rec: 1.45 },
+      { id: 'bestiary_goblin_spearman',   file: 'Goblin Spearman.png',   label: '哥布林矛兵', role: 'normal', cur: 1.00, rec: 1.35 },
+      { id: 'bestiary_skeleton_archer',   file: 'Skeleton Archer.png',   label: '骷髅弓箭手', role: 'ranged', cur: 1.00, rec: 1.40 },
+      { id: 'bestiary_skeleton_warrior',  file: 'Skeleton Warrior.png',  label: '骷髅战士',   role: 'normal', cur: 1.00, rec: 1.45 },
+      { id: 'bestiary_bandit',            file: 'Bandit.png',            label: '荒野土匪',   role: 'normal', cur: 1.00, rec: 1.40 },
+      { id: 'bestiary_ice_wraith',        file: 'Ice Wraith.png',        label: '冰霜怨灵',   role: 'ranged', cur: 1.00, rec: 1.45 },
+      { id: 'bestiary_bog_zombie',        file: 'Bog Zombie.png',        label: '沼泽丧尸',   role: 'normal', cur: 1.00, rec: 1.45 },
+      { id: 'bestiary_corrupted_stag',    file: 'Corrupted Stag.png',    label: '腐蚀之鹿',   role: 'elite',  cur: 1.12, rec: 1.70 },
+      { id: 'bestiary_barrow_knight',     file: 'Barrow Knight.png',     label: '荒冢骑士',   role: 'boss',   cur: 1.18, rec: 1.85 },
+      { id: 'bestiary_rotting_king',      file: 'The Rotting King.png',  label: '腐朽之王',   role: 'boss',   cur: 1.24, rec: 2.00 },
+    ];
+
+    const STORAGE_KEY = 'enemy_scale_tuner_v1';
+    const scales = loadScales();
+    function loadScales() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return { ...defaultMap('cur'), ...JSON.parse(raw) };
+      } catch {}
+      return defaultMap('rec');
+    }
+    function defaultMap(field) {
+      const m = {};
+      for (const mon of MONSTERS) m[mon.id] = mon[field];
+      return m;
+    }
+    function saveScales() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(scales)); } catch {}
+    }
+
+    const imgCache = new Map();
+    function loadImg(src) {
+      if (imgCache.has(src)) return imgCache.get(src);
+      const p = new Promise((resolve) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => resolve(null);
+        im.src = src;
+      });
+      imgCache.set(src, p);
+      return p;
+    }
+
+    const ROLE_LABEL = { normal: '普通', ranged: '远程', elite: '精英', boss: 'BOSS' };
+    const canvases = new Map();
+
+    async function drawPair(mon) {
+      const canvas = canvases.get(mon.id);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.imageSmoothingEnabled = false;
+
+      const GROUND_Y = 156;
+      const ZOOM = 1.65; // uniform display zoom for both player and monster
+
+      // Subtle dashed baseline & shadows
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(12, GROUND_Y);
+      ctx.lineTo(W - 12, GROUND_Y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Player shadow & sprite (left, exact in-game ~48px LimeZu height)
+      const pImg = await loadImg(PLAYER_SRC);
+      const px = 94;
+      ctx.fillStyle = 'rgba(0,0,0,0.30)';
+      ctx.beginPath(); ctx.ellipse(px, GROUND_Y, 16 * ZOOM, 5 * ZOOM, 0, 0, Math.PI * 2); ctx.fill();
+      if (pImg) {
+        const pw = 48 * ZOOM;
+        const ph = 48 * ZOOM;
+        ctx.drawImage(pImg, px - pw / 2, GROUND_Y - ph, pw, ph);
+      }
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('主角 (游戏 1.0×)', px, GROUND_Y + 22);
+
+      // Monster shadow & sprite (right, exact pivot y=54 of 80x64)
+      const mImg = await loadImg(BESTIARY_BASE + mon.file);
+      const mx = 248;
+      const s = scales[mon.id] ?? mon.cur;
+      ctx.fillStyle = 'rgba(0,0,0,0.30)';
+      ctx.beginPath(); ctx.ellipse(mx, GROUND_Y, 15 * s * ZOOM, 5 * s * ZOOM, 0, 0, Math.PI * 2); ctx.fill();
+      if (mImg) {
+        const mw = 80 * s * ZOOM;
+        const mh = 64 * s * ZOOM;
+        const originX = 32 / 80;
+        const originY = 54 / 64;
+        ctx.drawImage(mImg, 0, 0, 80, 64, mx - mw * originX, GROUND_Y - mh * originY, mw, mh);
+      }
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${mon.label} (${s.toFixed(2)}×)`, mx, GROUND_Y + 22);
+    }
+
+    function render() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      canvases.clear();
+      for (const mon of MONSTERS) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const s = scales[mon.id] ?? mon.cur;
+        card.innerHTML = `
+          <div class="card-head">
+            <span class="name">${mon.label}</span>
+            <span class="role ${mon.role}">${ROLE_LABEL[mon.role] || mon.role}</span>
+          </div>
+          <canvas class="stage" width="360" height="200"></canvas>
+          <div class="slider-row">
+            <span>缩放</span>
+            <input type="range" min="0.8" max="2.6" step="0.05" value="${s}" />
+            <span class="scale-val">${s.toFixed(2)}×</span>
+          </div>
+          <div class="meta">
+            <span>${mon.id}</span>
+            <span>当前: ${mon.cur.toFixed(2)}× · 推荐: ${mon.rec.toFixed(2)}×</span>
+          </div>
+        `;
+        const canvas = card.querySelector('canvas');
+        canvases.set(mon.id, canvas);
+        const input = card.querySelector('input');
+        const val = card.querySelector('.scale-val');
+        input.addEventListener('input', () => {
+          scales[mon.id] = Number(input.value);
+          val.textContent = scales[mon.id].toFixed(2) + '×';
+          saveScales();
+          drawPair(mon);
+        });
+        grid.appendChild(card);
+        drawPair(mon);
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => (t.style.display = 'none'), 2200);
+    }
+
+    document.getElementById('btnCurrent').onclick = () => {
+      Object.assign(scales, defaultMap('cur')); saveScales(); render();
+    };
+    document.getElementById('btnRecommend').onclick = () => {
+      Object.assign(scales, defaultMap('rec')); saveScales(); render();
+    };
+    document.getElementById('btnAll14').onclick = () => {
+      for (const mon of MONSTERS) scales[mon.id] = 1.4; saveScales(); render();
+    };
+    document.getElementById('btnAll16').onclick = () => {
+      for (const mon of MONSTERS) scales[mon.id] = 1.6; saveScales(); render();
+    };
+    document.getElementById('btnExport').onclick = async () => {
+      const json = JSON.stringify(scales, null, 2);
+      try {
+        await navigator.clipboard.writeText(json);
+        showToast('已复制 12 种怪物缩放配置 JSON');
+      } catch {
+        prompt('复制以下 JSON：', json);
+      }
+    };
+
+    render();
+  </script>
+</body>
+</html>

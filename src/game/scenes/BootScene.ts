@@ -1,4 +1,5 @@
 import { BESTIARY_ENEMIES, BESTIARY_FRAME_H, BESTIARY_FRAME_W } from '@/data/bestiaryEnemies';
+import { getMeleeTexturePath, MELEE_WEAPON_SPECS } from '@/data/meleeWeapons';
 import { MODERN_EXTERIORS_GROUND_TILES } from '@/data/modernExteriors';
 import Phaser from 'phaser';
 import { ITEM_CATALOG } from '@/data/items';
@@ -75,6 +76,13 @@ export class BootScene extends Phaser.Scene {
     this.load.image('weapon_spas12', '/assets/weapons/weapon_spas12.png');
     this.load.image('weapon_m79', '/assets/weapons/weapon_m79.png');
     this.load.image('weapon_knife', '/assets/weapons/weapon_knife.png');
+    this.load.image('weapon_fire_axe', '/assets/weapons/weapon_fire_axe.png');
+    this.load.image('weapon_cleaver', '/assets/weapons/weapon_cleaver.png');
+    this.load.image('weapon_bottle', '/assets/weapons/weapon_bottle.png');
+    for (const spec of MELEE_WEAPON_SPECS) {
+      if (spec.id === 'weapon_bottle' || spec.id === 'weapon_cleaver' || spec.id === 'weapon_fire_axe') continue;
+      this.load.image(spec.id, getMeleeTexturePath(spec));
+    }
 
     // Modern Exteriors base ground tiles (old tiles removed)
     for (const tile of MODERN_EXTERIORS_GROUND_TILES) {

@@ -46,6 +46,12 @@ export interface WeaponAffixInstance {
   value: number;
 }
 
+export interface MeleeDurabilityState {
+  current: number;
+  max: number;
+  initialMax: number;
+}
+
 export interface EquipmentLoadout {
   head: string | null;
   body: string | null;
@@ -57,6 +63,8 @@ export interface EquipmentLoadout {
   weaponUpgrade?: WeaponUpgradeState | null;
   /** 当前装备主武器个体的随机词条列表 */
   weaponAffixes?: WeaponAffixInstance[] | null;
+  /** 当前装备近战武器耐久状态 */
+  weaponDurability?: MeleeDurabilityState | null;
   /** 当前装备头盔个体的随机词条列表 */
   headAffixes?: WeaponAffixInstance[] | null;
   /** 当前装备防弹衣个体的随机词条列表 */
@@ -122,6 +130,10 @@ export interface WeaponStats {
   pellets?: number;
   range: number;
   ballisticsKey?: string;
+  /** 近战常规耐久上限（不填则视为无耐久） */
+  meleeMaxDurability?: number;
+  /** 是否为一次性可堆叠近战武器（如碎酒瓶） */
+  disposable?: boolean;
 }
 
 export interface ItemDefinition {
@@ -213,6 +225,7 @@ export interface HudSnapshot {
   magSize: number;
   reserveAmmo: number;
   isReloading: boolean;
+  portalAction?: string;
   interactPrompt: string | null;
   extractProgress: number;
   isExtracting: boolean;

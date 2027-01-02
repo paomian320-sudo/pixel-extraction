@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   ECONOMY_AND_STORAGE_CONFIG,
   WEAPON_AFFIX_CONFIG,
@@ -7,8 +7,10 @@ import {
 } from '@/config/gameConfig';
 import { createArmorState, type ArmorState, type GearTier } from '@/data/armor';
 import { getItemDef } from '@/data/items';
+import { isUnrepairableThrowable } from '@/data/meleeWeapons';
 import { getOperatorDef } from '@/data/operators';
 import { createDefaultCatastropheMap } from '@/data/catastrophe';
+import { loadSavedWardrobe, saveWardrobe, type WardrobeSelection } from '@/data/wardrobe';
 import type { MapDocument } from '@/data/mapCatalog';
 import { importMapJson, loadSavedMaps } from '@/game/map/tiledAdapter';
 import {
@@ -74,6 +76,11 @@ export function resolveCatastropheRaidMap(mapId?: string, playtestMap?: MapDocum
   return importMapJson(candidate);
 }
 
+import {
+  applyMeleeDurabilityWear,
+  createMeleeDurability,
+  previewMeleeRepair,
+} from '@/data/meleeDurability';
 import { publications, recordGoal, type Journal } from '@/data/missions';
 
 export interface SavedProfile {
@@ -86,6 +93,7 @@ export interface SavedProfile {
   backpackItems: InventoryItem[];
   unlockedOperators?: string[];
   selectedOperatorId?: string;
+  wardrobe?: WardrobeSelection;
   operatorUpgrades?: Record<string, OperatorSkillLevels>;
   activeRaid?: boolean;
   missionJournal?: Journal;
@@ -304,6 +312,7 @@ export const useGameStore = defineStore('game', () => {
       ? initial.selectedOperatorId
       : 'default'
   );
+  const wardrobe = ref<WardrobeSelection>(initial.wardrobe ?? loadSavedWardrobe());
   const activeOperatorDef = computed(() => getOperatorDef(selectedOperatorId.value));
   const operatorUpgrades = ref<Record<string, OperatorSkillLevels>>(
     initial.operatorUpgrades && typeof initial.operatorUpgrades === 'object'
@@ -487,6 +496,7 @@ export const useGameStore = defineStore('game', () => {
     showcase: showcase.value,
       unlockedOperators: unlockedOperators.value,
       selectedOperatorId: selectedOperatorId.value,
+      wardrobe: wardrobe.value,
       operatorUpgrades: operatorUpgrades.value,
       activeRaid: activeRaid.value,
     };
@@ -529,6 +539,15 @@ export const useGameStore = defineStore('game', () => {
       norm.selectedOperatorId && unlockedOperators.value.includes(norm.selectedOperatorId)
         ? norm.selectedOperatorId
         : 'default';
+    if (norm.wardrobe) {
+      const nextW: WardrobeSelection = {
+        ...norm.wardrobe,
+        accessories: Array.isArray(norm.wardrobe.accessories) ? [...norm.wardrobe.accessories] : [],
+      };
+      wardrobe.value = nextW;
+      saveWardrobe(nextW);
+      eventBus.emit('hideout:wardrobe-updated', nextW);
+    }
     operatorUpgrades.value =
       norm.operatorUpgrades && typeof norm.operatorUpgrades === 'object'
         ? { ...norm.operatorUpgrades }
@@ -961,6 +980,42 @@ function addItemToGrid(
     return false;
   }
 
+  function loadoutWithItem(item: InventoryItem, slot: EquipSlot): EquipmentLoadout {
+    const def = getItemDef(item.defId);
+    const nextLoadout: EquipmentLoadout = { ...loadout.value, [slot]: item.defId };
+    if (slot === 'head' && def.armorLevel) {
+      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
+      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      if (aff && item.maxDurability === undefined) {
+        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
+        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
+        baseState.maxDurability = scaled;
+        baseState.currentDurability = scaled;
+      }
+      nextLoadout.headArmor = baseState;
+      nextLoadout.headAffixes = aff;
+    } else if (slot === 'body' && def.armorLevel) {
+      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
+      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
+      if (aff && item.maxDurability === undefined) {
+        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
+        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
+        baseState.maxDurability = scaled;
+        baseState.currentDurability = scaled;
+      }
+      nextLoadout.bodyArmor = baseState;
+      nextLoadout.bodyAffixes = aff;
+    } else if (slot === 'weapon') {
+      nextLoadout.weaponUpgrade = item.weaponUpgrade
+        ? normalizeWeaponUpgrade(item.weaponUpgrade)
+        : null;
+      nextLoadout.weaponAffixes = item.weaponAffixes?.length
+        ? normalizeWeaponAffixes(item.weaponAffixes)
+        : null;
+    }
+    return nextLoadout;
+  }
+
   function equipItemFromContainer(
     source: GridContainerKind,
     uid: string,
@@ -993,47 +1048,30 @@ function addItemToGrid(
           ? loadout.value.bodyAffixes ?? null
           : null;
 
-    const nextLoadout: EquipmentLoadout = { ...loadout.value, [slot]: item.defId };
-    if (slot === 'head' && def.armorLevel) {
-      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
-      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
-      if (aff && item.maxDurability === undefined) {
-        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
-        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
-        baseState.maxDurability = scaled;
-        baseState.currentDurability = scaled;
-      }
-      nextLoadout.headArmor = baseState;
-      nextLoadout.headAffixes = aff;
-    } else if (slot === 'body' && def.armorLevel) {
-      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
-      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
-      if (aff && item.maxDurability === undefined) {
-        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
-        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
-        baseState.maxDurability = scaled;
-        baseState.currentDurability = scaled;
-      }
-      nextLoadout.bodyArmor = baseState;
-      nextLoadout.bodyAffixes = aff;
-    } else if (slot === 'weapon') {
-      nextLoadout.weaponUpgrade = item.weaponUpgrade
-        ? normalizeWeaponUpgrade(item.weaponUpgrade)
-        : null;
-      nextLoadout.weaponAffixes = item.weaponAffixes?.length
-        ? normalizeWeaponAffixes(item.weaponAffixes)
-        : null;
-    }
+    const nextLoadout = loadoutWithItem(item, slot);
 
     // 先从源容器移除待穿戴物品，再处理旧装备放回，若放回失败则回滚，杜绝丢失或复制
     const [removedItem] = src.list.splice(idx, 1);
 
     if (prevId) {
       let targetList: InventoryItem[] | null = null;
-      if (!inRaid.value && addItemToGrid(stash.value, stashCols.value, stashRows.value, prevId, 1)) {
-        targetList = stash.value;
+      let movedToStashFallback = false;
+      // 优先原位互换回源容器（如口袋→武器槽，旧武器直接回到刚才的口袋格子）
+      if (
+        removedItem.gridX !== undefined &&
+        removedItem.gridY !== undefined &&
+        addItemToGrid(src.list, src.cols, src.rows, prevId, 1, removedItem.gridX, removedItem.gridY)
+      ) {
+        targetList = src.list;
       } else if (addItemToGrid(src.list, src.cols, src.rows, prevId, 1)) {
         targetList = src.list;
+      } else if (
+        !inRaid.value &&
+        source !== 'stash' &&
+        addItemToGrid(stash.value, stashCols.value, stashRows.value, prevId, 1)
+      ) {
+        targetList = stash.value;
+        movedToStashFallback = true;
       } else if (inRaid.value && source !== 'pocket' && addItemToGrid(pockets.value, pocketCols.value, pocketRows.value, prevId, 1)) {
         targetList = pockets.value;
       } else if (
@@ -1049,6 +1087,9 @@ function addItemToGrid(
         // 回滚：空间不足无法完成替换
         src.list.splice(idx, 0, removedItem);
         return false;
+      }
+      if (movedToStashFallback) {
+        eventBus.emit('hideout:toast', '原装备已自动放回仓库');
       }
       const added = targetList[targetList.length - 1];
       if (prevArmorState && added && added.defId === prevId) {
@@ -1095,6 +1136,27 @@ function addItemToGrid(
     return true;
   }
 
+  let pocketWeaponCursor = -1;
+
+  /** 滚轮按顺序循环切换口袋中的所有武器（优先原位互换，保留改装/词条；若口袋无武器则返回 false） */
+  function cyclePocketWeapon(dir: 1 | -1): boolean {
+    const candidates = pockets.value
+      .filter((i) => getItemDef(i.defId).equipSlot === 'weapon')
+      .sort((a, b) => ((a.gridY ?? 0) * 100 + (a.gridX ?? 0)) - ((b.gridY ?? 0) * 100 + (b.gridX ?? 0)));
+    if (candidates.length === 0) return false;
+    if (candidates.length === 1) {
+      pocketWeaponCursor = 0;
+      return equipItemFromContainer('pocket', candidates[0].uid, 'weapon');
+    }
+    if (pocketWeaponCursor < 0 || pocketWeaponCursor >= candidates.length) {
+      pocketWeaponCursor = dir >= 0 ? 0 : candidates.length - 1;
+    } else {
+      pocketWeaponCursor = (pocketWeaponCursor + dir + candidates.length) % candidates.length;
+    }
+    const chosen = candidates[pocketWeaponCursor];
+    return equipItemFromContainer('pocket', chosen.uid, 'weapon');
+  }
+
   function equipFromLootContainer(uid: string, targetSlot?: EquipSlot): boolean {
     if (!activeContainer.value) return false;
     const idx = activeContainer.value.items.findIndex((i) => i.uid === uid);
@@ -1124,37 +1186,7 @@ function addItemToGrid(
           ? loadout.value.bodyAffixes ?? null
           : null;
 
-    const nextLoadout: EquipmentLoadout = { ...loadout.value, [slot]: item.defId };
-    if (slot === 'head' && def.armorLevel) {
-      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
-      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
-      if (aff && item.maxDurability === undefined) {
-        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
-        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
-        baseState.maxDurability = scaled;
-        baseState.currentDurability = scaled;
-      }
-      nextLoadout.headArmor = baseState;
-      nextLoadout.headAffixes = aff;
-    } else if (slot === 'body' && def.armorLevel) {
-      const aff = item.armorAffixes?.length ? normalizeArmorAffixes(item.armorAffixes) : null;
-      const baseState = createArmorState(def.armorLevel, item.durability, item.maxDurability);
-      if (aff && item.maxDurability === undefined) {
-        const mult = aggregateArmorAffixes(aff).maxDurabilityMult;
-        const scaled = Math.max(10, Math.round(baseState.maxDurability * mult));
-        baseState.maxDurability = scaled;
-        baseState.currentDurability = scaled;
-      }
-      nextLoadout.bodyArmor = baseState;
-      nextLoadout.bodyAffixes = aff;
-    } else if (slot === 'weapon') {
-      nextLoadout.weaponUpgrade = item.weaponUpgrade
-        ? normalizeWeaponUpgrade(item.weaponUpgrade)
-        : null;
-      nextLoadout.weaponAffixes = item.weaponAffixes?.length
-        ? normalizeWeaponAffixes(item.weaponAffixes)
-        : null;
-    }
+    const nextLoadout = loadoutWithItem(item, slot);
 
     const [removedItem] = activeContainer.value.items.splice(idx, 1);
 
@@ -1687,43 +1719,81 @@ function addItemToGrid(
     return { ok: true, message: `已重随 ${rolled.length} 条武器词条` };
   }
 
-  function buyItem(defId: string, preferredX?: number, preferredY?: number): boolean {
+  function buyItem(defId: string, stashDrop?: { x?: number; y?: number }): string {
     const def = getItemDef(defId);
-    if (roubles.value < def.baseValue) return false;
-    const qty = def.category === 'ammo' ? 30 : def.category === 'repair' ? (def.repairStock ?? 60) : 1;
-    if (
-      !addItemToGrid(
-        stash.value,
-        stashCols.value,
-        stashRows.value,
-        defId,
-        qty,
-        preferredX,
-        preferredY
-      )
-    ) {
-      return false;
-    }
+    if (roubles.value < def.baseValue) return '金币不足';
+    const quantity = def.category === 'ammo' ? 100 : def.category === 'repair' ? (def.repairStock ?? 60) : 1;
+    const item: InventoryItem = { uid: makeUid(), defId, quantity };
     if (!WEAPON_AFFIX_CONFIG.shopWeaponsClean && def.category === 'weapon') {
-      const added = stash.value[stash.value.length - 1];
-      if (added) {
-        added.weaponAffixes = rollWeaponAffixes({
-          countRange: WEAPON_AFFIX_CONFIG.lootAffixCountRange,
-          mechanismChance: WEAPON_AFFIX_CONFIG.lootMechanismChance,
-          negativeChance: WEAPON_AFFIX_CONFIG.lootNegativeChance,
-          tierWeights: WEAPON_AFFIX_CONFIG.tierWeights,
-        });
-      }
+      item.weaponAffixes = rollWeaponAffixes({
+        countRange: WEAPON_AFFIX_CONFIG.lootAffixCountRange,
+        mechanismChance: WEAPON_AFFIX_CONFIG.lootMechanismChance,
+        negativeChance: WEAPON_AFFIX_CONFIG.lootNegativeChance,
+        tierWeights: WEAPON_AFFIX_CONFIG.tierWeights,
+      });
     } else if (def.category === 'gear' && (def.equipSlot === 'head' || def.equipSlot === 'body')) {
-      const added = stash.value[stash.value.length - 1];
-      if (added) {
-        const aff = rollArmorAffixes(def.equipSlot);
-        if (aff.length > 0) added.armorAffixes = aff;
-      }
+      item.armorAffixes = rollArmorAffixes(def.equipSlot);
     }
+
+    let remaining = quantity;
+    const deliveries: string[] = [];
+    const commit: (() => void)[] = [];
+    const order = stashDrop ? ['stash'] as const : ['pocket', 'bag', 'safe', 'stash'] as const;
+    const labels = { pocket: '口袋', bag: '背包', safe: '安全箱', stash: '仓库' };
+    for (const kind of order) {
+      if (kind === 'stash' && !stashDrop && def.equipSlot && !loadout.value[def.equipSlot]) {
+        loadout.value = loadoutWithItem(item, def.equipSlot);
+        deliveries.push('已装备');
+        remaining = 0;
+        break;
+      }
+      const { list, cols, rows } = getContainerMeta(kind);
+      if (cols <= 0 || rows <= 0) continue;
+      const before = remaining;
+      // 先规划整笔交易，避免空间不足时留下部分弹药或扣款。
+      if (stashDrop?.x === undefined && def.maxStack > 1) {
+        for (const stack of list) {
+          if (stack.defId !== defId || stack.quantity >= def.maxStack) continue;
+          const take = Math.min(remaining, def.maxStack - stack.quantity);
+          commit.push(() => { stack.quantity += take; });
+          remaining -= take;
+          if (!remaining) break;
+        }
+      }
+      const grid = [...list];
+      while (remaining > 0) {
+        let rotated = false;
+        let cell;
+        if (stashDrop?.x !== undefined && stashDrop.y !== undefined) {
+          const { x, y } = stashDrop;
+          if (!canPlaceInGrid(grid, cols, rows, defId, x, y, false)) break;
+          cell = { x, y };
+        } else {
+          cell = findFreeCellInGrid(grid, cols, rows, defId);
+          if (!cell && def.gridW !== def.gridH) {
+            rotated = true;
+            cell = findFreeCellInGrid(grid, cols, rows, defId, true);
+          }
+        }
+        if (!cell) break;
+        const take = Math.min(remaining, Math.max(1, def.maxStack));
+        const placed = { ...item, uid: makeUid(), quantity: take, gridX: cell.x, gridY: cell.y, rotated };
+        grid.push(placed);
+        commit.push(() => { list.push(placed); });
+        remaining -= take;
+      }
+      if (remaining < before) {
+        const amount = before - remaining;
+        deliveries.push(labels[kind] + (def.category === 'ammo' ? ' ' + amount + ' 发' : ''));
+      }
+      if (!remaining) break;
+    }
+    if (remaining) return '空间不足，购买失败';
+    for (const apply of commit) apply();
     roubles.value -= def.baseValue;
     saveProfile();
-    return true;
+    if (deliveries[0] === '已装备') return def.shortName + '已装备';
+    return def.shortName + '已送到' + deliveries.join('、');
   }
 
   function consumeReserveAmmo(needed: number): number {
@@ -2269,9 +2339,67 @@ function addItemToGrid(
     }
   });
 
+  function ensureEquippedMeleeDurability(): void {
+    const wid = loadout.value.weapon;
+    if (!wid) {
+      loadout.value.weaponDurability = null;
+      return;
+    }
+    const maxD = getItemDef(wid).weaponStats?.meleeMaxDurability;
+    if (!maxD) {
+      loadout.value.weaponDurability = null;
+      return;
+    }
+    if (!loadout.value.weaponDurability || loadout.value.weaponDurability.initialMax !== maxD) {
+      loadout.value.weaponDurability = createMeleeDurability(maxD);
+    }
+  }
+
+  function wearEquippedMeleeWeapon(amount = 1, chance = 0.9): { worn: boolean; broke: boolean } {
+    ensureEquippedMeleeDurability();
+    const cur = loadout.value.weaponDurability;
+    if (!cur) return { worn: false, broke: false };
+    const res = applyMeleeDurabilityWear(cur, amount, chance);
+    if (res.worn) {
+      loadout.value.weaponDurability = res.state;
+      saveProfile();
+    }
+    return { worn: res.worn, broke: res.broke };
+  }
+
+  function repairEquippedMeleeWeapon(): { ok: boolean; message: string } {
+    if (isUnrepairableThrowable(loadout.value.weapon)) {
+      return { ok: false, message: '投掷物无法维修，碎了就是碎了' };
+    }
+    ensureEquippedMeleeDurability();
+    const cur = loadout.value.weaponDurability;
+    if (!cur) return { ok: false, message: '当前武器无需维修' };
+    const pv = previewMeleeRepair(cur);
+    if (!pv.canRepair) return { ok: false, message: '当前武器耐久已满' };
+    if (roubles.value < pv.cost) return { ok: false, message: `金币不足（需要 ${pv.cost.toLocaleString()}）` };
+    roubles.value -= pv.cost;
+    loadout.value.weaponDurability = pv.next;
+    saveProfile();
+    return {
+      ok: true,
+      message: `维修完成！耐久上限 ${cur.max} → ${pv.next.max}（损耗 -${pv.maxReducedBy}）`,
+    };
+  }
+
+  watch(
+    () => loadout.value.weapon,
+    () => {
+      ensureEquippedMeleeDurability();
+    },
+    { immediate: true }
+  );
+
   return {
     roubles,
     loadout,
+    ensureEquippedMeleeDurability,
+    wearEquippedMeleeWeapon,
+    repairEquippedMeleeWeapon,
     activeWeaponId,
     totalArmorBonus,
     totalMaxArmorBonus,
@@ -2300,6 +2428,17 @@ function addItemToGrid(
         showcase,
     unlockedOperators,
     selectedOperatorId,
+    wardrobe,
+    setWardrobe: (next: WardrobeSelection): void => {
+      const copy: WardrobeSelection = {
+        ...next,
+        accessories: Array.isArray(next.accessories) ? [...next.accessories] : [],
+      };
+      wardrobe.value = copy;
+      saveWardrobe(copy);
+      eventBus.emit('hideout:wardrobe-updated', copy);
+      saveProfile();
+    },
     activeOperatorDef,
     operatorUpgrades,
     getOperatorSkillLevels,
@@ -2380,6 +2519,7 @@ function addItemToGrid(
     useBackpackItem: useCarriedItem,
     dropBackpackItem: dropCarriedItem,
     dropEquippedSlot,
+    cyclePocketWeapon,
     closeInventory,
     exitToHideout,
     loadFromCloud,

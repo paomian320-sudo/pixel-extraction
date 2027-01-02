@@ -63,3 +63,20 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: var(--shd-orange);
 }
+
+:is(.modal-backdrop, .sg-backdrop).touch-inventory-dragging::after {
+  content: '拖到框外松手丢弃';
+  position: fixed;
+  right: max(6px, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  padding: 8px 4px;
+  border-radius: 4px;
+  background: #292023;
+  color: #ffcfbf;
+  font-size: 12px;
+  pointer-events: none;
+}
+.touch-drag-source { opacity: 0.55; outline: 2px solid #eab65c; }
+:is(.sg-backdrop, .modal-backdrop, .gear-view) [draggable="true"] { -webkit-touch-callout: none; }

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>近战武器全 50 把创意设计表 · 普攻 & 重击</title>
+  <style>
+    :root {
+      --bg: #0c1117;
+      --card: #141c25;
+      --card-2: #19232f;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #e6eef5;
+      --muted: #8ea0b3;
+      --accent: #ff9f40;
+      --green: #38e29d;
+      --blue: #5cb8ff;
+      --red: #ff6b6b;
+      --purple: #b78aff;
+      --gold: #f3c64f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1480px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 4px; font-size: 21px; color: var(--accent); }
+    .sub { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .toolbar {
+      position: sticky;
+      top: 10px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      background: rgba(20, 28, 37, 0.96);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+    }
+    button {
+      background: #1d2734;
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: #fff; }
+    button.active {
+      background: rgba(255, 159, 64, 0.18);
+      border-color: var(--accent);
+      color: #ffd099;
+      font-weight: 700;
+    }
+    button.primary {
+      background: rgba(56, 226, 157, 0.16);
+      border-color: rgba(56, 226, 157, 0.55);
+      color: #6df0b8;
+      font-weight: 700;
+    }
+    input.search {
+      background: #0e141c;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      min-width: 190px;
+    }
+    input.search:focus { outline: none; border-color: var(--accent); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card.enabled {
+      border-color: rgba(56, 226, 157, 0.55);
+      background: linear-gradient(180deg, #13221d, #141c25);
+    }
+    .card-top {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .img-box {
+      width: 96px;
+      height: 52px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      background: #0d131a;
+      border: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .img-box img {
+      max-width: 88px;
+      max-height: 44px;
+      image-rendering: pixelated;
+    }
+    .title-area { flex: 1; min-width: 0; }
+    .t-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .w-id { font-size: 11px; font-family: monospace; color: var(--muted); }
+    .w-name { font-size: 15px; font-weight: 800; color: #fff; }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .b-on { background: rgba(56,226,157,0.2); color: #6df0b8; }
+    .b-cat { background: rgba(92,184,255,0.16); color: #7cc6ff; }
+    .b-disp { background: rgba(255,107,107,0.18); color: #ff9a9a; }
+    .dur { font-size: 11px; color: var(--gold); margin-top: 3px; font-family: monospace; }
+    .atk-box {
+      background: var(--card-2);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .atk-lbl { font-size: 10.5px; font-weight: 800; }
+    .atk-lbl.lmb { color: var(--blue); }
+    .atk-lbl.rmb { color: var(--accent); }
+    textarea.note {
+      width: 100%;
+      min-height: 36px;
+      resize: vertical;
+      background: #0d131a;
+      color: #e6eef5;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      font-family: inherit;
+    }
+    textarea.note:focus { outline: none; border-color: var(--accent); }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #173329;
+      border: 1px solid var(--green);
+      color: #8af5c8;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>近战武器全 50 把创意设计表 // 普攻 & 重击</h1>
+        <p class="sub">
+          为 Domin Dev 全部 50 把武器设计了<strong>各不相同的普通攻击（左键）与重击（右键）</strong>，含耐久/一次性堆叠定位。
+          写下修改意见后点右上<strong>「复制全部意见」</strong>发我即可批量实装！
+        </p>
+      </div>
+      <div style="font-size:12px;color:#8ea0b3;">
+        规则约定：常规近战命中 <strong>90%</strong> 概率 -1 耐久 · 归零变红伤=1 · 维修减损耗 10% 上限
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <button data-cat="all" class="active">全部 (50)</button>
+      <button data-cat="enabled">已启用 (3)</button>
+      <button data-cat="工具重械">工具重械</button>
+      <button data-cat="球棒钝器">球棒钝器</button>
+      <button data-cat="刀剑利刃">刀剑利刃</button>
+      <button data-cat="长柄突刺">长柄突刺</button>
+      <button data-cat="一次性·土制">一次性·土制</button>
+      <input id="searchBox" class="search" type="text" placeholder="搜武器名 / 关键词（如 流血、反弹）" />
+      <button id="copyBtn" class="primary">📋 复制全部意见</button>
+    </div>
+
+    <div id="grid" class="grid"></div>
+  </div>
+  <div id="toast" class="toast">已复制全部修改意见！</div>
+
+  <script>
+    const WEAPONS = [
+      { id: 1, name: '绑刀长矛', cat: '长柄突刺', dur: '耐久 70', lmb: '远距直刺：超长距离单点突刺，适合隔距离戳怪。', rmb: '穿刺挑回：蓄满猛刺穿透多名敌人，并把最远处目标往自己身边拉回一格。' },
+      { id: 2, name: '碎酒瓶', cat: '一次性·土制', dur: '一次性 · 叠10个', enabled: true, disposable: true, lmb: '碎裂猛捅：高伤砸击敌人，命中1次即碎并触发玻璃炸裂声 + 3秒流血。', rmb: '远程甩瓶：掷出酒瓶砸地爆出玻璃碎片圈，踩上的敌人减速并流血。' },
+      { id: 3, name: '木质钉棒', cat: '球棒钝器', dur: '耐久 65', lmb: '横扫钉击：顺手挥棒，命中附加轻微撕裂流血。', rmb: '拔钉重扣：大力下砸把敌人击退撞墙，撞墙追加一次晕眩。' },
+      { id: 4, name: '粗树枝', cat: '一次性·土制', dur: '一次性 · 叠5个', disposable: true, lmb: '应急乱抽：攻速快、伤害较低，打中几次即断裂。', rmb: '投掷砸击：将树枝扔出去砸中敌人，随后落到地面，玩家走过去可以再捡起来继续用。' },
+      { id: 5, name: '木吉他', cat: '球棒钝器', dur: '耐久 45', lmb: '拨弦横拍：挥琴横拍发出滑稽和弦音，轻度击退。', rmb: '摔琴震爆：高举重砸地面震出环形「音波」，短暂震晕周围一圈敌人（扣大量耐久）。' },
+      { id: 6, name: '生锈铁管', cat: '球棒钝器', dur: '耐久 90', lmb: '沉闷直抡：中等攻速与伤害，命中带低概率破伤风掉血。', rmb: '瞬发重击：无需蓄力直接狠抡一管，背刺伤害翻倍并令目标短暂减速。' },
+      { id: 7, name: '小战斧', cat: '工具重械', flipY: true, dur: '耐久 95', lmb: '利落斜劈：比消防斧轻快，双段左右交替劈砍。', rmb: '飞斧嵌入：直线掷出短斧嵌入敌人身上造成高伤；敌人死亡后斧头才会掉落在地面供拾回。' },
+      { id: 8, name: '圆锯锤', cat: '工具重械', dur: '耐久 105', lmb: '齿轮砸击：砸中瞬间锯齿空转一下，造成撕裂流血。', rmb: '过载锯割：按住右键让锯盘前伸高速旋转，持续贴脸绞杀前方敌人。' },
+      { id: 9, name: '长木棍', cat: '长柄突刺', dur: '耐久 75', lmb: '拨打扫腿：低伤害大范围横扫，击退贴脸小怪。', rmb: '范围横扫：大扇形挥扫，将面前所有敌人齐刷刷击退回去。' },
+      { id: 10, name: '镰刀', cat: '长柄突刺', dur: '耐久 80', lmb: '弧线勾割：弯刃从外向内回勾，命中轻微拉近敌人。', rmb: '收割半月：蓄力大圈旋转勾斩，对残血敌人（<35%）额外造成斩杀伤害。' },
+      { id: 11, name: '折弯铁管', cat: '球棒钝器', dur: '耐久 85', lmb: '钩状快挥：顺手勾击敌人，容易打断敌方蓄力。', rmb: '绕盾暗击：利用折弯管头绕过敌方正面盾牌直接击打弱点，无视格挡并强制打断蓄力。' },
+      { id: 12, name: '美工刀', cat: '刀剑利刃', dur: '耐久 55', lmb: '极速划切：超短冷却连续轻划，贴身手感极快。', rmb: '推刃爆锋：“咔嚓”推出一截新刀片，这一刀暴击率与流血伤害大幅飙升并无视轻甲（多扣耐久）。' },
+      { id: 13, name: '猎刀', cat: '刀剑利刃', dur: '耐久 90', lmb: '反手斜割：攻速快、暴击率略高于普通匕首。', rmb: '放血刺入：蓄力扎进弱点，施加持续 5 秒的重度流血。' },
+      { id: 14, name: '手锯', cat: '工具重械', dur: '耐久 85', lmb: '锯齿拉扯：慢速但每次命中触发 2 段微小切割伤害。', rmb: '锯断护盾：对持盾/高甲敌人造成额外破甲值，并快速磨损对方护甲。' },
+      { id: 15, name: '橙色电锯', cat: '工具重械', dur: '耐久 150', lmb: '短促点锯：挥动锯条发出轰鸣，贴脸快速削血。', rmb: '狂暴推土机：按住右键持续发动电锯缓慢向前推进，一路连续绞碎面前敌人（持续耗耐久）。' },
+      { id: 16, name: '十字长剑', cat: '刀剑利刃', dur: '耐久 110', lmb: '标准剑舞：斜劈 → 横斩 → 直刺，均衡可靠的三段连击。', rmb: '骑士架势：蓄力期间正面格挡子弹（减伤 50%），松开向前挥出剑气。' },
+      { id: 17, name: '战术匕首', cat: '刀剑利刃', dur: '耐久 100', lmb: '疾速三连刺：快准狠，适合贴身收尾。', rmb: '滑步突刺：蓄力后直线高速突进穿刺（同游戏现有短剑绝招）。' },
+      { id: 18, name: '短弯刀', cat: '刀剑利刃', dur: '耐久 85', lmb: '灵活弧斩：出手几乎无停顿，移动中挥刀不减速。', rmb: '回旋二连：左右急速交叉挥出 X 形刀光，附带流血。' },
+      { id: 19, name: '螺丝刀', cat: '一次性·土制', dur: '一次性 · 叠8个', disposable: true, lmb: '精准乱捅：超快单点捅刺，破轻甲效果意外不错。', rmb: '高速射出：像子弹一样笔直高速射出螺丝刀，穿透轻甲并打断敌方换弹或施法。' },
+      { id: 20, name: '重砍刀', cat: '刀剑利刃', dur: '耐久 105', lmb: '大开大合劈砍：伤害扎实、覆盖面广，适合清丧尸群。', rmb: '蓄力断头劈：高举大砍刀劈落，对无甲/轻甲生物伤害翻倍。' },
+      { id: 21, name: '管钳扳手', cat: '工具重械', dur: '耐久 120', lmb: '沉重敲击：带金属回响的扎实砸击。', rmb: '钳制缴械：蓄力夹住敌方武器猛甩，使其 2 秒内无法开火/攻击！' },
+      { id: 22, name: '梅花扳手', cat: '工具重械', dur: '耐久 115', lmb: '快手甩击：重量适中，左右轻快敲打。', rmb: '拆甲重敲：瞄准精英/重甲连接处狠拧一记，直接剥落对方一段护甲并附加 4 秒易伤。' },
+      { id: 23, name: '撬棍', cat: '工具重械', dur: '耐久 130', lmb: '经典平撬：致敬半条命，快节奏稳健挥砸。', rmb: '强力撬盾：重砸直接击碎或大幅削减敌人护盾值。' },
+      { id: 24, name: '平底锅', cat: '球棒钝器', dur: '耐久 110', lmb: '当当爆头：清脆铁锅声，命中必定微幅击退 + 震晕小怪。', rmb: '绝对防御弹反：举锅蓄力期间，**正面飞来的子弹会被「当！」一声弹回反弹！**' },
+      { id: 25, name: '干草叉', cat: '长柄突刺', dur: '耐久 75', lmb: '三齿直戳：长距离穿透一排紧贴的小怪。', rmb: '串烧挑飞：挑起面前敌人并向斜后方甩飞砸向人群。' },
+      { id: 26, name: '铁铲', cat: '工具重械', dur: '耐久 125', lmb: '宽面拍击：横拍范围极大，拍飞一整排低级丧尸。', rmb: '扬土致盲：重挖地面向前扬出大片泥沙扇面，致盲并减速前方敌人 2 秒。' },
+      { id: 27, name: '军绿工兵铲', cat: '工具重械', dur: '耐久 140', lmb: '拍/劈双切：兼顾铁铲击退与短斧利刃的扎实伤害。', rmb: '战术掷铲：中距离直线重掷工兵铲，高额破甲 + 硬直击退。' },
+      { id: 28, name: '海盗军刀', cat: '刀剑利刃', dur: '耐久 95', lmb: '浪涌弧斩：大弧度横扫，顺滑走A。', rmb: '跳帮突进：斜向上挑飞并跨步贴近目标，击杀回少量体力。' },
+      { id: 29, name: '金色军刀', cat: '刀剑利刃', dur: '耐久 120', lmb: '华丽连闪：出刀附带耀眼金光特效，攻速高。', rmb: '黄金上挑斩：由下往上的华丽上挑斩击，击飞面前第 1 个敌人。' },
+      { id: 30, name: '鹤嘴锄', cat: '工具重械', dur: '耐久 135', lmb: '尖端凿击：慢速高破甲，专门敲重甲精英。', rmb: '碎岩重镐：高举垂直砸落，无视目标 50% 护甲并震出碎石 AOE。' },
+      { id: 31, name: '直刃砍刀', cat: '刀剑利刃', dur: '耐久 95', lmb: '丛林斜劈：出刀平稳干脆，对虫族/植物怪有加成。', rmb: '疾步斩草：旋转向前冲刺一格，清空沿途草丛和低血小怪。' },
+      { id: 32, name: '厨房长刀', cat: '刀剑利刃', dur: '耐久 70', lmb: '快切连段：攻速极快的轻量厨刀连斩。', rmb: '精准剔骨：蓄力单点高暴击，命中背身伤害×2.2。' },
+      { id: 33, name: '短刀', cat: '刀剑利刃', dur: '耐久 65', lmb: '轻巧戳刺：低耗体力、极快收招。', rmb: '袖箭飞刀：迅速甩出短刀并在 1 秒内补位收回（短距版本）。' },
+      { id: 34, name: '菜刀', cat: '刀剑利刃', enabled: true, dur: '耐久 80', lmb: '单动作剁切：干脆利落往下切，手感轻快（已实装）。', rmb: '回旋飞刀：参照短剑蓄力槽蓄满后高速旋转扔出 150px，再旋转飞回，去回双段判定（已实装）。' },
+      { id: 35, name: '水果刀', cat: '一次性·土制', dur: '一次性 · 叠6个', disposable: true, lmb: '慌乱快扎：便宜轻便，贴身极速扎击。', rmb: '深划流血：快速重划命中目标，造成持续 5 秒的流血效果。' },
+      { id: 36, name: '高尔夫球杆', cat: '球棒钝器', dur: '耐久 65', lmb: '优雅推杆：轻击精准击退最近目标。', rmb: '一杆进洞：蓄满力大挥杆，把前方**低血小怪或地面油桶/杂物直接击飞出去撞伤后排！**' },
+      { id: 37, name: '黑色警棍', cat: '球棒钝器', dur: '耐久 105', lmb: '快甩压制：攻速快，每次命中叠一层「僵直」。', rmb: '防暴电击：棍头闪出蓝白电弧重击，令目标麻痹定身 1.2 秒。' },
+      { id: 38, name: '重型大锤', cat: '工具重械', dur: '耐久 160', lmb: '缓慢沉重横砸：大前摇、极高伤害与击退。', rmb: '地裂震波：高举重锤砸地，激起圆形冲击波震飞四周所有敌人并击碎门/木箱。' },
+      { id: 39, name: '羊角小锤', cat: '工具重械', dur: '耐久 90', lmb: '利落敲打：攻速中等、手感清爽。', rmb: '羊角勾拔：重勾命中造成额外流血并短暂降低敌人移速。' },
+      { id: 40, name: '三叉短刃', cat: '刀剑利刃', dur: '耐久 95', lmb: '双持感快刺：出刀迅捷，格挡感强。', rmb: '架刀反震：短时进入架势，成功格挡近战攻击时立刻震退敌人并反伤！' },
+      { id: 41, name: '木质棒球棍', cat: '球棒钝器', dur: '耐久 75', lmb: '标准本垒挥：宽弧横扫击退敌人。', rmb: '全垒打：蓄满力重击把敌人远远轰飞，飞出轨迹撞倒沿途同类！' },
+      { id: 42, name: '铁丝网棒球棍', cat: '球棒钝器', dur: '耐久 95', lmb: '撕裂挥击：比木棍多一层持续流血。', rmb: '嗜血本垒打：蓄力轰飞敌人 + 溅射重度流血（击中脆皮视觉极爽）。' },
+      { id: 43, name: '铝制棒球棍', cat: '球棒钝器', dur: '耐久 120', lmb: '清脆「叮！」击打：攻速比木棍更快、击退更干脆。', rmb: '音爆强打：蓄力挥击发出高频金属震鸣，小范围击退 + 短暂耳鸣僵直。' },
+      { id: 44, name: '消防斧', cat: '工具重械', flipY: true, enabled: true, dur: '耐久 120', lmb: '重型往下砸击：高伤害大范围破拆（已实装）。', rmb: '蓄力旋风斩：满蓄 800ms 360° 狂暴横扫击飞四周（已实装）。' },
+      { id: 45, name: '野营手斧', cat: '工具重械', flipY: true, dur: '耐久 90', lmb: '轻量劈柴：攻速比消防斧快，适合野外打狼/蛛。', rmb: '回旋劈斩：迈步小跳劈出重击，顺手砍断前方木障碍。' },
+      { id: 46, name: '迷你手斧', cat: '工具重械', flipY: true, dur: '耐久 75', lmb: '极速短劈：单手快劈，几乎不卡走位。', rmb: '连掷飞斧：快速短距飞掷造成清脆暴击。' },
+      { id: 47, name: '武士刀', cat: '刀剑利刃', dur: '耐久 100', lmb: '居合连斩：大范围极速冷光斜斩。', rmb: '居合拔刀斩：蓄力收刀入鞘，满蓄瞬间闪身穿过敌人拉出一道延后爆开的白色剑线！' },
+      { id: 48, name: '短太刀', cat: '刀剑利刃', dur: '耐久 85', lmb: '贴身疾斩：出刀比武士刀更快更短。', rmb: '影步折返：突进砍击后立刻自动后跳回到原位（风筝神技）。' },
+      { id: 49, name: '宽板木棒', cat: '球棒钝器', dur: '耐久 60', lmb: '笨重拍打：廉价但面积大，拍人带闷响。', rmb: '顺劈横扫：蓄满力像木板推车一样推开一大群丧尸。' },
+      { id: 50, name: '曲棍球杆', cat: '球棒钝器', dur: '耐久 70', lmb: '低位扫击：挥扫极快，适合清理蜘蛛/小虫等低矮目标。', rmb: '冰球抽射：把地上道具/手雷或低血怪朝鼠标方向高速抽飞！' },
+    ];
+
+    const STORAGE_KEY = 'melee_design_notes_v1';
+    const notes = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    let curCat = 'all';
+    let curQuery = '';
+
+    const grid = document.getElementById('grid');
+
+    function render() {
+      const q = curQuery.trim().toLowerCase();
+      grid.innerHTML = '';
+      for (const w of WEAPONS) {
+        if (curCat === 'enabled' && !w.enabled) continue;
+        if (curCat !== 'all' && curCat !== 'enabled' && w.cat !== curCat) continue;
+        if (q) {
+          const hay = `#${w.id} ${w.name} ${w.cat} ${w.dur} ${w.lmb} ${w.rmb}`.toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
+        const imgSrc = w.id === 44
+          ? './assets/weapons/weapon_fire_axe.png'
+          : w.id === 34
+          ? './assets/weapons/weapon_cleaver.png'
+          : w.id === 2
+          ? './assets/weapons/weapon_bottle.png'
+          : `./melee-preview/${w.id}.png`;
+        const flipStyle = w.flipY && !w.enabled ? 'transform:scaleY(-1);' : '';
+
+        const card = document.createElement('article');
+        card.className = 'card' + (w.enabled ? ' enabled' : '');
+        card.innerHTML = `
+          <div class="card-top">
+            <div class="img-box">
+              <img src="${imgSrc}" alt="${w.name}" style="${flipStyle}" />
+            </div>
+            <div class="title-area">
+              <div class="t-row">
+                <span class="w-id">#${w.id}</span>
+                <span class="w-name">${w.name}</span>
+                ${w.enabled ? '<span class="badge b-on">已启用</span>' : ''}
+                <span class="badge ${w.disposable ? 'b-disp' : 'b-cat'}">${w.cat}</span>
+              </div>
+              <div class="dur">${w.dur}</div>
+            </div>
+          </div>
+          <div class="atk-box">
+            <span class="atk-lbl lmb">左键 · 普通攻击</span>
+            <div>${w.lmb}</div>
+          </div>
+          <div class="atk-box">
+            <span class="atk-lbl rmb">右键 · 独特重击</span>
+            <div>${w.rmb}</div>
+          </div>
+          <textarea class="note" data-id="${w.id}" placeholder="写下修改意见（如：优先实装 / 改伤害 / 换重击效果）...">${notes[w.id] || ''}</textarea>
+        `;
+        card.querySelector('textarea').addEventListener('input', (e) => {
+          notes[w.id] = e.target.value;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+        });
+        grid.appendChild(card);
+      }
+    }
+
+    document.querySelectorAll('[data-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        curCat = btn.dataset.cat;
+        document.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('active', b === btn));
+        render();
+      });
+    });
+    document.getElementById('searchBox').addEventListener('input', (e) => {
+      curQuery = e.target.value;
+      render();
+    });
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      const lines = ['【近战武器 50 把创意设计修改意见】'];
+      let cnt = 0;
+      for (const w of WEAPONS) {
+        const v = (notes[w.id] || '').trim();
+        if (v) {
+          lines.push(`- #${w.id} ${w.name}: ${v}`);
+          cnt++;
+        }
+      }
+      if (!cnt) lines.push('（暂无填写具体意见）');
+      await navigator.clipboard.writeText(lines.join('\n'));
+      const t = document.getElementById('toast');
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 2000);
+    });
+
+    render();
+  </script>
+</body>
+</html>

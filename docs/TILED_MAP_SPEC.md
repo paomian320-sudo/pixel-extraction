@@ -35,6 +35,7 @@
 | `collision`、`colliders`、`solid` | 对象层（默认隐藏） | ✅ 已接入 | 物理空气墙矩形。**只包住脚底底座，不包屋顶**；`HideoutScene` 与 `RaidScene` 均自动创建静态碰撞体 |
 | `portals`、`portal`、`doors`、`exits` | 对象层 | ✅ 已接入 | 跨图传送门矩形。推荐只填简短 `name`（如 `east_exit`），跨图连线在游戏内地图编辑器 **`🚪 传送门`** 弹窗下拉配置（存于 `MapDocument.portalLinks`，不修改原 `.tmj`） |
 | `功能点位` | 对象层（默认隐藏） | ✅ 已接入 | 安全屋交互点坐标（详见 2.3） |
+| `战局点位` | 点对象层（默认隐藏） | ✅ 已接入 | 独立战局按对象名称读取出生点 `player`、撤离点 `exit` 和各类物资容器的位置 |
 | `foreground`、`overhead`、`canopy` | 图块层 / 对象层 | ✅ 已接入 | 永远绘制在角色之上的前景遮挡层（如树梢、拱门横梁） |
 | `destructibles` | 对象层 | 🟡 预留规划 | 可破坏场景物（红油桶、木箱、玻璃、路障）；加载时跳过烘焙，生成带 `hp` 的独立物理精灵 |
 | `farm_plots` | 对象层（默认隐藏） | 🟡 预留规划 | 种田槽位空矩形；农作物数据按时间戳保存在存档/后端，动态渲染生长阶段 |
@@ -45,12 +46,15 @@
 | --- | --- | --- | --- | --- |
 | 空气墙 (`collision`) | `properties` | `blockBullets: bool` | ✅ 已接入 | 默认 `true`（挡人且挡子弹）；铁丝网设为 `false`（挡人不挡子弹） |
 | Y 排序对象 | `properties` | `sortOffset: number` | ✅ 已接入 | 微调对象 `depth = bottomY + sortOffset` 排序偏移 |
+| 场景物件 | `properties` | `lootable: bool` | ✅ 已接入 | 固定障碍物设为 `false`，避免玩家拾取外观后留下碰撞 |
 | 屋顶对象 | `properties` | `roof: bool` | ✅ 已接入 | 在任意对象层将单个对象标记为可掀开屋顶（等同于放在 `roofs` 层） |
 | 掀顶触发区 | `type` | `roofTrigger` | ✅ 已接入 | 标在 `帐内透视区域` 矩形上，标识室内透视触发范围 |
 | 掀顶触发区 | `properties` | `roofLayer: string` | ✅ 已接入 | 关联要掀开的屋顶图层名（如 `"帐篷顶盖"`） |
 | 传送门 (`portals`) | `properties` | `targetMap: string` | ✅ 已接入（兜底） | 目标 `.tmj` 路径；优先使用编辑器 `portalLinks` 配置 |
 | 传送门 (`portals`) | `properties` | `targetSpawn: string` | ✅ 已接入（兜底） | 目标图内的落点门名称（同义别名 `targetPortal`） |
 | 传送门 (`portals`) | `properties` | `trigger: string` | ✅ 已接入（兜底） | `"interact"`（按 `E` 进门，默认）或 `"touch"`（踩到自动切图） |
+| 安全屋点位 | `targetObject: object` | ✅ 已接入 | 可选，引用同图设施的图块对象。描边和名称跟随该物件，交互距离按点位计算，该物件不参与地面直拾 |
+| 安全屋陈设 | `seat: bool` | ✅ 已接入 | 为长凳生成朝下座位，坐标为图块底边中点上方 15 像素；拾取成功后座位随之移除 |
 | 安全屋点位 | `properties` | `stationId: string` | ✅ 已接入 | 见 2.3 功能点位 ID 枚举 |
 | 可破坏物 (`destructibles`) | `properties` | `hp: int` | 🟡 预留规划 | 物体生命值，归零后移除碰撞并播放碎裂/爆炸 |
 | 可破坏物 (`destructibles`) | `properties` | `explode: bool` | 🟡 预留规划 | 是否爆炸并伤害周围单位（如红油桶） |
@@ -63,6 +67,7 @@
 | --- | --- | --- |
 | `stash` | 特勤仓库 | 打开仓库与整备界面 |
 | `recruit` | 干员档案 | 干员招募与切换 |
+| `wardrobe` | 营地换装柜 | 打开角色换装界面 |
 | `squad` | 组队电台 | 好友联机与小队 |
 | `safebox` | 安全箱 | 安全箱扩容 |
 | `upgrade` | 改枪工作台 | （已从安全屋移除，见变更记录） |
@@ -71,6 +76,8 @@
 | `deploy` | 战区出发 | 打开模式/地图部署弹窗 |
 
 ---
+
+双晶潮桥复用 `战局点位` 点对象。`player`、`rival` 是西、东玩家出生点，`westWave`、`eastWave` 是兵线起点，`westCore`、`eastCore` 是两端水晶受击位置。水面矩形沿可见岸线放置，并设置 `blockBullets = false`。
 
 ## 3. LimeZu 角色与 NPC 精灵表规范
 
@@ -100,9 +107,12 @@
 
 | 日期 | 变更类型 | 字段 / 图层 | 说明 |
 | --- | --- | --- | --- |
+| 2027-01-02 | 补录 | `战局点位`、`lootable` | 林间空地复用现有战局点位和固定障碍物拾取规则 |
 | 2026-12-31 | 初始化 | 全量现有协议 + 预留 `destructibles` / `farm_plots` | 建立统一规范文档，覆盖现有安全屋、战局、`collision`、`roofs`、`portals`、`功能点位` 与 LimeZu 角色规范 |
 | 2026-12-31 | 移除 | `stationId = "upgrade"` | 从安全屋 `HideoutScene` 与 `HideoutHubHud` 中移除改枪工作台/武器升级模块 |
 | 2026-12-31 | 新增 | `wind` (bool) / `windStrength` (number) | 物件可选自定义属性：控制是否随天气风速摇摆（默认自动匹配 `外围树林`/`植被`/`foliage` 图层或树/花/草名称）与摆幅倍率（默认 `1`） |
 | 2026-12-31 | 新增 | `lights` 对象层（`color` / `radius` / `intensity` / `flicker` / `indoor`） | 可选灯光点位层：Tiled 仅标位置与参数，Phaser 在黄昏/夜晚/雷暴自动挖洞照亮并叠加暖色光晕（`indoor=true` 仅在揭顶后亮起） |
 | 2026-12-31 | 新增 | `stationId = "wardrobe"` | 安全屋大帐篷储物柜前新增「换装柜」交互点，使用原生 LimeZu `32×64` 分层实时合成角色外观 |
 | 2026-12-31 | 新增 | `lootable` (bool) / `itemName` (string) / `value` (number) / `rarity` (string) | 地图物件直拾收藏品属性：走近亮 `1px` 白色外描边，按 `E` 后物件从地图消失并直接进入 `1×1` 口袋/仓库（复用同一张 LimeZu PNG 作为背包图标） |
+
+| 本次更新 | 新增 | `targetObject` / `seat` | 换装柜、出发车直接引用地图物件，长凳座位随物件生命周期更新 |

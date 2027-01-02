@@ -100,13 +100,13 @@ export interface GameEvents {
   'touch:aim': { angle: number | null; active: boolean; firing: boolean };
   'touch:ads': boolean;
   'touch:action': {
-    type: 'reload' | 'interact' | 'weapon' | 'knife' | 'holster' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x';
+    type: 'reload' | 'pickup' | 'interact' | 'weapon' | 'knife' | 'holster' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x';
   };
   'mp:raid-start': undefined;
   'mp:container-take': { containerId: string; itemUid: string };
   'hideout:ready': undefined;
   'hideout:map-ready': undefined;
-  'hideout:prompt': { stationId: string; label: string } | null;
+  'hideout:prompt': { interact: string; pickup: string };
   'hideout:open-station': { stationId: string };
   'hideout:paused': boolean;
   'hideout:loadout-updated': {
@@ -119,6 +119,7 @@ export interface GameEvents {
   'hideout:world-labels': {
     id: string;
     text: string;
+    pickupName?: string;
     x: number;
     y: number;
     kind: 'prompt' | 'station';
@@ -128,12 +129,26 @@ export interface GameEvents {
   'raid:world-labels': {
     id: string;
     text: string;
+    pickupName?: string;
     x: number;
     y: number;
     color: string;
     kind: 'enemy' | 'prompt';
   }[];
+  'hideout:shoot': {
+    code: string;
+    hostId: number;
+    userId: number;
+    x: number;
+    y: number;
+    angle: number;
+    speed: number;
+    weaponId: string | null;
+    durationMs: number;
+  };
   'hideout:toast': string;
+  'hideout:melee-test': boolean;
+  'hideout:melee-test-step': number;
   'hideout:range-hud': {
     weaponName: string;
     usingKnife: boolean;

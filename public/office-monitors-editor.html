@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>无限地牢 // 办公室显示器与笔记本编辑器（三视角）</title>
+  <style>
+    :root {
+      --bg: #0c1118;
+      --panel: #131b26;
+      --panel2: #182230;
+      --border: #253347;
+      --text: #e6eef8;
+      --muted: #8ea1b8;
+      --accent: #f5b942;
+      --accent-soft: rgba(245, 185, 66, 0.14);
+      --green: #3ddc97;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px 24px 64px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(12, 17, 24, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 0 12px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title h1 { margin: 0; font-size: 18px; color: var(--accent); letter-spacing: 0.4px; }
+    .title p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #14181f;
+      font-weight: 700;
+    }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .section-title {
+      margin: 22px 0 10px;
+      padding: 6px 10px;
+      border-left: 3px solid var(--accent);
+      background: var(--accent-soft);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .section-title span.sub { font-weight: 400; font-size: 12px; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s, opacity 0.15s;
+    }
+    .card.enabled { border-color: rgba(245, 185, 66, 0.55); }
+    .card.disabled { opacity: 0.56; }
+    .card-top { display: flex; gap: 12px; align-items: center; }
+    .preview {
+      width: 76px;
+      height: 76px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      background: repeating-conic-gradient(#1b2533 0% 25%, #141c27 0% 50%) 50% / 12px 12px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .preview img {
+      max-width: 66px;
+      max-height: 66px;
+      image-rendering: pixelated;
+      object-fit: contain;
+    }
+    .meta { min-width: 0; flex: 1; }
+    .meta .id { font-family: ui-monospace, monospace; font-size: 11px; color: #7cc4fa; word-break: break-all; }
+    .meta .angle { display: inline-block; margin-top: 4px; font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    label.field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+    input[type="text"], input[type="number"], select, textarea {
+      background: #0d141d;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 36px; }
+    .card-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+    .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; color: var(--text); }
+    .check input { accent-color: var(--accent); width: 15px; height: 15px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1a2838;
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <h1>办公室显示器与笔记本编辑器（三视角 · Modern_Office）</h1>
+      <p id="status">已从 Modern_Office_32x32.png 紧致裁剪 18 张独立 PNG（已保存至 public/assets/items/office_tech/）</p>
+    </div>
+    <div class="toolbar">
+      <button class="btn" id="btnAllMonitors">仅勾选显示器（12张）</button>
+      <button class="btn" id="btnFrontOnly">仅勾选正面显示器（6张）</button>
+      <button class="btn" id="btnAll">全选（18张）</button>
+      <button class="btn" id="btnReset">恢复默认</button>
+      <button class="btn btn-primary" id="btnExport">导出 JSON 并复制</button>
+    </div>
+  </header>
+
+  <main id="root"></main>
+  <div class="toast" id="toast">已复制 JSON 到剪贴板</div>
+
+  <script>
+    const BASE = '/assets/items/office_tech/';
+    const DEFAULTS = [
+      // === 宽屏显示器 · 正面 ===
+      { group: 'front', id: 'office_monitor_black_left',  angle: '黑 · 正面 · 左侧视', name: '黑色办公显示器（左）', shortName: '黑显(左)', rarity: 'uncommon', baseValue: 520, weightKg: 2.0, description: '现代办公室常见的黑色宽屏显示器（左侧视角），屏幕完好。', icon: BASE + 'office_monitor_black_left.png', enabled: true },
+      { group: 'front', id: 'office_monitor_black_front', angle: '黑 · 正面 · 正视',   name: '黑色办公显示器（正）', shortName: '黑显(正)', rarity: 'uncommon', baseValue: 550, weightKg: 2.0, description: '现代办公室常见的黑色宽屏显示器（正视角），蓝屏桌面清晰。', icon: BASE + 'office_monitor_black_front.png', enabled: true },
+      { group: 'front', id: 'office_monitor_black_right', angle: '黑 · 正面 · 右侧视', name: '黑色办公显示器（右）', shortName: '黑显(右)', rarity: 'uncommon', baseValue: 520, weightKg: 2.0, description: '现代办公室常见的黑色宽屏显示器（右侧视角），屏幕完好。', icon: BASE + 'office_monitor_black_right.png', enabled: true },
+      { group: 'front', id: 'office_monitor_white_left',  angle: '白 · 正面 · 左侧视', name: '白色办公显示器（左）', shortName: '白显(左)', rarity: 'rare',     baseValue: 620, weightKg: 2.0, description: '银白色窄边框办公显示器（左侧视角），成色很新。', icon: BASE + 'office_monitor_white_left.png', enabled: true },
+      { group: 'front', id: 'office_monitor_white_front', angle: '白 · 正面 · 正视',   name: '白色办公显示器（正）', shortName: '白显(正)', rarity: 'rare',     baseValue: 650, weightKg: 2.0, description: '银白色窄边框办公显示器（正视角），点亮即用。', icon: BASE + 'office_monitor_white_front.png', enabled: true },
+      { group: 'front', id: 'office_monitor_white_right', angle: '白 · 正面 · 右侧视', name: '白色办公显示器（右）', shortName: '白显(右)', rarity: 'rare',     baseValue: 620, weightKg: 2.0, description: '银白色窄边框办公显示器（右侧视角），成色很新。', icon: BASE + 'office_monitor_white_right.png', enabled: true },
+
+      // === 宽屏显示器 · 背面 ===
+      { group: 'back', id: 'office_monitor_black_back_left',  angle: '黑 · 背面 · 左侧视', name: '黑色显示器背面（左）', shortName: '黑背(左)', rarity: 'common', baseValue: 420, weightKg: 2.0, description: '黑色宽屏显示器背面视角（左侧），带圆形散热标识。', icon: BASE + 'office_monitor_black_back_left.png', enabled: true },
+      { group: 'back', id: 'office_monitor_black_back_front', angle: '黑 · 背面 · 正背',   name: '黑色显示器背面（正）', shortName: '黑背(正)', rarity: 'common', baseValue: 450, weightKg: 2.0, description: '黑色宽屏显示器正背面，电源线完整。', icon: BASE + 'office_monitor_black_back_front.png', enabled: true },
+      { group: 'back', id: 'office_monitor_black_back_right', angle: '黑 · 背面 · 右侧视', name: '黑色显示器背面（右）', shortName: '黑背(右)', rarity: 'common', baseValue: 420, weightKg: 2.0, description: '黑色宽屏显示器背面视角（右侧），外壳完好。', icon: BASE + 'office_monitor_black_back_right.png', enabled: true },
+      { group: 'back', id: 'office_monitor_white_back_left',  angle: '白 · 背面 · 左侧视', name: '白色显示器背面（左）', shortName: '白背(左)', rarity: 'uncommon', baseValue: 500, weightKg: 2.0, description: '白色宽屏显示器背面视角（左侧），造型简洁。', icon: BASE + 'office_monitor_white_back_left.png', enabled: true },
+      { group: 'back', id: 'office_monitor_white_back_front', angle: '白 · 背面 · 正背',   name: '白色显示器背面（正）', shortName: '白背(正)', rarity: 'uncommon', baseValue: 520, weightKg: 2.0, description: '白色宽屏显示器正背面，带电源线。', icon: BASE + 'office_monitor_white_back_front.png', enabled: true },
+      { group: 'back', id: 'office_monitor_white_back_right', angle: '白 · 背面 · 右侧视', name: '白色显示器背面（右）', shortName: '白背(右)', rarity: 'uncommon', baseValue: 500, weightKg: 2.0, description: '白色宽屏显示器背面视角（右侧），成色良好。', icon: BASE + 'office_monitor_white_back_right.png', enabled: true },
+
+      // === 笔记本电脑（附带供挑选） ===
+      { group: 'laptop', id: 'office_laptop_white_left',  angle: '银白 · 左侧视', name: '银白笔记本电脑（左）', shortName: '白笔电(左)', rarity: 'rare', baseValue: 880, weightKg: 1.5, description: '便携式办公笔记本（左侧视角），屏幕与键盘完好。', icon: BASE + 'office_laptop_white_left.png', enabled: false },
+      { group: 'laptop', id: 'office_laptop_white_front', angle: '银白 · 正视',   name: '银白笔记本电脑（正）', shortName: '白笔电(正)', rarity: 'rare', baseValue: 920, weightKg: 1.5, description: '便携式办公笔记本（正视角），可直接开机使用。', icon: BASE + 'office_laptop_white_front.png', enabled: false },
+      { group: 'laptop', id: 'office_laptop_white_right', angle: '银白 · 右侧视', name: '银白笔记本电脑（右）', shortName: '白笔电(右)', rarity: 'rare', baseValue: 880, weightKg: 1.5, description: '便携式办公笔记本（右侧视角），成色极佳。', icon: BASE + 'office_laptop_white_right.png', enabled: false },
+      { group: 'laptop', id: 'office_laptop_black_left',  angle: '深灰 · 左侧视', name: '深灰笔记本电脑（左）', shortName: '黑笔电(左)', rarity: 'rare', baseValue: 860, weightKg: 1.6, description: '商务款深灰笔记本（左侧视角），外壳耐磨。', icon: BASE + 'office_laptop_black_left.png', enabled: false },
+      { group: 'laptop', id: 'office_laptop_black_front', angle: '深灰 · 正视',   name: '深灰笔记本电脑（正）', shortName: '黑笔电(正)', rarity: 'rare', baseValue: 900, weightKg: 1.6, description: '商务款深灰笔记本（正视角），续航状态良好。', icon: BASE + 'office_laptop_black_front.png', enabled: false },
+      { group: 'laptop', id: 'office_laptop_black_right', angle: '深灰 · 右侧视', name: '深灰笔记本电脑（右）', shortName: '黑笔电(右)', rarity: 'rare', baseValue: 860, weightKg: 1.6, description: '商务款深灰笔记本（右侧视角），接口齐全。', icon: BASE + 'office_laptop_black_right.png', enabled: false },
+    ];
+
+    const GROUPS = [
+      { key: 'front',  title: '一、宽屏电脑显示器 · 正面（黑/白 × 三视角）', sub: '默认已全选，可直接加入白名单' },
+      { key: 'back',   title: '二、宽屏电脑显示器 · 背面（黑/白 × 三视角）', sub: '默认已全选，不需要可取消勾选' },
+      { key: 'laptop', title: '三、笔记本电脑（银白/深灰 × 三视角）',       sub: '附带整理，按需勾选' },
+    ];
+
+    const STORAGE_KEY = 'office_monitors_editor_v1';
+    let items = loadItems();
+
+    function loadItems() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length === DEFAULTS.length) return parsed;
+        }
+      } catch {}
+      return JSON.parse(JSON.stringify(DEFAULTS));
+    }
+    function saveItems() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch {}
+      updateCount();
+    }
+    function updateCount() {
+      const cnt = items.filter(i => i.enabled).length;
+      document.getElementById('status').textContent =
+        `已从 Modern_Office_32x32.png 紧致裁剪 18 张独立 PNG · 当前选中加入白名单：${cnt} / ${items.length}`;
+    }
+
+    function render() {
+      const root = document.getElementById('root');
+      root.innerHTML = '';
+      for (const g of GROUPS) {
+        const groupItems = items.filter(i => i.group === g.key);
+        const h = document.createElement('div');
+        h.className = 'section-title';
+        h.innerHTML = `<span>${g.title}</span><span class="sub">${g.sub}</span>`;
+        root.appendChild(h);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid';
+        for (const item of groupItems) {
+          const card = document.createElement('div');
+          card.className = 'card ' + (item.enabled ? 'enabled' : 'disabled');
+          card.innerHTML = `
+            <div class="card-top">
+              <div class="preview"><img src="${item.icon}" alt="${item.name}" /></div>
+              <div class="meta">
+                <div class="id">${item.id}</div>
+                <span class="angle">${item.angle}</span>
+              </div>
+            </div>
+            <div class="row">
+              <label class="field">中文名称<input type="text" data-k="name" value="${item.name.replace(/"/g, '&quot;')}" /></label>
+              <label class="field">简称（格子内）<input type="text" data-k="shortName" value="${item.shortName.replace(/"/g, '&quot;')}" /></label>
+            </div>
+            <div class="row">
+              <label class="field">稀有度
+                <select data-k="rarity">
+                  <option value="common" ${item.rarity==='common'?'selected':''}>common（白）</option>
+                  <option value="uncommon" ${item.rarity==='uncommon'?'selected':''}>uncommon（绿）</option>
+                  <option value="rare" ${item.rarity==='rare'?'selected':''}>rare（蓝）</option>
+                  <option value="epic" ${item.rarity==='epic'?'selected':''}>epic（紫）</option>
+                  <option value="legendary" ${item.rarity==='legendary'?'selected':''}>legendary（金）</option>
+                </select>
+              </label>
+              <div class="row">
+                <label class="field">估值 (G)<input type="number" data-k="baseValue" value="${item.baseValue}" min="0" step="10" /></label>
+                <label class="field">重量 (kg)<input type="number" data-k="weightKg" value="${item.weightKg}" min="0" step="0.1" /></label>
+              </div>
+            </div>
+            <label class="field">描述<textarea data-k="description">${item.description}</textarea></label>
+            <div class="card-foot">
+              <label class="check"><input type="checkbox" data-k="enabled" ${item.enabled?'checked':''} />加入正式白名单</label>
+              <span style="color:var(--muted);font-size:11px;">1×1 格</span>
+            </div>
+          `;
+          card.querySelectorAll('input,select,textarea').forEach(el => {
+            el.addEventListener('input', () => {
+              const k = el.dataset.k;
+              if (k === 'enabled') {
+                item.enabled = el.checked;
+                card.className = 'card ' + (item.enabled ? 'enabled' : 'disabled');
+              } else if (k === 'baseValue' || k === 'weightKg') {
+                item[k] = Number(el.value) || 0;
+              } else {
+                item[k] = el.value;
+              }
+              saveItems();
+            });
+          });
+          grid.appendChild(card);
+        }
+        root.appendChild(grid);
+      }
+      updateCount();
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => (t.style.display = 'none'), 2200);
+    }
+
+    document.getElementById('btnAllMonitors').onclick = () => {
+      items.forEach(i => (i.enabled = i.group !== 'laptop'));
+      saveItems(); render();
+    };
+    document.getElementById('btnFrontOnly').onclick = () => {
+      items.forEach(i => (i.enabled = i.group === 'front'));
+      saveItems(); render();
+    };
+    document.getElementById('btnAll').onclick = () => {
+      items.forEach(i => (i.enabled = true));
+      saveItems(); render();
+    };
+    document.getElementById('btnReset').onclick = () => {
+      items = JSON.parse(JSON.stringify(DEFAULTS));
+      saveItems(); render();
+    };
+    document.getElementById('btnExport').onclick = async () => {
+      const exported = items
+        .filter(i => i.enabled)
+        .map(({ id, name, shortName, rarity, baseValue, weightKg, icon, description }) => ({
+          id, name, shortName, rarity, baseValue, weightKg, gridW: 1, gridH: 1, icon, description,
+        }));
+      const json = JSON.stringify(exported, null, 2);
+      try {
+        await navigator.clipboard.writeText(json);
+        showToast(`已复制 ${exported.length} 项 JSON 到剪贴板`);
+      } catch {
+        prompt('复制以下 JSON：', json);
+      }
+    };
+
+    render();
+  </script>
+</body>
+</html>

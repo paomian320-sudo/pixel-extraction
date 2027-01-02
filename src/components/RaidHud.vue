@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import TouchContextActions from './TouchContextActions.vue';
+import TouchAimStick from './TouchAimStick.vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { soundEngine } from '@/audio/soundEngine';
 import {
   eventBus,
+  type GameEvents,
   type CombatLogEntry,
   type CrosshairUpdatePayload,
   type OperatorSkillsHudState,
@@ -20,14 +23,13 @@ import { useGameStore } from '@/core/gameStore';
 const store = useGameStore();
 const emit = defineEmits<{ 'back-title': [] }>();
 const escMenuOpen = ref(false);
-const worldLabels = ref<{
-  id: string;
-  text: string;
-  x: number;
-  y: number;
-  color: string;
-  kind: 'enemy' | 'prompt';
-}[]>([]);
+const worldLabels = ref<GameEvents['raid:world-labels']>([]);
+const interactAction = computed(() => {
+  if (store.hud.portalAction) return store.hud.portalAction;
+  const prompt = store.hud.interactPrompt;
+  return prompt?.startsWith('[E] ') ? prompt.slice(4) : '';
+});
+const canPickUp = computed(() => worldLabels.value.some(label => label.pickupName));
 let unbindWorldLabels: (() => void) | undefined;
 
 function handleRaidEscKey(e: KeyboardEvent): void {
@@ -96,14 +98,8 @@ const touchControlsEnabled = ref(
 );
 const adsActive = ref(false);
 const moveKnob = ref({ x: 0, y: 0, baseX: 0, baseY: 0, active: false, sprint: false });
-const aimKnob = ref({ x: 0, y: 0, baseX: 0, baseY: 0, active: false, firing: false });
 let movePointerId: number | null = null;
-let aimPointerId: number | null = null;
 let moveCenter = { x: 0, y: 0 };
-let aimCenter = { x: 0, y: 0 };
-let aimDownAt = 0;
-let aimHasDragged = false;
-let tapPulseTimer: number | null = null;
 const STICK_MAX_R = 44;
 
 function onGlobalPointerTypeCheck(e: PointerEvent): void {
@@ -114,7 +110,7 @@ function onGlobalPointerTypeCheck(e: PointerEvent): void {
 }
 
 function emitTouchAction(
-  type: 'reload' | 'interact' | 'weapon' | 'knife' | 'holster' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x'
+  type: 'reload' | 'interact' | 'pickup' | 'weapon' | 'knife' | 'holster' | 'med_ifak' | 'med_bandage' | 'skill_q' | 'skill_x'
 ): void {
   eventBus.emit('touch:action', { type });
 }
@@ -129,11 +125,6 @@ function resetAllTouchSticks(): void {
     movePointerId = null;
     moveKnob.value = { x: 0, y: 0, baseX: 0, baseY: 0, active: false, sprint: false };
     eventBus.emit('touch:move', { x: 0, y: 0, sprint: false });
-  }
-  if (aimPointerId !== null) {
-    aimPointerId = null;
-    aimKnob.value = { x: 0, y: 0, baseX: 0, baseY: 0, active: false, firing: false };
-    eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
   }
 }
 
@@ -192,66 +183,6 @@ function updateMoveStick(clientX: number, clientY: number): void {
   });
 }
 
-function onAimStickDown(e: PointerEvent): void {
-  if (aimPointerId !== null && aimPointerId !== e.pointerId) return;
-  const el = e.currentTarget as HTMLElement;
-  try {
-    el.setPointerCapture(e.pointerId);
-  } catch {
-    // 某些手机 WebView 在多指快速切换时会抛 InvalidStateError
-  }
-  if (tapPulseTimer !== null) {
-    window.clearTimeout(tapPulseTimer);
-    tapPulseTimer = null;
-  }
-  aimPointerId = e.pointerId;
-  aimDownAt = performance.now();
-  aimHasDragged = false;
-  const vw = window.innerWidth || 844;
-  const vh = window.innerHeight || 390;
-  aimCenter = {
-    x: Math.max(vw * 0.56, Math.min(vw - 54, e.clientX)),
-    y: Math.max(100, Math.min(vh - 58, e.clientY)),
-  };
-  updateAimStick(e.clientX, e.clientY);
-}
-
-function onAimStickMove(e: PointerEvent): void {
-  if (e.pointerId !== aimPointerId) return;
-  updateAimStick(e.clientX, e.clientY);
-}
-
-function onAimStickUp(e: PointerEvent): void {
-  if (e.pointerId !== aimPointerId) return;
-  aimPointerId = null;
-  const wasQuickTap = !aimHasDragged && performance.now() - aimDownAt < 240;
-  aimKnob.value = { x: 0, y: 0, baseX: 0, baseY: 0, active: false, firing: false };
-  if (wasQuickTap) {
-    eventBus.emit('touch:aim', { angle: null, active: false, firing: true });
-    tapPulseTimer = window.setTimeout(() => {
-      tapPulseTimer = null;
-      eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
-    }, 95);
-  } else {
-    eventBus.emit('touch:aim', { angle: null, active: false, firing: false });
-  }
-}
-
-function updateAimStick(clientX: number, clientY: number): void {
-  const dx = clientX - aimCenter.x;
-  const dy = clientY - aimCenter.y;
-  const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, STICK_MAX_R);
-  const ratio = clamped / STICK_MAX_R;
-  const nx = dist > 0.001 ? (dx / dist) * clamped : 0;
-  const ny = dist > 0.001 ? (dy / dist) * clamped : 0;
-  const hasAngle = dist > 8;
-  if (hasAngle) aimHasDragged = true;
-  const angle = hasAngle ? Math.atan2(dy, dx) : null;
-  const firing = ratio >= 0.36;
-  aimKnob.value = { x: nx, y: ny, baseX: aimCenter.x, baseY: aimCenter.y, active: true, firing };
-  eventBus.emit('touch:aim', { angle, active: hasAngle, firing });
-}
 
 const BULLET_TIER_COLORS: Record<number, string> = {
   1: '#d8dee6',
@@ -453,7 +384,7 @@ async function onToggleFullscreen(): Promise<void> {
         :class="`is-${lbl.kind}`"
         :style="{ left: `${lbl.x}px`, top: `${lbl.y}px`, color: lbl.color }"
       >
-        {{ lbl.text }}
+        {{ touchControlsEnabled ? (lbl.pickupName ?? lbl.text) : lbl.text }}
       </div>
     </div>
 
@@ -577,7 +508,7 @@ async function onToggleFullscreen(): Promise<void> {
     </div>
 
     <!-- 交互提示：像素硬描边框 -->
-    <div v-if="store.hud.interactPrompt && !store.hud.interactPrompt.startsWith('[F] 拾取 ') && !store.inventoryOpen" class="interact-prompt">
+    <div v-if="store.hud.interactPrompt && !(touchControlsEnabled && store.hud.interactPrompt.startsWith('[E]')) && !store.hud.interactPrompt.startsWith('[F] 拾取 ') && !store.inventoryOpen" class="interact-prompt">
       {{ store.hud.interactPrompt }}
     </div>
 
@@ -849,7 +780,7 @@ async function onToggleFullscreen(): Promise<void> {
       </div>
     </div>
 
-    <!-- 手机横屏动态双摇杆（左半区隐形随点随出 + 右半区淡显靶心/点按单发+拖动连射） -->
+    <!-- 手机横屏动态双摇杆 -->
     <template v-if="touchControlsEnabled && !store.inventoryOpen">
       <div
         class="touch-zone touch-zone-left"
@@ -876,44 +807,10 @@ async function onToggleFullscreen(): Promise<void> {
         </div>
       </div>
 
-      <div
-        class="touch-zone touch-zone-right"
-        @pointerdown.prevent="onAimStickDown"
-        @pointermove.prevent="onAimStickMove"
-        @pointerup.prevent="onAimStickUp"
-        @pointercancel.prevent="onAimStickUp"
-        @lostpointercapture="onAimStickUp"
-      >
-        <div v-if="!aimKnob.active" class="aim-hint-badge">
-          <span class="aim-hint-icon">⊕</span>
-          <span class="aim-hint-txt">点按/拖动开火</span>
-        </div>
-        <div
-          v-if="aimKnob.active"
-          class="touch-stick touch-stick-right active"
-          :class="{ firing: aimKnob.firing }"
-          :style="{ left: `${aimKnob.baseX}px`, top: `${aimKnob.baseY}px` }"
-        >
-          <div class="stick-ring">
-            <span class="stick-tag">{{ aimKnob.firing ? '开火' : '瞄准' }}</span>
-          </div>
-          <div
-            class="stick-knob aim"
-            :style="{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }"
-          >⊕</div>
-        </div>
-      </div>
+      <TouchAimStick />
 
-      <!-- 右侧高频触控按键：精确瞄准 / 换弹 / 交互 -->
+      <TouchContextActions :interact="interactAction" :pickup="canPickUp ? '拾取' : ''" />
       <div class="touch-action-cluster">
-        <button
-          v-if="store.hud.interactPrompt"
-          type="button"
-          class="touch-btn interact"
-          @click="emitTouchAction('interact')"
-        >
-          交互
-        </button>
         <button
           type="button"
           class="touch-btn ads"
@@ -1780,32 +1677,6 @@ async function onToggleFullscreen(): Promise<void> {
   justify-content: center;
   z-index: 35;
 }
-.aim-hint-badge {
-  position: fixed;
-  right: max(46px, env(safe-area-inset-right));
-  bottom: max(36px, env(safe-area-inset-bottom));
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  border: 1.5px dashed rgba(255, 77, 79, 0.48);
-  background: rgba(10, 14, 18, 0.28);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  pointer-events: none;
-}
-.aim-hint-icon {
-  font-size: 20px;
-  color: rgba(255, 110, 112, 0.72);
-  line-height: 1;
-}
-.aim-hint-txt {
-  font-size: 9px;
-  font-weight: 700;
-  color: rgba(226, 232, 240, 0.6);
-}
 .stick-ring {
   position: absolute;
   inset: 0;
@@ -1824,10 +1695,6 @@ async function onToggleFullscreen(): Promise<void> {
 .touch-stick.sprint .stick-ring {
   border-color: #5ef29d;
   box-shadow: 0 0 16px rgba(94, 242, 157, 0.45);
-}
-.touch-stick.firing .stick-ring {
-  border-color: #ff4d4f;
-  box-shadow: 0 0 18px rgba(255, 77, 79, 0.55);
 }
 .stick-tag {
   font-size: 10px;
@@ -1850,15 +1717,11 @@ async function onToggleFullscreen(): Promise<void> {
   font-weight: 800;
   pointer-events: none;
 }
-.touch-stick.firing .stick-knob.aim {
-  background: rgba(255, 77, 79, 0.45);
-  border-color: #ff6b6b;
-}
 
 .touch-action-cluster {
   position: fixed;
   right: max(152px, calc(env(safe-area-inset-right) + 146px));
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: calc(104px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1881,12 +1744,6 @@ async function onToggleFullscreen(): Promise<void> {
   background: rgba(16, 185, 129, 0.28);
   border-color: #39e5b6;
   color: #5ef29d;
-}
-.touch-btn.interact {
-  background: rgba(255, 122, 0, 0.28);
-  border-color: #ff9f40;
-  color: #ffd089;
-  animation: hpPulse 1.1s ease-in-out infinite;
 }
 
 /* ── 手机横屏矮屏紧凑适配 ── */

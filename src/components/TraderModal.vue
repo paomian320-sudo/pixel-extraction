@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { vInventoryTouchDrag } from './inventoryTouchDrag';
 import { RARITY_CONFIG, RAID_COMBAT_CONFIG, WEAPON_BALLISTICS } from '@/config/gameConfig';
 import { useGameStore, getEffSize } from '@/core/gameStore';
 import { getAmmoTierDef } from '@/data/ammo';
 import { getArmorRepairFloor } from '@/data/armor';
 import { ITEM_CATALOG, getItemDef } from '@/data/items';
+import { MELEE_WEAPON_SPECS } from '@/data/meleeWeapons';
 import type { AmmoCaliber, EquipSlot, InventoryItem, ItemCategory, ItemDefinition } from '@/data/types';
 
 const props = defineProps<{
@@ -26,7 +28,7 @@ function onShopItemDragStart(e: DragEvent, defId: string): void {
   emit('buy-drag-start', defId);
 }
 
-type ShopTab = 'weapon' | 'gear' | 'repair' | 'med' | 'ammo' | 'all';
+type ShopTab = 'weapon' | 'melee' | 'gear' | 'repair' | 'med' | 'ammo' | 'all';
 type RightTab = 'gear' | 'stash';
 
 const activeTab = ref<ShopTab>('weapon');
@@ -34,6 +36,7 @@ const rightTab = ref<RightTab>('gear');
 
 const TABS: { key: ShopTab; label: string }[] = [
   { key: 'weapon', label: '枪械武器' },
+  { key: 'melee', label: '近战武器' },
   { key: 'gear', label: '防具背包' },
   { key: 'repair', label: '甲修套件' },
   { key: 'ammo', label: '弹药补给' },
@@ -68,6 +71,12 @@ const GEAR_OVERLAY_SRC: Record<string, string> = {
 
 const SHOP_ORDER = [
   'weapon_knife',
+  'weapon_fire_axe',
+  'weapon_cleaver',
+  'weapon_bottle',
+  ...MELEE_WEAPON_SPECS.filter(
+    (s) => s.id !== 'weapon_bottle' && s.id !== 'weapon_cleaver' && s.id !== 'weapon_fire_axe'
+  ).map((s) => s.id),
   'weapon_pistol',
   'weapon_glock',
   'weapon_revolver',
@@ -127,10 +136,23 @@ const SHOP_ORDER = [
   'ammo_sniper_lv5',
 ];
 
+const isMeleeDef = (def: ItemDefinition): boolean =>
+  def.category === 'weapon' && !def.weaponStats?.ballisticsKey;
+
 const filteredItems = computed<ItemDefinition[]>(() => {
   const all = SHOP_ORDER.map((id) => ITEM_CATALOG[id]).filter(Boolean);
   if (activeTab.value === 'all') return all;
+  if (activeTab.value === 'melee') return all.filter((def) => isMeleeDef(def));
+  if (activeTab.value === 'weapon') return all.filter((def) => def.category === 'weapon' && !isMeleeDef(def));
   return all.filter((def) => def.category === (activeTab.value as ItemCategory));
+});
+
+const stashAmmoCounts = computed(() => {
+  const counts: Record<string, number> = {};
+  for (const item of store.stash) {
+    counts[item.defId] = (counts[item.defId] ?? 0) + item.quantity;
+  }
+  return counts;
 });
 
 const selectedId = ref<string>('weapon_m4a1');
@@ -220,9 +242,7 @@ function showNotice(msg: string): void {
 }
 
 function handleBuy(def: ItemDefinition): void {
-  if (store.roubles < def.baseValue) return;
-  store.buyItem(def.id);
-  showNotice(`已购买 ${def.shortName}`);
+  showNotice(store.buyItem(def.id));
 }
 
 function handleSellStashItem(item: InventoryItem): void {
@@ -230,6 +250,114 @@ function handleSellStashItem(item: InventoryItem): void {
   if (store.sellContainerItem('stash', item.uid)) {
     showNotice(`已出售 ${def.shortName} (+${(def.baseValue * item.quantity).toLocaleString()})`);
   }
+}
+
+type CarrySource = 'pocket' | 'safe' | 'bag';
+const equipDrag = ref<{ source: CarrySource | 'stash'; uid: string; slot?: EquipSlot } | null>(null);
+const slotDrag = ref<EquipSlot | null>(null);
+const sellDropActive = ref(false);
+
+function startItemDrag(event: DragEvent, source: CarrySource | 'stash', item: InventoryItem): void {
+  const slot = getItemDef(item.defId).equipSlot;
+  equipDrag.value = { source, uid: item.uid, slot };
+  slotDrag.value = null;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', `item:${source}:${item.uid}`);
+  }
+}
+
+function startSlotDrag(event: DragEvent, slot: EquipSlot): void {
+  if (!store.loadout[slot]) {
+    event.preventDefault();
+    return;
+  }
+  slotDrag.value = slot;
+  equipDrag.value = null;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', `slot:${slot}`);
+  }
+}
+
+function clearAllDrag(): void {
+  equipDrag.value = null;
+  slotDrag.value = null;
+  sellDropActive.value = false;
+}
+
+function equipHeldItem(slot?: EquipSlot): void {
+  const drag = equipDrag.value;
+  clearAllDrag();
+  if (!drag || !drag.slot) return;
+  if (slot && slot !== drag.slot) {
+    showNotice('请拖到高亮的装备槽');
+    return;
+  }
+  const ok = store.equipItemFromContainer(drag.source, drag.uid, drag.slot);
+  showNotice(ok ? '已装备' : '无法换装，请检查旧装备的收纳空间');
+}
+
+function onGridDrop(event: DragEvent, target: CarrySource | 'stash', cellPx: number): void {
+  const gridEl = event.currentTarget as HTMLElement | null;
+  let gx = 0;
+  let gy = 0;
+  if (gridEl) {
+    const rect = gridEl.getBoundingClientRect();
+    gx = Math.max(0, Math.floor((event.clientX - rect.left) / cellPx));
+    gy = Math.max(0, Math.floor((event.clientY - rect.top) / cellPx));
+  }
+
+  // 从已装备槽位拖入网格 -> 卸下到对应容器
+  if (slotDrag.value) {
+    const slot = slotDrag.value;
+    clearAllDrag();
+    store.unequipSlot(slot, target);
+    return;
+  }
+
+  // 从商店商品拖入网格 -> 购买
+  const raw = event.dataTransfer?.getData('text/plain') ?? '';
+  if (raw.startsWith('shop:')) {
+    const defId = raw.slice(5);
+    const def = ITEM_CATALOG[defId];
+    clearAllDrag();
+    if (def) handleBuy(def);
+    return;
+  }
+
+  const drag = equipDrag.value;
+  clearAllDrag();
+  if (!drag) return;
+  const ok = store.moveOrTransferGridItem(drag.source, target, drag.uid, gx, gy);
+  if (!ok && drag.source !== target) {
+    // 若指定格子被占用，尝试自动寻找目标容器的空位
+    const cols = target === 'stash' ? store.stashCols : target === 'pocket' ? store.pocketCols : target === 'safe' ? store.safeCols : store.bagCols;
+    const rows = target === 'stash' ? store.stashRows : target === 'pocket' ? store.pocketRows : target === 'safe' ? store.safeRows : store.bagRows;
+    outer: for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (store.moveOrTransferGridItem(drag.source, target, drag.uid, x, y)) break outer;
+      }
+    }
+  }
+}
+
+function onMarketSellDrop(event: DragEvent): void {
+  const drag = equipDrag.value;
+  clearAllDrag();
+  if (!drag) {
+    event.preventDefault();
+    return;
+  }
+  const ok = store.sellContainerItem(drag.source, drag.uid);
+  if (ok) showNotice('已售出物品');
+}
+
+function handleSellContainerItem(source: CarrySource | 'stash', item: InventoryItem): void {
+  const def = getItemDef(item.defId);
+  const price = def.baseValue * item.quantity;
+  const ok = store.sellContainerItem(source, item.uid);
+  if (ok) showNotice(`已出售 ${def.shortName} (+${price.toLocaleString()} G)`);
 }
 
 function handleUnequip(slot: EquipSlot): void {
@@ -260,7 +388,13 @@ function handleUnequip(slot: EquipSlot): void {
       <!-- TWO MODULES: Left (Trading Post + Item Detail) | Right (Personal Gear <-> Stash) -->
       <div class="shop-two-col" :class="{ 'is-embedded': props.embedded }">
         <!-- MODULE 1 (LEFT): Trading Post (tabs + grid + item details) -->
-        <section class="market-module">
+        <section
+          class="market-module"
+          :class="{ 'is-sell-drop': sellDropActive && equipDrag }"
+          @dragover.prevent="equipDrag && (sellDropActive = true)"
+          @dragleave="sellDropActive = false"
+          @drop.prevent="onMarketSellDrop"
+        >
           <nav class="cat-top-tabs">
             <button
               v-for="tab in TABS"
@@ -293,7 +427,10 @@ function handleUnequip(slot: EquipSlot): void {
                     <img v-if="def.icon" :src="def.icon" class="pixel-art c-icon" />
                     <div v-else class="c-badge">{{ def.shortName }}</div>
                   </div>
-                  <div class="c-price">{{ def.baseValue.toLocaleString() }}</div>
+                  <div class="c-footer">
+                    <small v-if="def.category === 'ammo'" class="c-stock">仓库 {{ stashAmmoCounts[def.id] ?? 0 }} 发</small>
+                    <span class="c-price">{{ def.baseValue.toLocaleString() }}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -425,9 +562,9 @@ function handleUnequip(slot: EquipSlot): void {
           </div>
 
           <!-- Personal Gear (matches Hideout gear-only panel) -->
-          <div v-if="rightTab === 'gear'" class="gear-view">
+          <div v-if="rightTab === 'gear'" v-inventory-touch-drag="equipHeldItem" class="gear-view">
             <div class="gear-panel-head">
-              <span>角色整备</span>
+              <span>{{ equipDrag ? '松手装备，或拖到高亮槽位' : '角色整备' }}</span>
               <span class="armor-chip">{{ armorTierLabel }}</span>
             </div>
 
@@ -475,7 +612,13 @@ function handleUnequip(slot: EquipSlot): void {
                 <div class="pd-side-col">
                   <div
                     class="pd-slot"
-                    :title="equippedHead ? `${equippedHead.name}（双击卸下）` : '头盔槽（空）'"
+                    :class="{ 'equip-target': equipDrag?.slot === 'head' }"
+                    :draggable="Boolean(equippedHead)"
+                    @dragstart="startSlotDrag($event, 'head')"
+                    @dragend="clearAllDrag"
+                    @dragover.prevent
+                    @drop.stop.prevent="equipHeldItem('head')"
+                    :title="equippedHead ? `${equippedHead.name}（拖动/双击卸下）` : '头盔槽（空）'"
                     @dblclick="equippedHead && handleUnequip('head')"
                   >
                     <span class="slot-title">头盔</span>
@@ -490,7 +633,13 @@ function handleUnequip(slot: EquipSlot): void {
 
                   <div
                     class="pd-slot"
-                    :title="equippedBag ? `${equippedBag.name}（双击卸下）` : '背包槽（空）'"
+                    :class="{ 'equip-target': equipDrag?.slot === 'backpack' }"
+                    :draggable="Boolean(equippedBag)"
+                    @dragstart="startSlotDrag($event, 'backpack')"
+                    @dragend="clearAllDrag"
+                    @dragover.prevent
+                    @drop.stop.prevent="equipHeldItem('backpack')"
+                    :title="equippedBag ? `${equippedBag.name}（拖动/双击卸下）` : '背包槽（空）'"
                     @dblclick="equippedBag && handleUnequip('backpack')"
                   >
                     <span class="slot-title">背包</span>
@@ -504,7 +653,7 @@ function handleUnequip(slot: EquipSlot): void {
                   </div>
                 </div>
 
-                <div class="stage-doll-center">
+                <div class="stage-doll-center" @dragover.prevent @drop.prevent="equipHeldItem()">
                   <div class="paper-doll">
                     <img
                       v-if="equippedBag?.rigVisual && GEAR_OVERLAY_SRC[equippedBag.rigVisual.textureKey]"
@@ -528,13 +677,6 @@ function handleUnequip(slot: EquipSlot): void {
                       :src="GEAR_OVERLAY_SRC[equippedHead.rigVisual.textureKey]"
                       class="doll-layer doll-head pixel-art"
                     />
-                    <img
-                      v-if="equippedWeapon?.icon"
-                      :src="equippedWeapon.icon"
-                      class="doll-weapon pixel-art"
-                      :class="{ 'is-knife': equippedWeapon.id === 'weapon_knife' }"
-                      :style="equippedWeapon.id === 'weapon_knife' ? undefined : dollWeaponStyle"
-                    />
                   </div>
                   <span class="stage-op-tag">{{ store.activeOperatorDef.name }}</span>
                 </div>
@@ -542,7 +684,13 @@ function handleUnequip(slot: EquipSlot): void {
                 <div class="pd-side-col">
                   <div
                     class="pd-slot"
-                    :title="equippedBody ? `${equippedBody.name}（双击卸下）` : '护甲槽（空）'"
+                    :class="{ 'equip-target': equipDrag?.slot === 'body' }"
+                    :draggable="Boolean(equippedBody)"
+                    @dragstart="startSlotDrag($event, 'body')"
+                    @dragend="clearAllDrag"
+                    @dragover.prevent
+                    @drop.stop.prevent="equipHeldItem('body')"
+                    :title="equippedBody ? `${equippedBody.name}（拖动/双击卸下）` : '护甲槽（空）'"
                     @dblclick="equippedBody && handleUnequip('body')"
                   >
                     <span class="slot-title">护甲</span>
@@ -557,7 +705,13 @@ function handleUnequip(slot: EquipSlot): void {
 
                   <div
                     class="pd-slot"
-                    :title="equippedWeapon ? `${equippedWeapon.name}（双击卸下）` : '主武器槽（空）'"
+                    :class="{ 'equip-target': equipDrag?.slot === 'weapon' }"
+                    :draggable="Boolean(equippedWeapon)"
+                    @dragstart="startSlotDrag($event, 'weapon')"
+                    @dragend="clearAllDrag"
+                    @dragover.prevent
+                    @drop.stop.prevent="equipHeldItem('weapon')"
+                    :title="equippedWeapon ? `${equippedWeapon.name}（拖动/双击卸下）` : '主武器槽（空）'"
                     @dblclick="equippedWeapon && handleUnequip('weapon')"
                   >
                     <span class="slot-title">主武器</span>
@@ -585,15 +739,21 @@ function handleUnequip(slot: EquipSlot): void {
                       gridTemplateColumns: `repeat(${store.pocketCols}, ${carryCellPx}px)`,
                       gridTemplateRows: `repeat(${store.pocketRows}, ${carryCellPx}px)`,
                     }"
+                    @dragover.prevent
+                    @drop.stop.prevent="onGridDrop($event, 'pocket', carryCellPx)"
                   >
                     <div v-for="idx in store.pocketCols * store.pocketRows" :key="idx" class="bag-cell"></div>
                     <div
                       v-for="item in store.pockets"
                       :key="item.uid"
                       class="grid-item"
+                      draggable="true"
+                      @dragstart="startItemDrag($event, 'pocket', item)"
+                      @dragend="clearAllDrag"
+                      @contextmenu.prevent.stop="handleSellContainerItem('pocket', item)"
                       :class="`rarity-${getItemDef(item.defId).rarity}`"
                       :style="gridItemStyle(item, carryCellPx)"
-                      :title="getItemDef(item.defId).name"
+                      :title="`${getItemDef(item.defId).name}（拖动移格/售出 · 右键出售）`"
                     >
                       <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
                       <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
@@ -613,15 +773,21 @@ function handleUnequip(slot: EquipSlot): void {
                       gridTemplateColumns: `repeat(${store.safeCols}, ${carryCellPx}px)`,
                       gridTemplateRows: `repeat(${store.safeRows}, ${carryCellPx}px)`,
                     }"
+                    @dragover.prevent
+                    @drop.stop.prevent="onGridDrop($event, 'safe', carryCellPx)"
                   >
                     <div v-for="idx in store.safeCols * store.safeRows" :key="idx" class="bag-cell"></div>
                     <div
                       v-for="item in store.safeBox"
                       :key="item.uid"
                       class="grid-item"
+                      draggable="true"
+                      @dragstart="startItemDrag($event, 'safe', item)"
+                      @dragend="clearAllDrag"
+                      @contextmenu.prevent.stop="handleSellContainerItem('safe', item)"
                       :class="`rarity-${getItemDef(item.defId).rarity}`"
                       :style="gridItemStyle(item, carryCellPx)"
-                      :title="getItemDef(item.defId).name"
+                      :title="`${getItemDef(item.defId).name}（拖动移格/售出 · 右键出售）`"
                     >
                       <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
                       <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
@@ -644,15 +810,21 @@ function handleUnequip(slot: EquipSlot): void {
                     gridTemplateColumns: `repeat(${store.bagCols}, ${carryCellPx}px)`,
                     gridTemplateRows: `repeat(${store.bagRows}, ${carryCellPx}px)`,
                   }"
+                  @dragover.prevent
+                  @drop.stop.prevent="onGridDrop($event, 'bag', carryCellPx)"
                 >
                   <div v-for="idx in store.bagCols * store.bagRows" :key="idx" class="bag-cell"></div>
                   <div
                     v-for="item in store.raidBackpack"
                     :key="item.uid"
                     class="grid-item"
+                    draggable="true"
+                    @dragstart="startItemDrag($event, 'bag', item)"
+                    @dragend="clearAllDrag"
+                    @contextmenu.prevent.stop="handleSellContainerItem('bag', item)"
                     :class="`rarity-${getItemDef(item.defId).rarity}`"
                     :style="gridItemStyle(item, carryCellPx)"
-                    :title="getItemDef(item.defId).name"
+                    :title="`${getItemDef(item.defId).name}（拖动移格/售出 · 右键出售）`"
                   >
                     <img v-if="getItemDef(item.defId).icon" :src="getItemDef(item.defId).icon" class="pixel-art g-icon" />
                     <span v-if="item.quantity > 1" class="g-qty">x{{ item.quantity }}</span>
@@ -677,15 +849,20 @@ function handleUnequip(slot: EquipSlot): void {
                   gridTemplateColumns: `repeat(${store.stashCols}, ${stashCellPx}px)`,
                   gridTemplateRows: `repeat(${store.stashRows}, ${stashCellPx}px)`,
                 }"
+                @dragover.prevent
+                @drop.stop.prevent="onGridDrop($event, 'stash', stashCellPx)"
               >
                 <div v-for="idx in store.stashCols * store.stashRows" :key="idx" class="bag-cell"></div>
                 <div
                   v-for="item in store.stash"
                   :key="item.uid"
                   class="grid-item stash-sellable"
+                  draggable="true"
+                  @dragstart="startItemDrag($event, 'stash', item)"
+                  @dragend="clearAllDrag"
                   :class="`rarity-${getItemDef(item.defId).rarity}`"
                   :style="gridItemStyle(item, stashCellPx)"
-                  :title="`${getItemDef(item.defId).name} · 双击/右键出售 (+${(getItemDef(item.defId).baseValue * item.quantity).toLocaleString()})`"
+                  :title="`${getItemDef(item.defId).name} · 拖动移格/售出 · 双击/右键出售 (+${(getItemDef(item.defId).baseValue * item.quantity).toLocaleString()})`"
                   @dblclick.stop="handleSellStashItem(item)"
                   @contextmenu.prevent.stop="handleSellStashItem(item)"
                 >
@@ -790,6 +967,13 @@ function handleUnequip(slot: EquipSlot): void {
   gap: 7px;
   min-height: 0;
   min-width: 0;
+  border-radius: 8px;
+  transition: box-shadow 0.15s ease, outline-color 0.15s ease;
+}
+.market-module.is-sell-drop {
+  outline: 2px dashed #f5b942;
+  outline-offset: 2px;
+  box-shadow: 0 0 18px rgba(245, 185, 66, 0.25);
 }
 .cat-top-tabs {
   display: flex;
@@ -859,10 +1043,12 @@ function handleUnequip(slot: EquipSlot): void {
 .clean-card.rarity-legendary { border-left: 3px solid #f3c64f; }
 .clean-card.rarity-mythic { border-left: 3px solid #ff4d4f; }
 .c-name { font-size: 11.5px; font-weight: 700; color: #e4e8ec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.c-media { flex: 1; display: flex; align-items: center; justify-content: center; }
-.c-icon { width: 46px; height: 46px; object-fit: contain; }
+.c-media { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 2px 0; overflow: hidden; }
+.c-icon { width: 88%; height: 62px; max-width: 118px; max-height: 100%; object-fit: contain; image-rendering: pixelated; }
 .c-badge { background: #1d252f; border: 1px solid #33404f; padding: 4px 7px; font-size: 11px; font-weight: 700; color: #f3c64f; }
-.c-price { text-align: right; font-size: 11.5px; font-weight: 800; color: #f3c64f; font-variant-numeric: tabular-nums; }
+.c-footer { display: flex; flex-shrink: 0; align-items: baseline; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.c-stock { font-size: 10px; line-height: 12px; color: #aebdca; }
+.c-price { margin-left: auto; font-size: 11.5px; font-weight: 800; color: #f3c64f; }
 
 .detail-pane {
   background: #161d25;
@@ -879,15 +1065,16 @@ function handleUnequip(slot: EquipSlot): void {
 .d-title-row h3 { margin: 0; font-size: 14.5px; }
 .d-size { font-size: 10.5px; color: #7e8a98; }
 .d-preview {
-  height: 58px;
+  height: 78px;
   background: #141920;
   border: 1px solid #262e38;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
 }
-.d-img { width: 50px; height: 50px; object-fit: contain; }
+.d-img { width: 86%; height: 70px; max-width: 156px; object-fit: contain; image-rendering: pixelated; }
 .d-badge { font-size: 14px; font-weight: 800; color: #f3c64f; }
 .d-desc { margin: 0; font-size: 10.5px; color: #8d99a8; line-height: 1.4; }
 .stats-block { display: flex; flex-direction: column; gap: 6px; }
@@ -1009,6 +1196,7 @@ function handleUnequip(slot: EquipSlot): void {
   border-radius: 6px;
   cursor: pointer;
 }
+.pd-slot.equip-target { outline: 2px solid #eab65c; outline-offset: -2px; }
 .pd-slot:hover { border-color: #f3c64f; background: #1e2c3a; }
 .slot-title { font-size: 9px; font-weight: 700; color: #f1f5f9; }
 .pd-icon {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vInventoryTouchDrag } from "./inventoryTouchDrag";
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { soundEngine } from '@/audio/soundEngine';
 import OperatorLoadoutPanel from '@/components/OperatorLoadoutPanel.vue';
@@ -505,10 +506,12 @@ function previewStyle(
 
 <template>
   <div
+    v-inventory-touch-drag
     class="modal-backdrop"
+    :class="{ 'is-dragging': Boolean(activeDrag) }"
     @mousedown.stop
     @dragover.prevent
-    @drop.prevent="onDropToGround"
+    @drop.self.prevent="onDropToGround"
     @click.self="store.closeInventory()"
   >
     <div class="inv-shell" :class="{ 'has-container': Boolean(store.activeContainer) }">
@@ -694,6 +697,7 @@ function previewStyle(
   pointer-events: none;
   z-index: 40;
 }
+.modal-backdrop.is-dragging { pointer-events: auto; }
 .inv-shell {
   width: min(358px, 96vw);
   max-height: calc(100dvh - 28px);
@@ -1367,5 +1371,8 @@ function previewStyle(
   .g-drop {
     opacity: 0.85;
   }
+}
+@media (any-pointer: coarse) {
+  .inv-shell, .inv-shell.has-container { max-width: calc(100vw - 60px); }
 }
 </style>

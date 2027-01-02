@@ -5,7 +5,7 @@
  "objectalignment": "bottomleft",
  "tilewidth": 384,
  "tileheight": 416,
- "tilecount": 81,
+ "tilecount": 83,
  "columns": 0,
  "tiles": [
   {
@@ -493,6 +493,18 @@
    "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Bucket_1.png",
    "imagewidth": 32,
    "imageheight": 32
+  },
+  {
+   "id": 81,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Hanging_Cooking_Pot_1.png",
+   "imagewidth": 96,
+   "imageheight": 64
+  },
+  {
+   "id": 82,
+   "image": "../../modern_exteriors/11_Camping_Singles_32x32/ME_Singles_Camping_32x32_Sleeping_Bag_1.png",
+   "imagewidth": 32,
+   "imageheight": 64
   }
  ]
 }

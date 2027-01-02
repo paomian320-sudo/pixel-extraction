@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>无限地牢 // 电脑显示器类收藏品编辑器</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; background: #0c1016; color: #e2e8f0; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    .wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    header { background: #131922; border: 1px solid #2b3648; border-top: 3px solid #f59e0b; padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 19px; }
+    .sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #131922; border: 1px solid #2b3648; padding: 10px 14px; position: sticky; top: 8px; z-index: 20; }
+    button { cursor: pointer; padding: 6px 12px; font-size: 12.5px; font-weight: 700; color: #e2e8f0; background: #1e293b; border: 1px solid #3b4b63; }
+    button:hover { border-color: #f59e0b; }
+    button.primary { margin-left: auto; background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%); border-color: #fbbf24; color: #111827; }
+    .stats { font-size: 12.5px; color: #cbd5e1; }
+    .stats b { color: #fbbf24; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; }
+    .card { background: #131922; border: 1px solid #2b3648; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .card.included { border-color: rgba(74, 222, 128, 0.55); }
+    .card.excluded { opacity: 0.52; }
+    .top { display: flex; gap: 10px; align-items: center; }
+    .preview { width: 64px; height: 64px; flex-shrink: 0; background: #0a0e14; border: 1px solid #2b3648; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .preview img { max-width: 58px; max-height: 58px; image-rendering: pixelated; object-fit: contain; }
+    .meta { flex: 1; min-width: 0; }
+    .id-tag { font-family: monospace; font-size: 11px; color: #fde68a; }
+    .fname { font-family: monospace; font-size: 10.5px; color: #93c5fd; word-break: break-all; margin-top: 2px; }
+    .kind-badge { display: inline-block; margin-top: 3px; font-size: 10px; padding: 1px 6px; border: 1px solid; }
+    .kind-badge.static { color: #86efac; border-color: rgba(74,222,128,.45); background: rgba(34,197,94,.12); }
+    .kind-badge.anim { color: #7dd3fc; border-color: rgba(56,189,248,.45); background: rgba(14,165,233,.12); }
+    .form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11.5px; }
+    .field { display: flex; flex-direction: column; gap: 2px; }
+    .field.full { grid-column: span 2; }
+    .field label { color: #94a3b8; font-size: 10.5px; }
+    .field input, .field select { background: #0a0e14; border: 1px solid #334155; color: #f8fafc; padding: 4px 7px; font-size: 12px; }
+    .foot { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; border-top: 1px solid rgba(148,163,184,.14); padding-top: 6px; }
+    .foot label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
+    .output { display: none; background: #0a0e14; border: 1px solid #f59e0b; padding: 12px; flex-direction: column; gap: 8px; }
+    .output.open { display: flex; }
+    textarea { width: 100%; height: 220px; background: #111827; color: #e2e8f0; border: 1px solid #334155; padding: 10px; font-family: monospace; font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>《无限地牢》电脑 / 显示器 / 电视类收藏品编辑器</h1>
+        <div class="sub">已为你预填好 20 款素材的默认名称、简称、稀有度、估值、重量与描述，可直接修改或取消勾选不需要的条目。</div>
+      </div>
+      <div class="stats">已选中加入白名单：<b id="selCount">0</b> / 20</div>
+    </header>
+
+    <div class="toolbar">
+      <button type="button" onclick="selectGroup('static')">仅勾选静态单图（9）</button>
+      <button type="button" onclick="selectGroup('all')">全选（20）</button>
+      <button type="button" onclick="selectGroup('none')">全不选</button>
+      <button type="button" class="primary" onclick="exportJson()">导出 JSON 并复制</button>
+    </div>
+
+    <div class="output" id="outputBox">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="color:#fde68a;">已导出选中的条目（复制发回对话即可写入 src/data/items.ts）：</strong>
+        <button type="button" onclick="copyOut()">复制 JSON</button>
+      </div>
+      <textarea id="outputText" readonly></textarea>
+    </div>
+
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <script>
+    const ITEMS = [
+      { id: 'collectible_control_pc', type: 'static', include: true, name: '控制终端主机', shortName: '控制主机', rarity: 'rare', baseValue: 3200, weightKg: 2.2, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Control_PC.png', description: '带有实体按键的复古控制终端，内部存储着站台数据。' },
+      { id: 'collectible_control_big_monitor', type: 'static', include: true, name: '大型监控显示器', shortName: '大显示器', rarity: 'rare', baseValue: 3600, weightKg: 2.8, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Control_Big_Monitor.png', description: '宽屏安防监控屏幕，黑市技术商高价收购。' },
+      { id: 'collectible_control_small_monitor', type: 'static', include: true, name: '小型控制显示器', shortName: '小显示器', rarity: 'uncommon', baseValue: 1800, weightKg: 1.4, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Control_Small_Monitor.png', description: '紧凑型工作台副屏，外壳保存完好。' },
+      { id: 'collectible_map_monitor', type: 'static', include: true, name: '线路地图显示屏', shortName: '地图屏', rarity: 'rare', baseValue: 2900, weightKg: 2.0, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Map_Monitor.png', description: '显示地下通道拓扑的旧式液晶屏。' },
+      { id: 'collectible_station_monitor', type: 'static', include: true, name: '台式电脑显示器', shortName: '显示器', rarity: 'uncommon', baseValue: 2200, weightKg: 1.8, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Monitor.png', description: '常见的工业显示器，电路板完好无损。' },
+      { id: 'collectible_white_control_mon_l', type: 'static', include: true, name: '白色主控屏（左）', shortName: '白控屏L', rarity: 'uncommon', baseValue: 2400, weightKg: 1.9, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Control_Monitor_Left.png', description: '白色涂装轨道控制台左侧显示单元。' },
+      { id: 'collectible_white_control_mon_r', type: 'static', include: true, name: '白色主控屏（右）', shortName: '白控屏R', rarity: 'uncommon', baseValue: 2400, weightKg: 1.9, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Control_Monitor_Right.png', description: '白色涂装轨道控制台右侧显示单元。' },
+      { id: 'collectible_white_monitor_1', type: 'static', include: true, name: '白色工业屏幕 A', shortName: '白屏A', rarity: 'uncommon', baseValue: 2000, weightKg: 1.6, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Monitor_1.png', description: '便携型白色数据监控屏幕。' },
+      { id: 'collectible_white_monitor_2', type: 'static', include: true, name: '白色工业屏幕 B', shortName: '白屏B', rarity: 'uncommon', baseValue: 2000, weightKg: 1.6, icon: '/assets/map/modern_exteriors/20_Subway_and_Train_Station_Singles_32x32/ME_Singles_Subway_and_Train_Station_32x32_Train_White_Monitor_2.png', description: '另一型号的白色数据监控屏幕。' },
+
+      { id: 'collectible_control_room_screens', type: 'anim', include: false, name: '中控室联屏阵列', shortName: '联屏阵列', rarity: 'epic', baseValue: 8500, weightKg: 4.0, icon: '/assets/map/modern_interiors/animated/animated_control_room_screens_32x32.png', description: '动效精灵表：仍在闪烁的机房联屏组件。' },
+      { id: 'collectible_control_room_server', type: 'anim', include: false, name: '加密服务器机柜', shortName: '服务器', rarity: 'legendary', baseValue: 16800, weightKg: 5.5, icon: '/assets/map/modern_interiors/animated/animated_control_room_server_32x32.png', description: '动效精灵表：高价值数据服务器核心。' },
+      { id: 'collectible_ad_monitor', type: 'anim', include: false, name: '商铺广告屏', shortName: '广告屏', rarity: 'rare', baseValue: 3400, weightKg: 2.5, icon: '/assets/map/modern_interiors/animated/animated_clothing_store_advertising_monitor_32x32.png', description: '动效精灵表：循环播放画面的电子广告屏。' },
+      { id: 'collectible_hospital_screen', type: 'anim', include: false, name: '医疗监护彩屏', shortName: '监护屏', rarity: 'epic', baseValue: 7600, weightKg: 2.6, icon: '/assets/map/modern_interiors/animated/animated_hospital_screen_color_32x32.png', description: '动效精灵表：精密生命体征监控彩屏。' },
+      { id: 'collectible_xray_screen', type: 'anim', include: false, name: 'X光成像终端', shortName: 'X光屏', rarity: 'epic', baseValue: 9200, weightKg: 3.2, icon: '/assets/map/modern_interiors/animated/animated_hospital_xraymachine_screen_32x32.png', description: '动效精灵表：医疗影像读取屏幕。' },
+      { id: 'collectible_xray_arm', type: 'anim', include: false, name: 'X光片（手臂）', shortName: '手臂X光', rarity: 'rare', baseValue: 2600, weightKg: 0.4, icon: '/assets/map/modern_interiors/animated/animated_hospital_xrayscreen_arm_32x32.png', description: '动效精灵表：手臂骨骼透视影像板。' },
+      { id: 'collectible_xray_head', type: 'anim', include: false, name: 'X光片（头部）', shortName: '头部X光', rarity: 'rare', baseValue: 2900, weightKg: 0.4, icon: '/assets/map/modern_interiors/animated/animated_hospital_xrayscreen_head_32x32.png', description: '动效精灵表：颅骨透视影像板。' },
+      { id: 'collectible_old_tv', type: 'anim', include: false, name: '老式显像管电视', shortName: '老电视', rarity: 'uncommon', baseValue: 1600, weightKg: 3.5, icon: '/assets/map/modern_interiors/animated/animated_old_tv_32x32.png', description: '动效精灵表：带雪花屏的老式 CRT 电视机。' },
+      { id: 'collectible_tv_report', type: 'anim', include: false, name: '新闻直播电视', shortName: '新闻电视', rarity: 'rare', baseValue: 3800, weightKg: 3.4, icon: '/assets/map/modern_interiors/animated/animated_TV_reportage_32x32.png', description: '动效精灵表：播放灾前新闻的电视机。' },
+      { id: 'collectible_tv_hosp_1', type: 'anim', include: false, name: '医院播报屏 A', shortName: '医报屏A', rarity: 'rare', baseValue: 3500, weightKg: 3.0, icon: '/assets/map/modern_interiors/animated/animated_TV_reportage_hospital_32x32.png', description: '动效精灵表：医院候诊区播报屏幕。' },
+      { id: 'collectible_tv_hosp_2', type: 'anim', include: false, name: '医院播报屏 B', shortName: '医报屏B', rarity: 'rare', baseValue: 3500, weightKg: 3.0, icon: '/assets/map/modern_interiors/animated/animated_TV_reportage_hospital_2_32x32.png', description: '动效精灵表：医院候诊区备用播报屏。' },
+    ];
+
+    function esc(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    function updateStats() {
+      document.getElementById('selCount').textContent = ITEMS.filter(x => x.include).length;
+    }
+
+    function selectGroup(mode) {
+      for (const it of ITEMS) {
+        if (mode === 'all') it.include = true;
+        else if (mode === 'none') it.include = false;
+        else if (mode === 'static') it.include = it.type === 'static';
+      }
+      render();
+    }
+
+    function render() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      ITEMS.forEach((it, idx) => {
+        const card = document.createElement('div');
+        card.className = 'card ' + (it.include ? 'included' : 'excluded');
+        const fname = it.icon.split('/').pop();
+        card.innerHTML =
+          '<div class="top">' +
+            '<div class="preview"><img src="' + esc(it.icon) + '" alt="' + esc(it.name) + '" /></div>' +
+            '<div class="meta">' +
+              '<div class="id-tag">' + esc(it.id) + '</div>' +
+              '<div class="fname">' + esc(fname) + '</div>' +
+              '<span class="kind-badge ' + it.type + '">' + (it.type === 'static' ? '静态单图 · 推荐直接入表' : '动效精灵表 · 需截取首帧') + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="form">' +
+            '<div class="field"><label>中文名称</label><input type="text" value="' + esc(it.name) + '" oninput="ITEMS[' + idx + '].name=this.value" /></div>' +
+            '<div class="field"><label>简称（格子内）</label><input type="text" value="' + esc(it.shortName) + '" oninput="ITEMS[' + idx + '].shortName=this.value" /></div>' +
+            '<div class="field"><label>稀有度</label>' +
+              '<select onchange="ITEMS[' + idx + '].rarity=this.value">' +
+                ['common','uncommon','rare','epic','legendary','mythic'].map(r => '<option value="' + r + '"' + (it.rarity === r ? ' selected' : '') + '>' + r + '</option>').join('') +
+              '</select>' +
+            '</div>' +
+            '<div class="field"><label>估值 (G) / 重量 (kg)</label>' +
+              '<div style="display:flex;gap:4px;">' +
+                '<input type="number" style="width:55%;" value="' + it.baseValue + '" oninput="ITEMS[' + idx + '].baseValue=Number(this.value)||0" />' +
+                '<input type="number" step="0.1" style="width:45%;" value="' + it.weightKg + '" oninput="ITEMS[' + idx + '].weightKg=Number(this.value)||0" />' +
+              '</div>' +
+            '</div>' +
+            '<div class="field full"><label>描述</label><input type="text" value="' + esc(it.description) + '" oninput="ITEMS[' + idx + '].description=this.value" /></div>' +
+          '</div>' +
+          '<div class="foot">' +
+            '<label><input type="checkbox"' + (it.include ? ' checked' : '') + ' onchange="ITEMS[' + idx + '].include=this.checked; render();" /> 加入收藏品白名单</label>' +
+            '<span style="color:#94a3b8;">1×1 格</span>' +
+          '</div>';
+        grid.appendChild(card);
+      });
+      updateStats();
+    }
+
+    function exportJson() {
+      const selected = ITEMS.filter(x => x.include).map(({ id, name, shortName, rarity, baseValue, weightKg, icon, description, type }) => ({
+        id, name, shortName, rarity, baseValue, weightKg, gridW: 1, gridH: 1, icon, description, type
+      }));
+      const txt = JSON.stringify(selected, null, 2);
+      document.getElementById('outputText').value = txt;
+      document.getElementById('outputBox').classList.add('open');
+      document.getElementById('outputBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      navigator.clipboard?.writeText(txt).catch(() => {});
+    }
+
+    function copyOut() {
+      const ta = document.getElementById('outputText');
+      ta.select();
+      navigator.clipboard?.writeText(ta.value).catch(() => {});
+    }
+
+    render();
+  </script>
+</body>
+</html>

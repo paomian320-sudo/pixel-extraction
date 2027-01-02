@@ -11,12 +11,13 @@ import { useGameStore } from '@/core/gameStore';
 import type { SafeBoxLevel } from '@/data/safeBoxUpgrade';
 import type { ItemDefinition, ItemRarity, UpgradeDimension } from '@/data/types';
 import { UPGRADE_DIMENSION_TEMPLATES, UPGRADE_DIMENSIONS, type UpgradeMaterialReq } from '@/data/weaponUpgrade';
+import { MELEE_LIBRARY } from '@/data/meleeLibrary';
 import CollectiblePickerTab from '@/components/CollectiblePickerTab.vue';
 
 const emit = defineEmits<{ close: []; saved: [] }>();
 const store = useGameStore();
 
-type ConfigTab = 'player' | 'enemy' | 'weapon' | 'upgrade' | 'gear' | 'loot' | 'collectible' | 'picker' | 'safebox';
+type ConfigTab = 'player' | 'enemy' | 'weapon' | 'melee' | 'upgrade' | 'gear' | 'loot' | 'collectible' | 'picker' | 'safebox';
 const ENEMY_CONFIG_TABS = [
   { key: 'ranged_common', label: '远程通用AI' },
   { key: 'scavenger', label: '拾荒者' },
@@ -63,7 +64,6 @@ const draft = ref<RuntimeConfigBundle>(snapshotLiveConfig());
 const statusMsg = ref('');
 
 const WEAPON_LABELS: Record<string, string> = {
-  slingshot: '自制弹弓',
   pistol: 'M9 手枪',
   smg: 'MP5 冲锋枪',
   rhino: '犀牛冲锋枪',
@@ -312,6 +312,9 @@ async function handleReset(): Promise<void> {
         <button :class="{ active: activeTab === 'picker' }" @click="activeTab = 'picker'">
           收藏品图鉴 (873)
         </button>
+        <button :class="{ active: activeTab === 'melee' }" @click="activeTab = 'melee'">
+          近战武器库 ({{ MELEE_LIBRARY.length }})
+        </button>
         <button :class="{ active: activeTab === 'safebox' }" @click="activeTab = 'safebox'">
           安全箱配置
         </button>
@@ -319,6 +322,68 @@ async function handleReset(): Promise<void> {
 
       <div class="cfg-body" @click="openPickerKey = null">
         <!-- 1. 主角与经济 -->
+        <section v-if="activeTab === 'melee'" class="cfg-section">
+          <div class="cfg-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">近战武器素材库（Domin Dev 50 把）</h3>
+                <p style="margin:4px 0 0;font-size:12px;color:#8fa0b2;">
+                  目前仅启用 <strong>#44 消防斧</strong>（已上架黑市商人）。其余 49 把保留在此，后期需要哪把随时启用。
+                </p>
+              </div>
+              <a
+                href="/melee-showcase.html"
+                target="_blank"
+                style="padding:6px 12px;border-radius:6px;border:1px solid rgba(255,159,64,0.55);color:#ffd099;text-decoration:none;font-size:12px;white-space:nowrap;"
+              >
+                打开手持预览页 ↗
+              </a>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;">
+              <div
+                v-for="mw in MELEE_LIBRARY"
+                :key="mw.id"
+                :style="{
+                  background: mw.enabled ? 'rgba(46,229,163,0.1)' : '#111821',
+                  border: mw.enabled ? '1px solid rgba(46,229,163,0.55)' : '1px solid rgba(255,255,255,0.08)',
+                  borderRadius: '8px',
+                  padding: '8px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '4px',
+                }"
+              >
+                <div style="width:96px;height:48px;display:flex;align-items:center;justify-content:center;">
+                  <img
+                    :src="mw.previewSrc"
+                    :alt="mw.name"
+                    class="pixel-art"
+                    :style="{
+                      maxWidth: '92px',
+                      maxHeight: '46px',
+                      transform: mw.flipY ? 'scaleY(-1)' : undefined,
+                    }"
+                  />
+                </div>
+                <span style="font-size:11px;color:#8fa0b2;font-family:monospace;">#{{ mw.id }}</span>
+                <span style="font-size:12px;font-weight:700;color:#eef4f9;">{{ mw.name }}</span>
+                <span
+                  :style="{
+                    fontSize: '10px',
+                    padding: '1px 6px',
+                    borderRadius: '4px',
+                    background: mw.enabled ? 'rgba(46,229,163,0.2)' : 'rgba(255,255,255,0.06)',
+                    color: mw.enabled ? '#6df0b8' : '#8ea0b2',
+                  }"
+                >
+                  {{ mw.enabled ? '已启用 · 商店可购' : '待启用' }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section v-if="activeTab === 'player'" class="cfg-section">
           <div class="cfg-card">
             <h3>干员战斗属性</h3>

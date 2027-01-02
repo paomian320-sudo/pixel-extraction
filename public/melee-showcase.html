@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>近战武器手持效果预览 · Domin Dev (50 把)</title>
+  <style>
+    :root {
+      --bg: #0c1117;
+      --card: #141c25;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #e6eef5;
+      --muted: #8ea0b3;
+      --accent: #ff9f40;
+      --green: #38e29d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .wrap { max-width: 1480px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 4px; font-size: 20px; color: var(--accent); }
+    .sub { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .toolbar {
+      position: sticky;
+      top: 10px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      background: rgba(20, 28, 37, 0.96);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+    }
+    .ctl {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .ctl input[type="range"] { width: 92px; accent-color: var(--accent); }
+    .val { font-family: monospace; color: #fff; min-width: 34px; }
+    button {
+      background: #1d2734;
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: #fff; }
+    button.active {
+      background: rgba(255, 159, 64, 0.18);
+      border-color: var(--accent);
+      color: #ffd099;
+      font-weight: 700;
+    }
+    button.primary {
+      background: rgba(56, 226, 157, 0.16);
+      border-color: rgba(56, 226, 157, 0.55);
+      color: #6df0b8;
+      font-weight: 700;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: border-color 0.14s ease, transform 0.1s ease;
+    }
+    .card:hover { border-color: rgba(255, 159, 64, 0.6); transform: translateY(-2px); }
+    .card.picked {
+      border-color: var(--green);
+      background: linear-gradient(180deg, #132520, #141c25);
+      box-shadow: 0 0 0 1px rgba(56, 226, 157, 0.35);
+    }
+    .card.ref { border-color: rgba(92, 184, 255, 0.55); }
+    .stage {
+      width: 100%;
+      height: 124px;
+      border-radius: 8px;
+      background:
+        linear-gradient(45deg, rgba(255,255,255,0.03) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(255,255,255,0.03) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.03) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.03) 75%),
+        #0f151d;
+      background-size: 16px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    canvas.cv { image-rendering: pixelated; }
+    .pick-badge {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(56, 226, 157, 0.22);
+      color: #6df0b8;
+      display: none;
+    }
+    .card.picked .pick-badge { display: block; }
+    .card-id {
+      font-size: 11px;
+      font-family: monospace;
+      color: var(--muted);
+    }
+    .card-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #fff;
+      text-align: center;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #173329;
+      border: 1px solid var(--green);
+      color: #8af5c8;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>近战武器手持效果预览 // Domin Dev 50 把（64×32 透明底）</h1>
+        <p class="sub">
+          实时套在 LimeZu 干员手上（与游戏内像素密度一致），第一张为现有 <code>weapon_ak74.png</code> 风格/尺寸对比参考。
+          <strong>点击任意卡片可勾选喜欢的武器</strong>，顶部可一键复制选中清单与缩放/握把参数。
+        </p>
+      </div>
+      <div class="ctl" id="pickedCount" style="font-size:13px;color:#6df0b8;font-weight:700;">已选：0 把</div>
+    </header>
+
+    <div class="toolbar">
+      <label class="ctl">武器缩放
+        <input id="scaleSlider" type="range" min="0.5" max="1.6" step="0.02" value="0.98" />
+        <span id="scaleVal" class="val">0.98</span>
+      </label>
+      <label class="ctl">手部 X
+        <input id="offX" type="range" min="-16" max="24" step="1" value="8" />
+        <span id="offXVal" class="val">8</span>
+      </label>
+      <label class="ctl">手部 Y
+        <input id="offY" type="range" min="-20" max="20" step="1" value="7" />
+        <span id="offYVal" class="val">7</span>
+      </label>
+      <button id="toggleFlip">⇄ 朝左预览</button>
+      <button id="toggleSwing">▶ 挥击动画</button>
+      <button id="clearPicks">清空勾选</button>
+      <button id="copyPicks" class="primary">📋 复制已选武器</button>
+    </div>
+
+    <div id="grid" class="grid"></div>
+  </div>
+  <div id="toast" class="toast">已复制已选武器清单！</div>
+
+  <script>
+    // 与 FreePixelMeleeWeaponPack.png (10列x5行) 对齐的参考命名
+    const NAMES = {
+      1: '绑刀长矛', 2: '碎酒瓶', 3: '木质钉棒', 4: '粗树枝', 5: '木吉他',
+      6: '生锈铁管', 7: '小战斧', 8: '圆锯锤', 9: '长木棍', 10: '镰刀',
+      11: '折弯铁管', 12: '美工刀', 13: '猎刀', 14: '手锯', 15: '橙色电锯',
+      16: '十字长剑', 17: '战术匕首', 18: '短弯刀', 19: '螺丝刀', 20: '重砍刀',
+      21: '管钳扳手', 22: '梅花扳手', 23: '撬棍', 24: '平底锅', 25: '干草叉',
+      26: '铁铲', 27: '军绿工兵铲', 28: '海盗军刀', 29: '金色军刀', 30: '鹤嘴锄',
+      31: '直刃砍刀', 32: '厨房长刀', 33: '短刀', 34: '菜刀', 35: '水果刀',
+      36: '高尔夫球杆', 37: '黑色警棍', 38: '重型大锤', 39: '羊角小锤', 40: '三叉短刃',
+      41: '木质棒球棍', 42: '铁丝网棒球棍', 43: '铝制棒球棍', 44: '消防斧', 45: '野营手斧',
+      46: '迷你手斧', 47: '武士刀', 48: '短太刀', 49: '宽板木棒', 50: '曲棍球杆'
+    };
+
+    // 斧头类原图刃口朝上（7 小战斧, 44 消防斧, 45 野营手斧, 46 迷你手斧），默认上下翻转使刃口朝下
+    const flipYSet = new Set(['7', '44', '45', '46']);
+    const STORAGE_KEY = 'melee_preview_picks_v1';
+    const picked = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'));
+    let wScale = 0.98;
+    let handX = 8;
+    let handY = 7;
+    let flipLeft = false;
+    let swinging = false;
+    let swingPhase = 0;
+
+    const ZOOM = 2.2;
+    const playerImg = new Image();
+    playerImg.src = './assets/characters/limezu/limezu_scout_1_sheet.png';
+    let playerLoaded = false;
+
+    const items = []; // { id, name, src, isRef, cv, ctx, img, loaded, card }
+
+    function savePicks() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([...picked]));
+      document.getElementById('pickedCount').textContent = `已选：${picked.size} 把`;
+    }
+
+    function createCard(id, name, src, isRef = false) {
+      const card = document.createElement('div');
+      card.className = 'card' + (isRef ? ' ref' : '') + (picked.has(id) ? ' picked' : '');
+      card.innerHTML = `
+        <div class="stage">
+          <span class="pick-badge">已选</span>
+          <canvas class="cv" width="190" height="128"></canvas>
+        </div>
+        <div class="card-id">${isRef ? 'REF · 现有枪械对比' : `#${id} · ${id}.png`}${flipYSet.has(id) ? ' · 刃朝下' : ''}</div>
+        <div class="card-name">${name}</div>
+        ${isRef ? '' : '<button type="button" class="flip-y-btn" style="padding:2px 7px;font-size:10px;margin-top:2px;">⇅ 翻转刃向</button>'}
+      `;
+      if (!isRef) {
+        card.addEventListener('click', (e) => {
+          if (e.target.classList.contains('flip-y-btn')) {
+            e.stopPropagation();
+            if (flipYSet.has(id)) flipYSet.delete(id);
+            else flipYSet.add(id);
+            card.querySelector('.card-id').textContent = `#${id} · ${id}.png${flipYSet.has(id) ? ' · 刃朝下' : ''}`;
+            drawItem(entry);
+            return;
+          }
+          if (picked.has(id)) picked.delete(id);
+          else picked.add(id);
+          card.classList.toggle('picked', picked.has(id));
+          savePicks();
+        });
+      }
+      document.getElementById('grid').appendChild(card);
+
+      const cv = card.querySelector('canvas');
+      const ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      const img = new Image();
+      img.src = src;
+      const entry = { id, name, src, isRef, cv, ctx, img, loaded: false, grip: null, card };
+      img.onload = () => {
+        entry.loaded = true;
+        entry.grip = isRef ? { x: img.width * 0.35, y: img.height * 0.5 } : computeGrip(img);
+        drawItem(entry);
+      };
+      items.push(entry);
+    }
+
+    // 扫描真实非透明像素，定位左侧把手中心 (gx, gy)，彻底解决短武器/斧头透明留白悬空问题
+    function computeGrip(img) {
+      const tmp = document.createElement('canvas');
+      tmp.width = img.width;
+      tmp.height = img.height;
+      const tctx = tmp.getContext('2d');
+      tctx.drawImage(img, 0, 0);
+      const data = tctx.getImageData(0, 0, img.width, img.height).data;
+      let minX = img.width, maxX = 0, minY = img.height, maxY = 0;
+      for (let y = 0; y < img.height; y++) {
+        for (let x = 0; x < img.width; x++) {
+          if (data[(y * img.width + x) * 4 + 3] > 20) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (minX > maxX) return { x: img.width * 0.25, y: img.height * 0.5 };
+      const span = maxX - minX + 1;
+      const gx = minX + Math.max(2, Math.round(span * 0.16));
+      let sumY = 0, cntY = 0;
+      for (let y = 0; y < img.height; y++) {
+        for (let x = Math.max(0, gx - 2); x <= Math.min(img.width - 1, gx + 2); x++) {
+          if (data[(y * img.width + x) * 4 + 3] > 20) {
+            sumY += y;
+            cntY++;
+          }
+        }
+      }
+      const gy = cntY > 0 ? sumY / cntY : (minY + maxY) / 2;
+      return { x: gx, y: gy };
+    }
+
+    function drawItem(entry) {
+      const { ctx, cv, img, loaded, isRef } = entry;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.imageSmoothingEnabled = false;
+      const cx = cv.width / 2 - (flipLeft ? -16 : 16);
+      const cy = cv.height / 2 + 12;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (flipLeft) ctx.scale(-1, 1);
+
+      // 绘制角色（32x64 frame 0 朝右）
+      if (playerLoaded) {
+        const pw = 32 * ZOOM;
+        const ph = 64 * ZOOM;
+        ctx.drawImage(playerImg, 0, 0, 32, 64, -pw / 2, -ph * 0.78, pw, ph);
+      }
+
+      // 绘制武器（绕握把旋转，模拟挥击）
+      if (loaded) {
+        const angle = isRef
+          ? 0
+          : swinging
+          ? -0.95 + Math.sin(swingPhase) * 1.45
+          : -0.22;
+        const sc = isRef ? 0.52 * ZOOM : wScale * ZOOM;
+        const dw = img.width * sc;
+        const dh = img.height * sc;
+        ctx.save();
+        ctx.translate(handX * ZOOM, handY * ZOOM);
+        ctx.rotate(angle);
+        // 自动按真实非透明把手像素 (gx, gy) 锚定到角色手心
+        const g = entry.grip || { x: img.width * 0.22, y: img.height * 0.5 };
+        const isFlipY = !isRef && flipYSet.has(entry.id);
+        if (isFlipY) {
+          ctx.scale(1, -1);
+          ctx.drawImage(img, -g.x * sc, -(img.height - g.y) * sc, dw, dh);
+        } else {
+          ctx.drawImage(img, -g.x * sc, -g.y * sc, dw, dh);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function drawAll() {
+      for (const it of items) drawItem(it);
+    }
+
+    playerImg.onload = () => { playerLoaded = true; drawAll(); };
+
+    // 第一张放现有 AK-74 对比，随后 50 把近战武器
+    createCard('ak74', 'AK-74（现有参考）', './assets/weapons/weapon_ak74.png', true);
+    for (let i = 1; i <= 50; i++) {
+      createCard(String(i), NAMES[i] || `武器 ${i}`, `./melee-preview/${i}.png`);
+    }
+    savePicks();
+
+    document.getElementById('scaleSlider').addEventListener('input', (e) => {
+      wScale = Number(e.target.value);
+      document.getElementById('scaleVal').textContent = wScale.toFixed(2);
+      drawAll();
+    });
+    document.getElementById('offX').addEventListener('input', (e) => {
+      handX = Number(e.target.value);
+      document.getElementById('offXVal').textContent = String(handX);
+      drawAll();
+    });
+    document.getElementById('offY').addEventListener('input', (e) => {
+      handY = Number(e.target.value);
+      document.getElementById('offYVal').textContent = String(handY);
+      drawAll();
+    });
+    document.getElementById('toggleFlip').addEventListener('click', (e) => {
+      flipLeft = !flipLeft;
+      e.currentTarget.classList.toggle('active', flipLeft);
+      drawAll();
+    });
+    document.getElementById('toggleSwing').addEventListener('click', (e) => {
+      swinging = !swinging;
+      e.currentTarget.classList.toggle('active', swinging);
+      e.currentTarget.textContent = swinging ? '⏸ 停止挥击' : '▶ 挥击动画';
+      drawAll();
+    });
+    document.getElementById('clearPicks').addEventListener('click', () => {
+      picked.clear();
+      document.querySelectorAll('.card.picked').forEach(c => c.classList.remove('picked'));
+      savePicks();
+    });
+    document.getElementById('copyPicks').addEventListener('click', async () => {
+      const list = [...picked].sort((a, b) => Number(a) - Number(b)).map(id => `#${id} ${NAMES[id] || ''}`);
+      const text = `【已选近战武器】缩放=${wScale.toFixed(2)} 手部=(${handX},${handY})\n${list.length ? list.join('\n') : '（暂未勾选）'}`;
+      await navigator.clipboard.writeText(text);
+      const t = document.getElementById('toast');
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 2000);
+    });
+
+    function loop() {
+      if (swinging) {
+        swingPhase += 0.14;
+        drawAll();
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

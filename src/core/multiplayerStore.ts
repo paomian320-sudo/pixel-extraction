@@ -66,6 +66,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
   const currentRoom = ref<ActiveRoomState | null>(null);
   const errorMsg = ref('');
   const isMultiplayerRaid = ref(false);
+  const pendingRaidMapId = ref<string | null>(null);
+  const pendingRaidTimeOfDay = ref<string>('evening');
 
   let ws: WebSocket | null = null;
   let pendingConnect: Promise<boolean> | null = null;
@@ -251,6 +253,22 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
           if (member) member.hideoutPose = msg.pose as HideoutPose | null;
           return;
         }
+        if (t === 'hideout:shoot') {
+          const room = currentRoom.value;
+          if (room?.status !== 'lobby' || room.code !== msg.code || room.hostId !== msg.hostId) return;
+          eventBus.emit('hideout:shoot', {
+            code: String(msg.code),
+            hostId: Number(msg.hostId),
+            userId: Number(msg.userId),
+            x: Number(msg.x) || 0,
+            y: Number(msg.y) || 0,
+            angle: Number(msg.angle) || 0,
+            speed: Number(msg.speed) || 680,
+            weaponId: msg.weaponId ? String(msg.weaponId) : null,
+            durationMs: Number(msg.durationMs) || 650,
+          });
+          return;
+        }
         if (t === 'room:error') {
           setErrorMsg(String(msg.error || '操作失败'));
           return;
@@ -258,6 +276,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         if (t === 'room:started') {
           currentRoom.value = msg.room as ActiveRoomState;
           isMultiplayerRaid.value = true;
+          pendingRaidMapId.value = typeof msg.mapId === 'string' ? msg.mapId : null;
+          pendingRaidTimeOfDay.value = typeof msg.timeOfDay === 'string' ? msg.timeOfDay : 'evening';
           eventBus.emit('mp:raid-start', undefined);
           gameStore.startRaid(false);
           return;
@@ -383,9 +403,9 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     });
   }
 
-  function startRoom(): void {
+  function startRoom(opts?: { mapId?: string; timeOfDay?: string }): void {
     errorMsg.value = '';
-    sendWs('room:start');
+    sendWs('room:start', opts ?? {});
   }
 
   // Auto-connect WS when logged in, disconnect on logout
@@ -434,6 +454,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     currentRoom,
     errorMsg,
     isMultiplayerRaid,
+    pendingRaidMapId,
+    pendingRaidTimeOfDay,
     isHost,
     selfMember,
     connect,
